@@ -15,23 +15,6 @@ namespace Atheriz.Core.Tests.Features.Correctness;
 public sealed class Audit10ResidualBatch4Tests
 {
     [Fact]
-    public void BootLoad_AssignsLoaderOnlyAfterSuccessfulLoad()
-    {
-        // Finding 11 sibling: LoadGameAssembliesAtBoot unloaded the live
-        // loader before the next candidate was known to load, so one bad
-        // boot candidate discarded the previous generation and left a
-        // loader with no assembly (the next reload's eviction key gone).
-        // The hot path (ReloadCoreAsync) already loads into a local first;
-        // the boot loop must do the same. Neuter (assign-then-load) brings
-        // back `_loader = new PluginLoader();` and fails the last guard.
-        var src = SourceScan.Read("src", "Atheriz.Core", "Plugins", "PluginReloader.cs");
-        var region = SourceScan.Region(src, "public static int LoadGameAssembliesAtBoot(AtherizSettings? settings, out IGameSetup? gameSetup, out int failedLoads)");
-        Assert.Contains("var newLoader = new PluginLoader();", region, StringComparison.Ordinal);
-        Assert.Contains("_loader = newLoader;", region, StringComparison.Ordinal);
-        Assert.DoesNotContain("_loader = new PluginLoader();", region, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void RestoreClosedDoor_ForcedReclose_MarksDoorsModified()
     {
         // Finding 25 follow-on: the fallback did a raw `Closed = true`

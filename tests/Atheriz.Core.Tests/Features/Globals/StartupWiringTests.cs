@@ -1,7 +1,6 @@
 using Atheriz.Core;
 using Atheriz.Core.Globals;
 using Atheriz.Core.Objects;
-using Atheriz.Core.Plugins;
 using Atheriz.Core.Settings;
 using Atheriz.Core.Utils;
 
@@ -64,25 +63,6 @@ public class StartupWiringTests
             Assert.Equal("B", File.ReadAllText(Path.Combine(dir, "r.log.2")));
         }
         finally { try { Directory.Delete(dir, true); } catch { } }
-    }
-
-    [Fact]
-    public void PluginLoader_LoadUnload_Roundtrip()
-    {
-        // Plugin load success plus unload roundtrip: loader reports loaded then unloaded.
-        var src = typeof(StartupWiringTests).Assembly.Location;
-        var copy = Path.Combine(Path.GetTempPath(), "atheriz_plugin_" + Guid.NewGuid().ToString("N") + ".dll");
-        File.Copy(src, copy);
-        try
-        {
-            using var loader = new PluginLoader();
-            loader.Load(copy);
-            Assert.True(loader.IsLoaded);
-            loader.Unload();
-            Assert.False(loader.IsLoaded);
-            Assert.Empty(loader.Replacements);
-        }
-        finally { try { File.Delete(copy); } catch { } }
     }
 
     [Fact]

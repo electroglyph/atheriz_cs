@@ -31,8 +31,8 @@ public class SetupChannelAliasTests
     [Fact]
     public void StartStop_TickSweep_UsesSnapshottingAccessor()
     {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Globals", "StartStop.cs");
-        var region = SourceScan.Region(src, "private static void ReregisterTicks(");
+        var src = SourceScan.Read("src", "Atheriz.Core", "Globals", "TickRegistrar.cs");
+        var region = SourceScan.Region(src, "public static void ReregisterTicks(");
         Assert.Contains("nh.GetAreas()", region);
         Assert.DoesNotContain("nh.Lock.EnterReadLock", region);
     }

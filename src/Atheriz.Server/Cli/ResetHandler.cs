@@ -8,19 +8,22 @@ public static class ResetHandler
 {
     /// <summary>
     /// Post-wipe template-fallback gate: true when falling back to the engine
-    /// template world would be wrong — the game assembly failed to load, or it
-    /// is no longer discoverable (deleted or rebuilt stale mid-reset). A clean
-    /// load that simply provides no <c>IGameSetup</c> entry (every scaffolded
-    /// game) returns false: the template world is its intended world.
-    /// Fails closed: any discovery error refuses.
+    /// template world would be wrong. The game host supplies the world setup
+    /// through its typed bootstrap; the engine CLI cannot construct game
+    /// types, so a game folder reset without a host bootstrap refuses rather
+    /// than silently creating the template world. A folder with no game
+    /// project, or a reset running through the game host, proceeds.
     /// </summary>
-    public static bool TemplateFallbackRefused(AtherizSettings settings, int failedLoads)
+    public static bool TemplateFallbackRefused(AtherizSettings settings, IGameBootstrap? bootstrap, string? gameProject)
     {
-        if (failedLoads > 0) return true;
+        if (gameProject is null) return false;
+        if (bootstrap is not null) return false;
         var rediscovered = new List<string>();
         try { Atheriz.Core.Plugins.PluginReloader.DiscoverGameAssembly(settings, rediscovered); }
         catch { return true; }
-        return rediscovered.Count == 0;
+        // A discoverable up-to-date game assembly proves this folder expects
+        // its own world, which only the game host can set up.
+        return rediscovered.Count != 0;
     }
 
     public static async Task<int> ResetAsync(
@@ -257,10 +260,12 @@ public static class ResetHandler
             // (Database was reopened right after the re-create above, still
             // under the saver exclusion — setup below runs unparked.)
 
-            // Load the game (if any) so setup below dispatches to it; best-effort
-            // and never fatal — without a game the template setup still runs.
+            // Load the game setup through the typed host bootstrap when this
+            // reset runs inside it; never scan or load game assemblies here —
+            // the engine CLI cannot construct game types. Without a bootstrap
+            // the template setup runs (engine-only folders), or the fallback
+            // gate below refuses a game folder that expects its own world.
             Atheriz.Core.IGameSetup? game = null;
-            int failedLoads = 0;
             bool loadCrashed = false;
             if (bootstrap is not null)
             {
@@ -275,20 +280,16 @@ public static class ResetHandler
                     loadCrashed = true;
                 }
             }
-            else
-            {
-                try { Atheriz.Core.Plugins.PluginReloader.LoadGameAssembliesAtBoot(settings, out game, out failedLoads); }
-                catch (Exception ex) { Console.Error.WriteLine($"[reset] Game load failed ({ex.Message}); using template setup."); loadCrashed = true; }
-            }
             // A null setup is the normal shape for template-derived games
             // (the scaffold ships no IGameSetup entry): only refuse the
-            // template world when the load actually failed or the assembly
-            // is gone. Refusing on a clean load would wipe the world and
+            // template world when the host registration actually failed, or
+            // when the engine CLI is asked to reset a game folder it cannot
+            // set up. Refusing on a clean host load would wipe the world and
             // leave the operator with nothing.
-            if (game is null && gameProject is not null && (loadCrashed || TemplateFallbackRefused(settings, failedLoads)))
+            if (game is null && gameProject is not null && (loadCrashed || TemplateFallbackRefused(settings, bootstrap, gameProject)))
             {
                 Console.Error.WriteLine(
-                    $"The world was wiped but {gameProject} could not be loaded; refusing to create the engine template world. Keep the server stopped, fix the build, and reset again.");
+                    $"The world was wiped but the game setup for {gameProject} could not be created; refusing to create the engine template world. Reset through the game launcher so the typed host supplies the setup, then reset again.");
                 Infrastructure.PidFile.ReleaseWipeLock(wipeB, savePath);
                 return 1;
             }

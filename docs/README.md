@@ -24,7 +24,7 @@ Pick the path that matches your goal. Each path is ordered — read top to botto
   Build once, connect a client, learn what to type.
 - Host it: [Getting started](01-getting-started.md) → [Running the server](07-server-lifecycle-cli.md) → [Hosting and configuration](08-hosting-configuration.md) → [Saves and backups](10-persistence-saves.md).
   CLI lifecycle, ports and TLS, then the save discipline and backups.
-- Build a game: [Getting started](01-getting-started.md) → [Creating a game](02-creating-a-game.md) → [Objects](03-objects-library.md) → [World and maps](04-world-maps.md) → [Hooks, scripts, and text](05-hooks-scripts-text.md) → [Commands](06-commands.md) → [Custom code and hot reload](11-custom-code-plugins.md).
+- Build a game: [Getting started](01-getting-started.md) → [Creating a game](02-creating-a-game.md) → [Objects](03-objects-library.md) → [World and maps](04-world-maps.md) → [Hooks, scripts, and text](05-hooks-scripts-text.md) → [Commands](06-commands.md) → [Custom code and reload](11-custom-code-plugins.md).
   Tutorial first, then one library guide per topic, ending with shipping code.
 - Engine deep-dives: [Engine internals](14-engine-internals.md) → [Saves and backups](10-persistence-saves.md) → [Connecting](09-connecting.md) → [Hosting and configuration](08-hosting-configuration.md).
   Threading and locks first, then the subsystems that depend on them.
@@ -43,7 +43,7 @@ One line each — the linked file carries the detail.
 - [Hosting and configuration](08-hosting-configuration.md) — Web vs headless hosting, ports, TLS, routes, settings.
 - [Connecting: webclient and telnet](09-connecting.md) — Connect with the webclient or a telnet client; login and puppet flow.
 - [Saves and backups](10-persistence-saves.md) — Save discipline, `save/` layout, backup and restore, autosave.
-- [Custom code and hot reload](11-custom-code-plugins.md) — Game plugin projects, entity replacement, per-game builds, reload.
+- [Custom code and reload](11-custom-code-plugins.md) — Game projects, entity replacement, per-game builds, reload.
 - [Webclient: terminal client](12-webclient.md) — Terminal client, fonts, deploy.
 - [Map editor](13-map-editor.md) — Drawing canvas, violet grid, rooms, Create/Delete Rooms, save and legend.
 - [Engine internals](14-engine-internals.md) — Threads, locks, pathfinding, clocks, helpers, logging, boot order.

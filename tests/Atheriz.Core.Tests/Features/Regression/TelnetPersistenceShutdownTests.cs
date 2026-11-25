@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Net.WebSockets;
 using Atheriz.Core.Globals;
 using Atheriz.Core.Network;
@@ -82,34 +81,6 @@ public class TelnetPersistenceShutdownTests
         }
         finally { ConnectionManager.GlobalInstance = prev; mgr.Atp.Stop(wait: false); }
         Assert.True(sock.Disposed);
-    }
-
-    // Every transient name resolves to a real field on the engine family:
-    // a rename that stops resolving fails here instead of silently
-    // changing patch semantics.
-    [Fact]
-    public void TransientFields_AllResolveToRealFields()
-    {
-        var f = typeof(PluginReloader).GetField("_transientFields", BindingFlags.NonPublic | BindingFlags.Static);
-        Assert.NotNull(f);
-        var names = (HashSet<string>)f.GetValue(null)!;
-        Assert.NotEmpty(names);
-        var types = new[] { typeof(GameObject), typeof(Account), typeof(Channel), typeof(Node), typeof(Script) };
-        foreach (var name in names)
-        {
-            bool found = types.Any(t =>
-            {
-                var cur = t;
-                while (cur is not null && cur != typeof(object))
-                {
-                    if (cur.GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic) is not null)
-                        return true;
-                    cur = cur.BaseType;
-                }
-                return false;
-            });
-            Assert.True(found, $"transient field '{name}' resolves to no engine field");
-        }
     }
 
     // Set-based delete removes the rows in one round-trip.

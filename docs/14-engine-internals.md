@@ -91,9 +91,9 @@ repeating scheduler: alarms, tick callbacks, and registered coroutines.
 - Ticking objects plug in here: `GameObject.Create` and
   `ResolveRelations` register each object's `AtTick` with the ticker
   (`src/Atheriz.Core/Objects/GameObject.cs:835,697`), and `Node` overrides
-  `AtTick` for room-side behavior. Hot reload re-registers ticks after
-  patching, so ticking objects survive reload
-  (→ [Custom code and hot reload](11-custom-code-plugins.md)).
+  `AtTick` for room-side behavior. The typed `TickRegistrar` keeps tick
+  subscriptions across reload checks and restarts without duplicates
+  (→ [Custom code and reload](11-custom-code-plugins.md)).
 - Registration is by (callback, interval) slots: the ticker groups
   callbacks per interval, so registering the same callback at two
   intervals creates two independent slots, and removing one interval
@@ -320,13 +320,13 @@ the narrowing.
 
 The 60-second create and reload watchdogs live in `AdminRoutes`, not in
 `ServerEvents` — events fan out; routes bound time. (Reload's watchdog is
-covered in [Custom code and hot reload](11-custom-code-plugins.md).)
+covered in [Custom code and reload](11-custom-code-plugins.md).)
 
 ## 9. Boot order: services, startup, autosave, lifecycle
 
 ```bash
 GlobalServices → StartStop.DoStartup → InitialSetup → Autosave → banner
-reload: PluginReloader + ServerLifecycle.DoReload
+reload check: PluginReloader (build-first, restart-required when changed)
 shutdown: ServerLifecycle.DoShutdown → StartStop.DoShutdown → save
 ```
 
@@ -349,7 +349,7 @@ shutdown: ServerLifecycle.DoShutdown → StartStop.DoShutdown → save
   (an `is`-based walk over `GameObject` subtypes, never a
   `GetMethod("AtTick")` lookup) keeps registration free of reflection on
   the hot path, matching the no-reflection rule game code follows
-  (→ [Custom code and hot reload](11-custom-code-plugins.md)).
+  (→ [Custom code and reload](11-custom-code-plugins.md)).
 - `ServerLifecycle` (`src/Atheriz.Server/Infrastructure/ServerLifecycle.cs`)
   owns the server side: `DoStartup` (`:33`), `DoShutdown` (`:75`), and
   `DoReload` (`:100`). Each is guarded and idempotent — starting twice,

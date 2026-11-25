@@ -118,17 +118,15 @@ public class SourceHygieneTests
     [Fact] public void NoReflection_NetworkConcurrency() =>
         AssertNoHits(Scan(NetConcurrency, ReflectionPat), "reflection in Network/Concurrency");
 
-    // Plugin discovery (PluginLoader.GetTypes scan) and live-patch
-    // (PluginReloader field copy) have no non-reflection mechanism and
-    // are narrowly exempt. Everything else under Server/Utils stays banned.
+    // Production uses explicit typed members everywhere, including the
+    // game-host registration path — no scanning or late-bound construction
+    // remains under Server/Utils.
     [Fact] public void NoReflection_ServerUtils() =>
-        AssertNoHits(Scan(ServerUtils, ReflectionPat,
-            excludeFiles: ["Plugins/PluginLoader.cs", "Plugins/PluginReloader.cs"]),
+        AssertNoHits(Scan(ServerUtils, ReflectionPat),
             "reflection in Server/Utils");
 
     [Fact] public void NoReflection_TypedGameHost() =>
-        AssertNoHits(Scan(["Atheriz.Core/Plugins", "Atheriz.PluginGen"], ReflectionPat,
-            excludeFiles: ["Plugins/PluginLoader.cs", "Plugins/PluginReloader.cs"]),
+        AssertNoHits(Scan(["Atheriz.Core/Plugins", "Atheriz.PluginGen"], ReflectionPat),
             "reflection in typed game-host registration");
 
     // --- Dynamic guard: production uses static typing, never dynamic dispatch ---

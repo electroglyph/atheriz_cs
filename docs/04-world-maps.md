@@ -257,7 +257,7 @@ handler.RemoveNode(new Coord("town", 1, 1, 0));
 handler.RemoveArea("dungeon");
 ```
 
-`RemoveNode` drops the room from its grid and evicts it from the registry — it does not re-home the room's contents, so move out anything living there first. Removing an area unregisters its grids and nodes in one pass. Tick re-registration runs on reload and boot, so surviving ticking objects keep their subscriptions across those.
+`RemoveNode` drops the room from its grid and evicts it from the registry — it does not re-home the room's contents, so move out anything living there first. Removing an area unregisters its grids and nodes in one pass. Tick re-registration runs at boot and after reload checks, so surviving ticking objects keep their subscriptions across those.
 
 Map toggle (operator view): `MapEnabled` is a host setting (`appsettings.json`, not an in-game verb), while `map` is the per-player client toggle:
 

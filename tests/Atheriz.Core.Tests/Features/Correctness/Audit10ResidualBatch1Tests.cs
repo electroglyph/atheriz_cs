@@ -115,25 +115,6 @@ public sealed class Audit10ResidualBatch1Tests
     }
 
     [Fact]
-    public void EvictStaleCommands_NullAssembly_LogsAndReturnsZero()
-    {
-        using var _ = GlobalTestEnv.Enter();
-        var err = new StringWriter();
-        var orig = Console.Error;
-        Console.SetError(err);
-        try
-        {
-            int n = Atheriz.Core.Plugins.PluginReloader.EvictStaleCommands(null, []);
-            Assert.Equal(0, n);
-            Assert.Contains("no prior assembly", err.ToString(), StringComparison.OrdinalIgnoreCase);
-        }
-        finally
-        {
-            Console.SetError(orig);
-        }
-    }
-
-    [Fact]
     public void MigrateTransitions_Log_NamesConstraintViolations()
     {
         var src = SourceScan.Read("src", "Atheriz.Core", "Persistence", "AtherizDbContextFactory.cs");

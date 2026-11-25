@@ -276,21 +276,22 @@ public class NetworkRegressionTests
         Assert.Contains("ConnectionRefusedByFilterException", src.Substring(accept, spawn - accept));
     }
 
-    // Plugin discovery (GetTypes scan) and live-patch field copy
-    // (GetUninitializedObject ctor-bypass, covered by PortedReloaderTests with
-    // a throwing ctor) have no non-reflection mechanism. Member-method
-    // lookups were NOT exempt: ResolveRelations/AtTick go through direct
-    // virtual dispatch now (pinned below). SourceHygieneTests excludes both
-    // plugin files from its no-reflection rule.
+    // The restart-only reload path uses no reflection at all: game types
+    // arrive through the typed host bootstrap, and tick re-registration
+    // tracks its own delegates instead of inspecting closures.
     [Fact]
     public void ReloadPath_UsesNoPrivateReflection()
     {
         var reloader = SourceScan.Read("src", "Atheriz.Core", "Plugins", "PluginReloader.cs");
         Assert.DoesNotContain("GetMethod(\"AtTick\"", reloader);
         Assert.DoesNotContain("GetMethod(\"ResolveRelations\"", reloader);
+        var registrar = SourceScan.Read("src", "Atheriz.Core", "Globals", "TickRegistrar.cs");
+        Assert.DoesNotContain("GetField(", registrar);
+        Assert.DoesNotContain("GetCustomAttributes(", registrar);
     }
 
-    // reload must remove pre-patch tick delegates, not duplicate them.
+    // tick re-registration must not duplicate delegates: a repeat call keeps
+    // the tracked delegate instead of stacking a second one.
     [Fact]
     public void Reload_DoesNotDuplicateTicks()
     {
@@ -299,17 +300,14 @@ public class NetworkRegressionTests
         var ticker = new AsyncTicker();
         try
         {
-            var oldObj = GameObject.Create("tickold", isTickable: true);
-            ObjectRegistry.AddObject(oldObj);
-            ticker.AddCoro(oldObj.AtTick, 1.0);
-            var newObj = GameObject.Create("ticknew", isTickable: true);
-            newObj.Id = oldObj.Id;
-            ObjectRegistry.AddObject(newObj); // same id: simulates a patched replacement
-            Atheriz.Core.Plugins.PluginReloader.ReregisterTicks(ticker);
+            var obj = GameObject.Create("tickold", isTickable: true);
+            ObjectRegistry.AddObject(obj);
+            TickRegistrar.ReregisterTicks(ticker);
+            TickRegistrar.ReregisterTicks(ticker);
             int coros = ticker.Slots.Values.Sum(s => s.Coros.Count);
             Assert.Equal(1, coros);
         }
-        finally { try { ticker.Stop(); } catch { } Reset(); }
+        finally { TickRegistrar.ForgetTicker(ticker); try { ticker.Stop(); } catch { } Reset(); }
     }
 
     // journal failures must fail loud, never read as clean.
@@ -428,25 +426,6 @@ public class NetworkRegressionTests
         var src = SourceScan.Read("src", "Atheriz.Core", "Persistence", "AtherizDbContext.cs")
             + SourceScan.Read("src", "Atheriz.Core", "Persistence", "AtherizDbContextFactory.cs");
         Assert.Contains("wal_checkpoint", src);
-    }
-
-    // patch must release the object lock before registry rewire.
-    [Fact]
-    public void PatchReleasesLock_BeforeRewire()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Plugins", "PluginReloader.cs");
-        int take = src.IndexOf("lk.EnterWriteLock()", StringComparison.Ordinal);
-        int add = src.IndexOf("ObjectRegistry.AddObject(newObj);", StringComparison.Ordinal);
-        Assert.True(take >= 0 && add > take);
-        Assert.Contains("ExitWriteLock", src.Substring(take, add - take));
-    }
-
-    // collectible ALCs must be unloadable despite live replacements.
-    [Fact]
-    public void PluginAssemblies_UnloadCleanly()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Plugins", "PluginLoader.cs");
-        Assert.True(src.Contains("WeakReference") || src.Contains("ConditionalWeakTable"));
     }
 
     // multi-kwarg command mapping must be specified, not First().

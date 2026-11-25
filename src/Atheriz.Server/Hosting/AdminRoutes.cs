@@ -40,19 +40,20 @@ public static class AdminRoutes
                     {
                         var ticker = GlobalServices.GetAsyncTicker();
                         var pool = GlobalServices.GetAsyncThreadPool();
-                        // Same build-first path as the in-game `reload` verb:
-                        // stale game projects are rebuilt before loading, so
-                        // the CLI (which only triggers this route) and the
-                        // verb share one behavior. A failed build aborts with
-                        // its message; nothing live is touched.
+                        // Restart-only contract, same build-first path as the
+                        // in-game `reload` verb: stale game-host projects are
+                        // rebuilt before answering, so the CLI (which only
+                        // triggers this route) and the verb share one
+                        // behavior. A failed build aborts with its message;
+                        // a changed build names the required restart. Live
+                        // types are never swapped and connections are never
+                        // dropped here — the restart loads the new binaries.
                         msg = await PluginReloader.ReloadGameLogicWithBuildAsync(ticker, pool, settings).ConfigureAwait(false);
-                        try { ServerLifecycle.DoReload(settings); } catch (Exception ex) { AtherizLogger.LogError($"[HotReload] DoReload failed: {ex.Message}"); }
                     }
                     catch (Exception ex)
                     {
-                        AtherizLogger.LogError($"[HotReload] PluginReloader failed: {ex.Message}, falling back to DoReload");
-                        ServerLifecycle.DoReload(settings);
-                        msg = "Reload completed (fallback).";
+                        AtherizLogger.LogError($"[HotReload] PluginReloader failed: {ex.Message}");
+                        msg = $"Reload failed: {ex.Message}";
                     }
                     return msg;
                 }

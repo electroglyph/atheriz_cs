@@ -62,7 +62,7 @@ cd /tmp/MyGame
 ./atheriz.sh start --foreground                 # runs on 0.0.0.0:9999 (web) + 0.0.0.0:4444 (telnet)
 ```
 
-`new` prompts for superuser credentials unless the `ATHERIZ_SUPERUSER_USERNAME` / `ATHERIZ_SUPERUSER_PASSWORD` environment variables are set. `create` adds an account and character to the game: `create <account> <character> <password>` — the superuser from `new` can log in and play directly, and each further `create` adds another account. `start` launches the server; `stop` shuts it down, `reload` rebuilds stale game code and hot-loads it (game code only — engine edits and settings need `restart`), and `reset` wipes the world and reseeds it (always prompts `[y/N]`, no force flag). Full detail is in [Running the server](07-server-lifecycle-cli.md).
+`new` prompts for superuser credentials unless the `ATHERIZ_SUPERUSER_USERNAME` / `ATHERIZ_SUPERUSER_PASSWORD` environment variables are set. `create` adds an account and character to the game: `create <account> <character> <password>` — the superuser from `new` can log in and play directly, and each further `create` adds another account. `start` launches the server; `stop` shuts it down, `reload` rebuilds stale game code and reports whether a restart is required to load it (game code only — engine edits and settings need `restart`), and `reset` wipes the world and reseeds it (always prompts `[y/N]`, no force flag). Full detail is in [Running the server](07-server-lifecycle-cli.md).
 
 Now open the webclient at `http://localhost:9999/` (or `/webclient`), log in as `myaccount`, select `MyChar`, and type:
 
@@ -142,7 +142,7 @@ CLI flags (`--port`, `--host`, `--telnet-port`) and `ATHERIZ_*` environment vari
 
 The `ATHERIZ_SUPERUSER_USERNAME` / `ATHERIZ_SUPERUSER_PASSWORD` variables are honored anywhere initial credentials are resolved — `new` and the seed paths such as `reset` — so the same non-interactive export works for scripted wipes.
 
-Full precedence (CLI overlay, then `ATHERIZ_*` variables, then environment-specific JSON, then `appsettings.json`) plus TLS certificates and the per-game `web/` overrides are in [Hosting and configuration](08-hosting-configuration.md). Port and host changes need a `restart`, not a `reload` — `reload` rebuilds and hot-loads game code only (engine code, settings, and web files need `restart`). The `MapEnabled` / `LegendEnabled` toggles control the map view and legend the client shows; maps themselves are built in [World and maps](04-world-maps.md) and drawn in [Map editor](13-map-editor.md).
+Full precedence (CLI overlay, then `ATHERIZ_*` variables, then environment-specific JSON, then `appsettings.json`) plus TLS certificates and the per-game `web/` overrides are in [Hosting and configuration](08-hosting-configuration.md). Port and host changes need a `restart`, not a `reload` — `reload` rebuilds game code and reports restart-required (engine code, settings, and web files need `restart` plus the rebuild). The `MapEnabled` / `LegendEnabled` toggles control the map view and legend the client shows; maps themselves are built in [World and maps](04-world-maps.md) and drawn in [Map editor](13-map-editor.md).
 
 If a game-folder command fails with `Cannot determine save path ...` (or `... secret path ...`), the current directory is not a game folder — `cd` into the folder `new` created (the one holding the game `.csproj` and `GameSettings.cs`) and retry.
 

@@ -9,7 +9,7 @@ Hook sites fire at fixed points (move, look, delete, say). `AtObjectLeave` fires
 ```csharp
 // Greet anyone entering Town Square. Installed on the room: the site calls
 // back with (source, fromExit), so the room is implicit, not an argument.
-square.InstallHook(HookName.AtObjectReceive, (Action<GameObject?, string?>)GreetOnEnter);
+square.InstallHook(HookName.AtObjectReceive, HookBinding.Before("at_object_receive", (Action<GameObject?, string?>)GreetOnEnter));
 
 static void GreetOnEnter(GameObject? source, string? fromExit)
 {
@@ -156,7 +156,7 @@ Connection banner plus `Privilege` ladder in one paragraph: on connect the serve
 
 ```csharp
 // Install returns nothing; HasHook reports whether a site has handlers.
-square.InstallHook(HookName.AtObjectReceive, (Action<GameObject?, string?>)GreetOnEnter);
+square.InstallHook(HookName.AtObjectReceive, HookBinding.Before("at_object_receive", (Action<GameObject?, string?>)GreetOnEnter));
 bool had = square.HasHook(HookName.AtObjectReceive);
 ```
 
@@ -356,7 +356,7 @@ Registration recap (the rule, quoted): game commands register with explicit `Add
 
 Threading recap (one line): hook and tick handlers run on pool/ticker threads — keep them short, never block or sleep, mutate the world only through the documented `GameObject` and command APIs. Locking rules live in [Engine internals](14-engine-internals.md).
 
-Where to go next: [Commands](06-commands.md) owns the verb catalog and the permission call sites behind the one-gate rule; [World and maps](04-world-maps.md) owns tick re-registration and alarms; [Custom code and hot reload](11-custom-code-plugins.md) owns the never-touch list (no assembly scan, no production reflection, explicit `Add`).
+Where to go next: [Commands](06-commands.md) owns the verb catalog and the permission call sites behind the one-gate rule; [World and maps](04-world-maps.md) owns tick re-registration and alarms; [Custom code and reload](11-custom-code-plugins.md) owns the never-touch list (no assembly scan, no production reflection, explicit `Add`).
 
 Hook-site map (see §1 table for when each fires; the number is the handler argument count the site passes — install refuses anything else). The `HookName` enum is generated from these same declarations, so the enum and the `HookNames` constants cannot drift apart:
 
@@ -388,7 +388,7 @@ Small glossary: a hook *site* is where the engine fires; a *handler* is your fun
 
 `FuncParser.cs` + helpers: actor/width/reserved-precedence resolution, safe arithmetic evaluation with a depth cap. `Conjugate.cs`/`Pronouns.cs`: tense/case tables, person normalization. `IMessageTarget` contract: anything that can receive a message (`Msg`) — connections and game objects implement it.
 
-Threading note: hook and tick handlers run on pool/ticker threads — keep them short, never block, and mutate the world only through `GameObject`/command APIs. Locking rules and the never-touch list (no `Assembly`-scan, no `System.Reflection` in game code, explicit `Add`) are detailed in [Custom code and hot reload](11-custom-code-plugins.md).
+Threading note: hook and tick handlers run on pool/ticker threads — keep them short, never block, and mutate the world only through `GameObject`/command APIs. Locking rules and the never-touch list (no `Assembly`-scan, no `System.Reflection` in game code, explicit `Add`) are detailed in [Custom code and reload](11-custom-code-plugins.md).
 
 ---
 Next: [Commands: using and writing them](06-commands.md)

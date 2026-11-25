@@ -52,22 +52,19 @@ public class LimiterTickerReliefTests
         Assert.Equal(0, lim.PendingCount);
     }
 
-    // Tick-delegate removal evicts delegates targeting ANY game object, not
-    // just live tickables: ReregisterTicks re-adds a fresh delegate for
-    // every live tickable right after, so every pre-existing object delegate
-    // is stale — a pre-patch delegate targets the OLD instance (shares the
-    // replacement's id but never the reference) and a deleted object's
-    // delegate targets a dead id. Matching by live-id set kept both zombies
-    // ticking on dead state.
+    // Tick re-registration tracks its own delegates per ticker: a repeat
+    // call reuses the tracked delegate instead of stacking, and a deleted
+    // tickable is evicted by id. No closure inspection — TickRegistrar
+    // never reads Delegate.Target or compiler-generated fields.
     [Fact]
-    public void PluginReloader_TickSweep_EvictsAnyGameObjectTarget()
+    public void TickRegistrar_TracksOwnDelegates_EvictsDeletedById()
     {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Plugins", "PluginReloader.cs");
-        var region = SourceScan.Region(src, "static void RemoveTickDelegatesFor(");
-        Assert.Contains("TargetsGameObject(d.Target)", region);
-        Assert.DoesNotContain("tickableIds", region);
-        Assert.Contains("if (target is GameObject) return true;",
-            SourceScan.Region(src, "private static bool TargetsGameObject("));
+        var src = SourceScan.Read("src", "Atheriz.Core", "Globals", "TickRegistrar.cs");
+        Assert.Contains("ConditionalWeakTable<AsyncTicker, Registrations>", src);
+        Assert.Contains("slot.Coros.Contains(act)", src);
+        Assert.DoesNotContain(".Target", src);
+        Assert.DoesNotContain("GetField(", src);
+        Assert.DoesNotContain("CompilerGenerated", src);
     }
 
     // Timer loop faults are logged where they happen instead of dying in an

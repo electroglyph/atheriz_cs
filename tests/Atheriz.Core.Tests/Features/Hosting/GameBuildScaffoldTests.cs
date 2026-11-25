@@ -2,10 +2,10 @@ using Atheriz.Server.Infrastructure;
 
 namespace Atheriz.Core.Tests.Features.Hosting;
 
-// `new` scaffolds per-game build.sh/build.cmd wrappers: Release plugin
+// `new` scaffolds per-game build.sh/build.cmd wrappers: Release game
 // build + webclient redeploy into the game, with a baked relative engine
-// path. --no-web is plugin-only, --web is web-only, --reload hot-loads a
-// running server; no flags runs both build steps.
+// path. --no-web is game-only, --web is web-only, --reload asks a
+// running server to check the fresh build; no flags runs both build steps.
 [Collection("Ported")]
 public class GameBuildScaffoldTests
 {

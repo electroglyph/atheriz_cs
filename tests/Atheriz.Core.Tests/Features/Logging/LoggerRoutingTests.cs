@@ -71,7 +71,8 @@ public class LoggerRoutingTests
         new object[] { "src/Atheriz.Core/Commands/LoggedIn/MovementCommands.cs" },
         new object[] { "src/Atheriz.Core/Commands/UnloggedIn/ConnectCommand.cs" },
         new object[] { "src/Atheriz.Core/Commands/UnloggedIn/CreateAccountCommand.cs" },
-        new object[] { "src/Atheriz.Core/Plugins/PluginLoader.cs" },
+        new object[] { "src/Atheriz.Core/Plugins/PluginReloader.cs" },
+        new object[] { "src/Atheriz.Core/Globals/TickRegistrar.cs" },
     };
 
     [Theory]

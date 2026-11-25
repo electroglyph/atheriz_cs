@@ -129,11 +129,11 @@ Game folders also get their own `build.sh` / `build.cmd`. From inside the game f
 ./build.sh               # rebuild the game plugin (Release) + redeploy the webclient into the game
 ./build.sh --no-web      # plugin only
 ./build.sh --web         # webclient redeploy only
-./build.sh --reload      # build, then hot-load the running server (any combo: e.g. --no-web --reload)
+./build.sh --reload      # build, then ask the running server to check (any combo: e.g. --no-web --reload)
 # Windows: build.cmd [--no-web] [--web] [--reload]
 ```
 
-The plugin build is what `reload` picks up (the server rebuilds stale game projects itself before hot-loading; a failed build aborts the reload with the old logic untouched). The web step is equivalent to running this from the repo root:
+The game build is what `reload` checks (the server rebuilds stale game-host projects itself before answering; a failed build aborts with the old logic untouched, a changed build answers restart-required). The web step is equivalent to running this from the repo root:
 
 ```bash
 dotnet src/Atheriz.Server/bin/Release/net11.0/Atheriz.Server.dll deploy game --web-root "/tmp/MyGame/web"

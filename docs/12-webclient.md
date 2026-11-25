@@ -87,7 +87,7 @@ dotnet src/Atheriz.Server/bin/Release/net11.0/Atheriz.Server.dll deploy game --w
 
 - Day to day you rarely call it directly: per-game `./build.sh [--web]`
   redeploys for you (`--web` for web only, default for plugin plus web;
-  flag table in [Custom code and hot reload](11-custom-code-plugins.md)).
+  flag table in [Custom code and reload](11-custom-code-plugins.md)).
 
 `WebclientSyncCheck` (engine default true,
 `src/Atheriz.Core/Settings/AtherizSettings.cs:69`): at

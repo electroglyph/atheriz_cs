@@ -1,16 +1,16 @@
 using Atheriz.Core.Concurrency;
 using Atheriz.Core.Globals;
 using Atheriz.Core.Objects;
-using Atheriz.Core.Plugins;
 using Atheriz.Core.Settings;
 using Atheriz.Core.Tests;
 
 namespace Atheriz.Core.Tests.Features.Globals;
 
-// The shared tick-registration helper keeps both reload sweeps working: a
-// reload re-registers registry tickables and node-grid tickables on the tick
-// ticker exactly once each (a node lives in both — the grid sweep skips
-// nodes the registry sweep already gathered).
+// The shared tick-registration helper keeps reload sweeps working: a
+// re-registration covers registry tickables and node-grid tickables on the
+// tick ticker exactly once each (a node lives in both — the grid sweep
+// skips nodes the registry sweep already gathered), repeats are idempotent,
+// and deleted tickables are evicted without inspecting closures.
 [Collection("Ported")]
 public class TickReregistrationTests
 {
@@ -57,10 +57,34 @@ public class TickReregistrationTests
     private static int CountCoros(AsyncTicker ticker) => ticker.Slots.Values.Sum(s => s.Coros.Count);
 
     [Fact]
+    public void ReregisterTicks_IsIdempotent_NoDuplicateCoros()
+    {
+        using var env = GlobalTestEnv.Enter();
+        using var pool = new AsyncThreadPool(maxThreads: 2, queueLimit: 100);
+        var ticker = new AsyncTicker(pool);
+        try
+        {
+            var o = new TickProbe { IsTickable = true, TickSeconds = 60 };
+            ObjectRegistry.AddObject(o);
+            Assert.Equal(0, CountCoros(ticker));
+            TickRegistrar.ReregisterTicks(ticker);
+            Assert.Equal(1, CountCoros(ticker));
+            TickRegistrar.ReregisterTicks(ticker);
+            Assert.Equal(1, CountCoros(ticker));
+            // Foreign delegates (not installed by the registrar) are left
+            // alone: the helper only manages its own registrations.
+            ticker.AddCoro(static () => { }, TimeSpan.FromSeconds(60));
+            TickRegistrar.ReregisterTicks(ticker);
+            Assert.Equal(2, CountCoros(ticker));
+        }
+        finally { TickRegistrar.ForgetTicker(ticker); ticker.Clear(); pool.Stop(); }
+    }
+
+    [Fact]
     public void ReregisterTicks_EvictsDelegateTargetingDeletedTickable()
     {
-        // A tick delegate targeting a deleted object is a zombie — the sweep
-        // evicts it even though its id matches no live tickable.
+        // A tick delegate whose object was deleted is evicted on the next
+        // re-registration — tracked by id, with no closure inspection.
         using var env = GlobalTestEnv.Enter();
         using var pool = new AsyncThreadPool(maxThreads: 2, queueLimit: 100, reliefLimit: 0);
         var ticker = new AsyncTicker(pool);
@@ -68,12 +92,12 @@ public class TickReregistrationTests
         {
             var o = new TickProbe { IsTickable = true, TickSeconds = 60 };
             ObjectRegistry.AddObject(o);
-            PluginReloader.ReregisterTicks(ticker);
+            TickRegistrar.ReregisterTicks(ticker);
             Assert.Equal(1, CountCoros(ticker));
             ObjectRegistry.RemoveObject(o);
-            PluginReloader.ReregisterTicks(ticker);
+            TickRegistrar.ReregisterTicks(ticker);
             Assert.Equal(0, CountCoros(ticker));
         }
-        finally { ticker.Clear(); pool.Stop(); }
+        finally { TickRegistrar.ForgetTicker(ticker); ticker.Clear(); pool.Stop(); }
     }
 }

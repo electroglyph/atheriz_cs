@@ -222,12 +222,11 @@ public static class GameTemplateGenerator
             {
                 var absSaveForSetup = Path.GetFullPath(savePath);
                 var absSecretForSetup = Path.GetFullPath(secretPath);
-                // Load the game (if any) so setup below dispatches to it;
-                // best-effort and never fatal — a brand-new game has no dll
-                // yet, so the template setup still runs.
+                // A brand-new game has no built host binary in this process,
+                // so setup always runs the template world here. The game
+                // host path (NewHandler with a bootstrap) builds the child
+                // host first and runs setup through it instead.
                 Atheriz.Core.IGameSetup? game = null;
-                try { Atheriz.Core.Plugins.PluginReloader.LoadGameAssembliesAtBoot(new Atheriz.Core.Settings.AtherizSettings { SavePath = absSaveForSetup }, out game); }
-                catch (Exception lex) { Console.Error.WriteLine($"[new] Game load failed ({lex.Message}); using template setup."); }
                 Atheriz.Core.InitialSetup.RunSetup(new Atheriz.Core.SetupOptions(absSaveForSetup, username, password, absSecretForSetup), game);
             }
             catch (Exception ex)
@@ -531,7 +530,7 @@ public static class GameTemplateGenerator
         # Rebuild this game (engine server when stale + game library + typed host + webclient):
         ./build.sh
         # (build.cmd / build.ps1 on Windows; --no-web for code only, --web for web only,
-        # --reload to reload a running server, --no-engine to trust the server dll)
+        # --reload to ask a running server to check the build, --no-engine to trust the server dll)
         # Game code changes take effect after rebuilding and restarting the host.
         # Direct alternative:
         dotnet run --project {ns}.Host.csproj -- start
@@ -598,8 +597,12 @@ public static class GameTemplateGenerator
         fi
         HOST_PROJECT="$GAME_DIR/__GAME_NAME__.Host.csproj"
         if [ -f "$HOST_PROJECT" ]; then
+          # start/restart/reset/new run on fresh binaries, so the host is
+          # built first. reload is deliberately absent: the server rebuilds
+          # stale game-host projects itself and reports restart-required —
+          # pre-building here would only duplicate that build.
           case "${1:-}" in
-            start|restart|reset|reload|new)
+            start|restart|reset|new)
               if ! dotnet build "$HOST_PROJECT" -c Release --nologo; then
                 echo "error: game host build failed; the previous server was not started" >&2
                 exit 1
@@ -636,11 +639,13 @@ public static class GameTemplateGenerator
         :engine_found
         if exist "%ENGINE_ROOT%\src\Atheriz.Server\Atheriz.Server.csproj" set "ATHERIZ_ROOT=%ENGINE_ROOT%"
         if exist "%GAME_DIR%\__GAME_NAME__.Host.csproj" (
+          REM start/restart/reset/new run on fresh binaries, so the host is
+          REM built first. reload is deliberately absent: the server rebuilds
+          REM stale game-host projects itself and reports restart-required.
           set "BUILD_HOST=0"
           if /i "%~1"=="start" set "BUILD_HOST=1"
           if /i "%~1"=="restart" set "BUILD_HOST=1"
           if /i "%~1"=="reset" set "BUILD_HOST=1"
-          if /i "%~1"=="reload" set "BUILD_HOST=1"
           if /i "%~1"=="new" set "BUILD_HOST=1"
           if "%BUILD_HOST%"=="1" (
             dotnet build "%GAME_DIR%\__GAME_NAME__.Host.csproj" -c Release --nologo
@@ -717,7 +722,10 @@ public static class GameTemplateGenerator
         $hostProject = Join-Path $gameDir '__GAME_NAME__.Host.csproj'
         if (Test-Path $hostProject -PathType Leaf) {
           $command = if ($args.Count -gt 0) { $args[0] } else { '' }
-          if (@('start', 'restart', 'reset', 'reload', 'new') -contains $command) {
+          # start/restart/reset/new run on fresh binaries. reload is absent:
+          # the server rebuilds stale game-host projects itself and reports
+          # restart-required — pre-building here would only duplicate that.
+          if (@('start', 'restart', 'reset', 'new') -contains $command) {
             & dotnet build $hostProject -c Release --nologo
             if ($LASTEXITCODE -ne 0) {
               [Console]::Error.WriteLine('error: game host build failed; the previous server was not started')
@@ -748,10 +756,11 @@ public static class GameTemplateGenerator
     // webclient redeploy into this game via the engine server's own
     // `deploy game` verb (the server dll is rebuilt just above, so the
     // verb is always present). Default runs all three steps; --no-engine
-    // trusts the current server dll, --no-web is plugin-only, --web is
+    // trusts the current server dll, --no-web is game-only, --web is
     // web-only, --reload forwards to the sibling atheriz wrapper so a
-    // running server hot-loads the fresh dll (loud failure when no server
-    // runs — a build must not mask that). Engine resolution mirrors
+    // running server checks the fresh build and reports restart-required
+    // (loud failure when no server runs — a build must not mask that).
+    // Engine resolution mirrors
     // the launchers, except the baked fallback is the relative path above.
     private static string BuildSh(string gameName, string engineRel) => """
         #!/usr/bin/env bash
@@ -763,8 +772,8 @@ public static class GameTemplateGenerator
         #   (no flags)  build the server (when stale) AND the plugin AND rebuild (when stale) + redeploy the webclient
         #   --no-web    plugin only (skip web redeploy)
         #   --web       web redeploy only (skip plugin build)
-        #   --reload    after a successful build, reload the running server so it
-        #               hot-loads the fresh dll (fails loudly if no server runs)
+        #   --reload    after a successful build, ask the running server to check
+        #               (it reports restart-required; fails loudly if no server runs)
         #   --no-engine skip the engine freshness check (trust the current server dll)
         # Engine resolution: ATHERIZ_ROOT wins, then an upward search for the
         # engine checkout, then the relative path baked in at `new` time.
@@ -883,8 +892,8 @@ public static class GameTemplateGenerator
         REM   (no flags)  build the server (when stale) AND the plugin AND rebuild (when stale) + redeploy the webclient
         REM   --no-web    plugin only (skip web redeploy)
         REM   --web       web redeploy only (skip plugin build)
-        REM   --reload    after a successful build, reload the running server so it
-        REM               hot-loads the fresh dll (fails loudly if no server runs)
+        REM   --reload    after a successful build, ask the running server to check
+        REM               (it reports restart-required; fails loudly if no server runs)
         REM   --no-engine skip the engine freshness check (trust the current server dll)
         REM Engine resolution: ATHERIZ_ROOT wins, then an upward search for the
         REM engine checkout, then the relative path baked in at `new` time.
@@ -1020,8 +1029,8 @@ public static class GameTemplateGenerator
         #   (no flags)  build the server (when stale) AND the plugin AND rebuild (when stale) + redeploy the webclient
         #   --no-web    plugin only (skip web redeploy)
         #   --web       web redeploy only (skip plugin build)
-        #   --reload    after a successful build, reload the running server so it
-        #               hot-loads the fresh dll (fails loudly if no server runs)
+        #   --reload    after a successful build, ask the running server to check
+        #               (it reports restart-required; fails loudly if no server runs)
         #   --no-engine skip the engine freshness check (trust the current server dll)
         # Engine resolution: $env:ATHERIZ_ROOT wins, then an upward search for
         # the engine checkout, then the relative path baked in at `new` time.

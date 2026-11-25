@@ -156,8 +156,8 @@ public static class PluginBuilder
     /// <summary>
     /// Every game project discoverable for these settings: top-level csprojs
     /// across the search directories, minus engine/template projects. Matches
-    /// the set <c>PluginReloader.DiscoverGameAssembly</c> loads from, so the
-    /// build set and the load set never disagree.
+    /// the set the reload decision scans, so the build set and the
+    /// check set never disagree.
     /// </summary>
     public static IReadOnlyList<string> FindGameProjects(AtherizSettings settings)
     {
@@ -207,9 +207,9 @@ public static class PluginBuilder
         return projects;
     }
 
-    // Per-generation load copies (`{name}.gen-&lt;guid&gt;.dll`, see
-    // PluginLoader) are never plugin candidates themselves: they are staged
-    // beside real outputs and would otherwise double-load.
+    // Per-generation load copies (`{name}.gen-&lt;guid&gt;.dll`, staged by
+    // older live-patch loaders) are never plugin candidates themselves:
+    // they sit beside real outputs and would otherwise double-count.
     internal static bool IsGenerationCopy(string path)
     {
         var file = Path.GetFileName(path);

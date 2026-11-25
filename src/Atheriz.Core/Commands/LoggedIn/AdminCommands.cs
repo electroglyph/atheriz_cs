@@ -7,7 +7,7 @@ namespace Atheriz.Core.Commands.LoggedIn;
 public sealed class ReloadCommand : LoggedInCommand
 {
     public override string Key => "reload";
-    public override string Desc => "Reload game logic and modules.";
+    public override string Desc => "Check for rebuilt game code; restart the server to load it.";
     public override string Category => "Admin";
     public override bool UseParser => false;
     public override bool Access(IMessageTarget caller) => CommandPermissions.IsSuperUser(caller);
@@ -19,9 +19,8 @@ public sealed class ReloadCommand : LoggedInCommand
             // the channel fetch itself can throw; keep it inside
             // try so a broken channel service still reaches the reload.
             channel = GlobalServices.GetServerChannel();
-            try { if (channel is Atheriz.Core.Objects.Channel ch) ch.Send("Server is reloading..."); } catch (Exception) { }
-            try { Atheriz.Core.ServerEvents.AtServerReload(); } catch (Exception) { }
-            try { AtherizLogger.LogInformation($"Reload triggered by {go.Name} ({go.Id})"); } catch (Exception) { }
+            try { if (channel is Atheriz.Core.Objects.Channel ch) ch.Send("Checking game build..."); } catch (Exception) { }
+            try { AtherizLogger.LogInformation($"Reload check triggered by {go.Name} ({go.Id})"); } catch (Exception) { }
         }
         catch (Exception ex) { try { go.Msg($"Reload failed: {ex.Message}"); } catch (Exception) { } return; }
         // never block the command thread on the async reload work
@@ -41,9 +40,9 @@ public sealed class ReloadCommand : LoggedInCommand
         catch (Exception ex) { try { go.Msg($"Reload failed: {ex.Message}"); } catch (Exception) { } }
     }
 
-    // Async form of the old ContinueWith chain: canceled reports "canceled",
-    // a fault falls back to ServerLifecycle.DoReload (completed/failed), and
-    // success reports the reloader's own result. Same outcome strings.
+    // Async form of the old ContinueWith chain: canceled reports "canceled"
+    // and every other outcome reports the reloader's own result, including
+    // the restart-required message when the build changed. Same outcome strings.
     private static async Task FinishReloadAsync(Task<string> reloadTask, Atheriz.Core.Objects.GameObject go, Atheriz.Core.Objects.GameObject? channel)
     {
         ArgumentNullException.ThrowIfNull(reloadTask);
@@ -53,11 +52,9 @@ public sealed class ReloadCommand : LoggedInCommand
             result = await reloadTask.ConfigureAwait(false);
         }
         catch (OperationCanceledException) { result = "Reload canceled."; }
-        catch (Exception)
+        catch (Exception ex)
         {
-            // fallback to ServerLifecycle.DoReload which handles ticker/map save
-            try { Atheriz.Core.Globals.StartStop.DoReload(AtherizSettings.Global); result = "Reload completed."; }
-            catch (Exception ex2) { result = $"Reload failed: {ex2.Message}"; }
+            result = $"Reload failed: {ex.Message}";
         }
         if (channel is Atheriz.Core.Objects.Channel ch)
         {
@@ -601,7 +598,7 @@ public sealed class AccountsCommand : LoggedInCommand
 
 /// <summary>
 /// Cold reboot beside <c>reload</c>: full checkpoint save plus the reload
-/// hooks, so non-persistent state is purged instead of hot-loaded.
+/// hooks, so non-persistent state is purged instead of carried over.
 /// </summary>
 public sealed class ResetCommand : LoggedInCommand
 {

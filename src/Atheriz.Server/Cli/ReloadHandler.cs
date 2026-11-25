@@ -4,12 +4,13 @@ namespace Atheriz.Server.Cli;
 public static class ReloadHandler
 {
     /// <summary>
-    /// Hot reloads game logic on the running server by triggering its
-    /// <c>/_internal/hot_reload</c> route. The server rebuilds stale game
-    /// projects (Release) before reloading — the same build-first path as
-    /// the in-game <c>reload</c> verb — so the CLI never builds locally and
-    /// both verbs share one behavior. A failed build aborts server-side and
-    /// its message is reported here.
+    /// Checks the running server for rebuilt game code by triggering its
+    /// <c>/_internal/hot_reload</c> route. The server rebuilds stale
+    /// game-host projects (Release) before answering — the same build-first
+    /// path as the in-game <c>reload</c> verb — so the CLI never builds
+    /// locally and both verbs share one behavior. A failed build aborts
+    /// server-side and its message is reported here; a changed build names
+    /// the required restart (live code stays untouched until then).
     /// </summary>
     public static async Task<int> ReloadAsync(int? portOverride)
     {

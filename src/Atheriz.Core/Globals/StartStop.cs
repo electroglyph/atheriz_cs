@@ -317,88 +317,7 @@ public static class StartStop
         }
     }
 
-    private static void ReregisterTicks(AsyncTicker ticker)
-    {
-        // One choke point for the registry and node-grid sweeps below:
-        // same try-get → fallback seconds → clamp → AddCoro → per-target
-        // LogError. The two enumerations stay as-is; only the per-target
-        // body is shared. Error text stays byte-identical via the label.
-        void RegisterTick(GameObject go, string label)
-        {
-            var atTick = TryGetAtTick(go);
-            if (atTick is null) return;
-            double seconds = 1.0;
-            try { seconds = go.TickSeconds; } catch { seconds = 1.0; }
-            if (seconds <= 0) seconds = 1.0;
-            try { ticker.AddCoro(atTick, seconds); }
-            catch (Exception ex) { Atheriz.Core.AtherizLogger.LogError($"Failed to re-register tick for {label} {go.Id}:\n{ex}"); }
-        }
-        //
-        // Gather-then-register: the registry sweep used to register every
-        // tickable inline and the grid sweep re-registered tickable nodes
-        // with no dedupe (nodes are AddObject'd — NodeHandler.AddNode), so
-        // one tickable node got two delegates and ticked twice per interval.
-        // Grid nodes already gathered are skipped by instance (not snapshot
-        // equality), mirroring the PluginReloader twin; the shared delegate
-        // sweep runs first so repeat reloads evict stale delegates instead
-        // of stacking new ones.
-        List<(GameObject Go, string Label)> tickables = [];
-        try
-        {
-            foreach (var obj in ObjectRegistry.FilterBy(o => o.IsTickable))
-            {
-                tickables.Add((obj, "object"));
-            }
-        }
-        catch (Exception ex) { Atheriz.Core.AtherizLogger.LogError($"Tick re-registration failed (objects):\n{ex}"); }
-
-        try
-        {
-            var nh = TryGetNodeHandler();
-            if (nh is not null)
-            {
-                List<NodeArea> areas;
-                // GetAreas snapshots under its own read lock; wrapping it in
-                // another read here only works via lock recursion.
-                areas = nh.GetAreas();
-                foreach (var area in areas)
-                {
-                    List<NodeGrid> grids;
-                    area.Lock.EnterReadLock();
-                    try { grids = area.Grids.Values.ToList(); }
-                    finally { area.Lock.ExitReadLock(); }
-                    foreach (var grid in grids)
-                    {
-                        List<Node> nodes;
-                        grid.Lock.EnterReadLock();
-                        try { nodes = grid.Nodes.Values.Where(n => n.IsTickable).ToList(); }
-                        finally { grid.Lock.ExitReadLock(); }
-                        foreach (var node in nodes)
-                        {
-                            if (!tickables.Any(t => ReferenceEquals(t.Go, node))) tickables.Add((node, "node"));
-                        }
-                    }
-                }
-            }
-        }
-        catch (Exception ex) { Atheriz.Core.AtherizLogger.LogError($"Node tick re-registration failed:\n{ex}"); }
-
-        PluginReloader.RemoveTickDelegatesFor(ticker, tickables.Select(t => t.Go).ToList());
-        foreach (var (go, label) in tickables)
-        {
-            RegisterTick(go, label);
-        }
-    }
-
-    private static Action? TryGetAtTick(object obj)
-    {
-        // Typed dispatch (replaces GetMethod("AtTick") reflection): every
-        // tickable is a GameObject (Node overrides AtTick). Tick faults stay
-        // silent per-tick, matching the old Invoke catch-swallow.
-        if (obj is Atheriz.Core.Objects.GameObject go)
-            return () => { try { go.AtTick(); } catch (Exception ex) { AtherizLogger.LogWarning($"AtTick failed on '{go.Name}': {ex.Message}"); } };
-        return null;
-    }
+    private static void ReregisterTicks(AsyncTicker ticker) => TickRegistrar.ReregisterTicks(ticker);
 
     public static void DoReload(AtherizSettings? settings = null, AsyncTicker? ticker = null)
     {
@@ -435,6 +354,7 @@ public static class StartStop
             ShutdownStep("ticker_clear", () =>
             {
                 tick.Clear();
+                TickRegistrar.ForgetTicker(tick);
             });
 
             ShutdownStep("reregister_ticks", () =>

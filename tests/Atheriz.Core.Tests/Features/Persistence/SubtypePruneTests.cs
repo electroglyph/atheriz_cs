@@ -6,9 +6,9 @@ using Atheriz.Core.Persistence.Converters;
 namespace Atheriz.Core.Tests.Features.Persistence;
 
 // Audit 10 finding 10: re-registering a subtype name must prune the
-// superseded Type key. Holding a Type roots its AssemblyLoadContext, so
-// without the prune every hot reload pins the previous plugin generation
-// forever. Neuter (drop the prune loop) leaves 2 keys for 1 factory.
+// superseded Type key. Holding a stale Type roots its generation, so
+// without the prune every restart-time re-registration pins the previous
+// game generation forever. Neuter (drop the prune loop) leaves 2 keys for 1 factory.
 [Collection("Ported")]
 public sealed class SubtypePruneTests
 {

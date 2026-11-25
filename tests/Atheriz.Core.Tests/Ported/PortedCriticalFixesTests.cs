@@ -248,10 +248,11 @@ public class PortedCriticalFixesTests
         Assert.True(File.Exists(pidPath));
     }
 
-    [Fact] public void HotReloadPreservesLiveObjectState()
+    [Fact] public void RestartPreservesLiveObjectState()
     {
         using var env = GlobalTestEnv.Enter();
-        // C# DTO gate: Python dill -> JSON. Hot reload _apply_patch preserves class swap via DTO.
+        // C# DTO gate: Python dill -> JSON. A restart preserves object state
+        // across the save/load round-trip via DTO (preserves Id, Name, Extra, etc.).
         var obj = GameObject.Create("patchme");
         ObjectRegistry.AddObject(obj);
         // simulate extra field via reflection or via DTO extra
@@ -261,7 +262,7 @@ public class PortedCriticalFixesTests
         var origId = obj.Id;
         var origContents = new HashSet<int>(obj.ContentsSnapshot);
         var countBefore = ObjectRegistry.Count;
-        // Simulate hot reload by round-tripping via DTO (preserves Id, Name, Extra, etc.)
+        // Simulate a restart by round-tripping via DTO (preserves Id, Name, Extra, etc.)
         var dto = obj.ToDto();
         var json = Atheriz.Core.Persistence.Dto.GameObjectDtoSerializer.ToJson(dto);
         var dto2 = Atheriz.Core.Persistence.Dto.GameObjectDtoSerializer.FromJson(json);

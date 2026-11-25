@@ -339,7 +339,7 @@ Lock, unlock (needs the key object), open, close, and builder remove cover the l
 
 ## 18. Under the hood
 
-`ObjectRegistry` mechanics: an id→object map with `Add`/`Remove`, `FilterBy` predicates, bulk fetch by id set, tombstones (deleted ids remembered so stale references fail cleanly) plus resurrection (re-register under a tombstoned id during reload patching), a delete/teardown snapshot (delete runs hooks and can be refused; teardown captures contents to re-home), and `Load`/`SaveObjects` call sites at boot and checkpoint only — never mid-game.
+`ObjectRegistry` mechanics: an id→object map with `Add`/`Remove`, `FilterBy` predicates, bulk fetch by id set, tombstones (deleted ids remembered so stale references fail cleanly) plus resurrection (re-register under a tombstoned id when a replacement restores at startup), a delete/teardown snapshot (delete runs hooks and can be refused; teardown captures contents to re-home), and `Load`/`SaveObjects` call sites at boot and checkpoint only — never mid-game.
 
 `Flags` dirty tracking plus `ISettable` give the persistence layer its signal: only objects marked modified are written. DTO round-trip shape is `GameObjectDto` plus the subtype factory plus save ops (mechanics in [Saves and backups](10-persistence-saves.md)).
 

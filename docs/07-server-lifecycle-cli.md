@@ -123,14 +123,14 @@ cd mygame
 
 The in-game `restart` verb (superuser) runs the same build-first pass, then checkpoints, warns every connected session (`Server is restarting! It will be back up shortly.`), and hands over to a freshly spawned process that binds the same ports — no CLI needed. A failed build or save aborts with the server still running, and overlapping restarts refuse instead of double-spawning. The webclient holds its connection on the warning and reconnects on its own (→ [Connecting: webclient and telnet](09-connecting.md)); telnet clients see only the text notice and reconnect by hand.
 
-## 5. `reload`: build first, then hot-load (game code only)
+## 5. `reload`: build first, then restart to load (game code only)
 
 ```bash
 cd mygame
 ./atheriz.sh reload
 ```
 
-`reload` POSTs to `/_internal/hot_reload` (request body cap 4096 bytes). On the server side, `AdminRoutes` wraps `PluginReloader.ReloadGameLogicWithBuildAsync` plus `ServerLifecycle.DoReload` in a 60-second watchdog. The reloader rebuilds stale game projects (`dotnet build -c Release`, 10-minute timeout) before loading — the in-game `reload` verb runs this same path, so both verbs share one behavior. A failed build aborts with `Reload aborted: build failed (...)` and the live code is untouched; when nothing changed the result is `Reload not needed; already up to date.` You get the result, or (after 60 s) a `200` `{status:error}` while the reload continues in the background — watch `save/server.log`, don't fire a second reload.
+`reload` POSTs to `/_internal/hot_reload` (request body cap 4096 bytes). On the server side, `AdminRoutes` wraps `PluginReloader.ReloadGameLogicWithBuildAsync` in a 60-second watchdog. The reloader rebuilds stale game-host projects (`dotnet build -c Release`, 10-minute timeout) before answering — the in-game `reload` verb runs this same path, so both verbs share one behavior. A failed build aborts with `Reload aborted: build failed (...)` and the live code is untouched; when nothing changed the result is `Reload not needed; already up to date.`; when the build changed the result names the required restart (`Restart required: Built 1 project(s); restart the server to load it. Live code untouched.`). You get the result, or (after 60 s) a `200` `{status:error}` while the check continues in the background — watch `save/server.log`, don't fire a second reload. Live types are never swapped and connections are never dropped by `reload`; the new binaries load at the next `restart`.
 
 What `reload` picks up: game-project code (commands, objects, scripts, effects). What it never picks up:
 
@@ -139,14 +139,14 @@ What `reload` picks up: game-project code (commands, objects, scripts, effects).
 - webclient files in `web/` — `./build.sh --web` plus `restart` (static resolution runs at boot);
 - world shape — `reset` wipes and reseeds (§6).
 
-The intended loop is edit → reload → verify. The per-game launcher shortens nothing semantically, just combines steps:
+The intended loop is edit → reload → restart → verify. The per-game launcher shortens nothing semantically, just combines steps:
 
 ```bash
 cd mygame
-./build.sh --reload   # build, then hot-load into the live server
+./build.sh --reload   # build, then ask the running server to check
 ```
 
-`--reload` means build locally, then hot-load into the live server (the server rebuilds anything still stale, so the second build is usually a no-op). When to use what: `reload` for game-code edits (it builds what is stale); `restart` after settings/port changes, engine-code edits, or web file changes; `reset` when you want to start the world over (§6). Full mechanics (assembly unload, live-object patching) live in [Custom code and hot reload](11-custom-code-plugins.md).
+`--reload` means build locally, then ask the live server to check (the server rebuilds anything still stale and reports whether a restart is required). When to use what: `reload` for game-code edits (it builds what is stale); `restart` after settings/port changes, engine-code edits, web file changes, or a `Restart required` answer; `reset` when you want to start the world over (§6). Full mechanics (typed host bootstrap, restart-only loading) live in [Custom code and reload](11-custom-code-plugins.md).
 
 ## 6. `reset`: wipe the world and reseed (always asks)
 
@@ -203,7 +203,7 @@ Folder-name rules: the last path segment becomes the game identifier and must be
 
 Credentials: the command prompts for a superuser name/password unless `ATHERIZ_SUPERUSER_*` is set in the environment. Those variables are also honored by `InitialSetup.ResolveCredentials` (used by `reset` and first boot), so they are not `new`-only. Non-interactive `--overwrite` requires the env vars — there is nobody to answer the prompt in a pipeline.
 
-What scaffolding writes: the `<Game>.csproj` project file, `GameSettings.cs`, `README.md`, per-game `atheriz.sh`/`atheriz.cmd` forwarders, `build.sh`/`build.cmd`, and the `web/` client overrides, plus `save/` and `secret/` directories created with `0700` permissions and a `.gitignore` covering `save/`, `secret/`, `bin/`, and `obj/`. `secret/` gets `0700`; its contents are covered in §10. After scaffolding, `InitialSetup.RunSetup` seeds the world (best-effort plugin load — a game-code compile error is reported, not hidden), the process changes into the new folder, and the server starts. Full scaffold mechanics live in [Custom code and hot reload](11-custom-code-plugins.md); start with [Hosting and configuration](08-hosting-configuration.md) for settings you will want right after scaffolding.
+What scaffolding writes: the `<Game>.csproj` project file, `<Game>.Host.csproj` plus `HostProgram.cs` (the executable typed host), `GameSettings.cs`, `README.md`, per-game `atheriz.sh`/`atheriz.cmd` forwarders, `build.sh`/`build.cmd`, and the `web/` client overrides, plus `save/` and `secret/` directories created with `0700` permissions and a `.gitignore` covering `save/`, `secret/`, `bin/`, and `obj/`. `secret/` gets `0700`; its contents are covered in §10. After scaffolding, `InitialSetup.RunSetup` seeds the world from the engine template (a brand-new game has no built host binary yet; the game-host `new` path builds the child host first and runs setup through it instead), the process changes into the new folder, and the server starts. Full scaffold mechanics live in [Custom code and reload](11-custom-code-plugins.md); start with [Hosting and configuration](08-hosting-configuration.md) for settings you will want right after scaffolding.
 
 ## 9. `test`: run the engine checks
 
@@ -244,7 +244,7 @@ Per-game forwarders (scaffolded into each game folder by `new`) resolve the engi
 |---|---|
 | `--no-web` | Skip the webclient build (fast plugin-only iteration). |
 | `--web` | Web redeploy only into `web/` (skip the plugin build). |
-| `--reload` | Build, then hot-load into the live server. |
+| `--reload` | Build, then ask the running server to check (it reports restart-required). |
 | `--no-engine` | Skip rebuilding the engine itself. |
 
 Root `build.sh` and `build.cmd` both build the engine `Release` only. Either may also rebuild the engine first when the game plugin DLL is stale relative to the engine sources.
@@ -305,7 +305,7 @@ cd mygame
 ./atheriz.sh reload
 ```
 
-Expected: the server rebuilds the stale game project, the reload posts to `/_internal/hot_reload`, and the response reports success (e.g. `Built 1 project(s); Reloaded 1 modules...`) with the new game logic live — walk to a room your change touches and confirm the new behavior in-client. `./build.sh --reload` does the same thing with a local build first.
+Expected: the server rebuilds the stale game-host project, the reload posts to `/_internal/hot_reload`, and the response reports the required restart (e.g. `Restart required: Built 1 project(s); restart the server to load it. Live code untouched.`) — then `restart` and walk to a room your change touches to confirm the new behavior in-client. `./build.sh --reload` does the same thing with a local build first.
 
 Build failure (you edited game code but it does not compile):
 
@@ -318,11 +318,11 @@ Expected: `Reload aborted: build failed (...)` naming the project. The live serv
 
 No changes (sources and dlls already match):
 
-Expected: `Reload not needed; already up to date.` Nothing loads, nothing patches, nothing restarts.
+Expected: `Reload not needed; already up to date.` Nothing loads, nothing restarts.
 
-Watchdog timeout (a very large world where rewire exceeds 60 seconds):
+Watchdog timeout (a very large build that exceeds 60 seconds):
 
-Expected: HTTP `200` with `{status:error}` naming the watchdog, while the reload continues in the background. Wait, watch `save/server.log` for the completion line, and do NOT fire a second reload on top — a reload already in progress makes the next one report `Reload already in progress; skipping.` instead of queueing.
+Expected: HTTP `200` with `{status:error}` naming the watchdog, while the check continues in the background. Wait, watch `save/server.log` for the completion line, and do NOT fire a second reload on top — a reload already in progress makes the next one report `Reload already in progress; skipping.` instead of queueing.
 
 ## 8.1 `new` transcripts and identifier rules
 
@@ -369,7 +369,7 @@ Expected: live-server probe first (a running game on the target's ports aborts t
 ./build.sh              # full: engine (when stale) + plugin + web redeploy into web/
 ./build.sh --no-web     # fast iteration: plugin only, skip the client rebuild
 ./build.sh --web        # web redeploy only into web/ (skip the plugin build)
-./build.sh --reload     # build, then hot-load into the live server
+./build.sh --reload     # build, then ask the live server to check (it reports restart-required)
 ./build.sh --no-engine  # skip the engine rebuild (plugin + web only)
 ```
 

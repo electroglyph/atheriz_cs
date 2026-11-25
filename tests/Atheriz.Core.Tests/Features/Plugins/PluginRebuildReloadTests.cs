@@ -1,16 +1,17 @@
-using System.Reflection;
 using Atheriz.Core.Globals;
 using Atheriz.Core.Objects;
+using Atheriz.Core.Persistence;
 using Atheriz.Core.Plugins;
 using Atheriz.Core.Settings;
 using Atheriz.Core.Tests;
 
 namespace Atheriz.Core.Tests.Features.Plugins;
 
-// Reload must rebuild stale game projects first (new code picked up without
-// a separate build step), abort before touching live code when the build
-// fails, and report a no-op when nothing changed. The Slow test drives the
-// real path: dotnet build, source edit, reload, new behavior live.
+// Reload must rebuild stale game-host projects first (new code is picked up
+// by the next restart, not by live patching), abort before touching live
+// code when the build fails, and report a no-op when nothing changed. The
+// Slow test drives the real path: dotnet build, source edit, rebuild,
+// restart-required with the live world untouched, then a no-op.
 [Collection("Ported")]
 public class PluginRebuildReloadTests
 {
@@ -83,13 +84,8 @@ public class PluginRebuildReloadTests
         return dll.AsSpan().IndexOf(needle) >= 0;
     }
 
-    private static string? LiveProbeGeneration()
-    {
-        var probe = ObjectRegistry.FilterBy(o =>
-            string.Equals(o.GetType().FullName, "MiniPlugin.ProbeWidget", StringComparison.Ordinal)).FirstOrDefault();
-        var field = probe?.GetType().GetField("Generation", BindingFlags.Public | BindingFlags.Static);
-        return field?.GetRawConstantValue() as string;
-    }
+    private static int CountCoros(Atheriz.Core.Concurrency.AsyncTicker ticker)
+        => ticker.Slots.Values.Sum(s => s.Coros.Count);
 
     [Fact]
     public async Task WithBuild_BuildFailure_AbortsWithoutReloading()
@@ -112,18 +108,19 @@ public class PluginRebuildReloadTests
     }
 
     [Fact]
-    public async Task WithBuild_StaleProject_BuildsThenLoadsAndPatches()
+    public async Task WithBuild_StaleProject_BuildsThenReportsRestartLiveUntouched()
     {
         using var env = GlobalTestEnv.Enter();
         var dir = StageGameDir("atheriz_rebuild_load_");
         try
         {
             // Stale project (no dll yet) for the build phase; the fake build
-            // stages this test assembly as the project's OWN bin output
-            // (bin/Release/net11.0/fakegame.dll), which DiscoverGameAssembly
-            // then picks up exactly like a real `dotnet build` product.
+            // stages fresh bytes as the project's OWN bin output
+            // (bin/Release/net11.0/fakegame.dll), exactly like a real
+            // `dotnet build` product.
             File.WriteAllText(Path.Combine(dir, "fakegame.csproj"), "<Project />");
-            ObjectRegistry.AddObject(new GameObject());
+            var before = new GameObject();
+            ObjectRegistry.AddObject(before);
             var settings = GameSettings(dir);
             Task<bool> build(string csproj, CancellationToken ct)
             {
@@ -137,15 +134,17 @@ public class PluginRebuildReloadTests
                 File.WriteAllBytes(Path.Combine(bin, "fakegame.dll"), dllBytes);
                 return Task.FromResult(true);
             }
-            var result = await PluginReloader.ReloadGameLogicWithBuildAsync(
-                GlobalServices.GetAsyncTicker(), GlobalServices.GetAsyncThreadPool(), settings, build, CancellationToken.None);
+            var ticker = GlobalServices.GetAsyncTicker();
+            var pool = GlobalServices.GetAsyncThreadPool();
+            var corosBefore = CountCoros(ticker);
+            var result = await PluginReloader.ReloadGameLogicWithBuildAsync(ticker, pool, settings, build, CancellationToken.None);
+            Assert.StartsWith("Restart required", result);
             Assert.Contains("Built 1 project(s)", result);
-            Assert.Contains("Reloaded 1 modules", result);
-            Assert.Contains("Errors: 0", result);
-            // The exact-type engine instance converted to the plugin
-            // replacement, compared by full name across the ALC boundary.
-            Assert.Contains(ObjectRegistry.FilterBy(_ => true),
-                o => o.GetType().FullName == typeof(GoodProbeReplacement).FullName);
+            Assert.Contains("Live code untouched", result);
+            // No live swap: the pre-existing instance is untouched, no new
+            // instances appeared, and no ticks were stacked.
+            Assert.Contains(before, ObjectRegistry.FilterBy(x => ReferenceEquals(x, before)));
+            Assert.Equal(corosBefore, CountCoros(ticker));
         }
         finally { try { Directory.Delete(dir, true); } catch { } }
     }
@@ -158,15 +157,13 @@ public class PluginRebuildReloadTests
         try
         {
             File.WriteAllText(Path.Combine(dir, "noopgame.csproj"), "<Project />");
+            File.SetLastWriteTimeUtc(Path.Combine(dir, "noopgame.csproj"), DateTime.UtcNow.AddHours(-3));
             var settings = GameSettings(dir);
             int calls = 0;
             Task<bool> build(string csproj, CancellationToken ct)
             {
                 calls++;
                 var dllBytes = File.ReadAllBytes(typeof(PluginRebuildReloadTests).Assembly.Location);
-                var plugins = Path.Combine(dir, "save", "plugins");
-                Directory.CreateDirectory(plugins);
-                File.WriteAllBytes(Path.Combine(plugins, "noopgame.dll"), dllBytes);
                 // Also stamp the project's own output, or the csproj would
                 // stay stale and every reload would rebuild.
                 var bin = Path.Combine(dir, "bin", "Release", "net11.0");
@@ -177,8 +174,11 @@ public class PluginRebuildReloadTests
             var ticker = GlobalServices.GetAsyncTicker();
             var pool = GlobalServices.GetAsyncThreadPool();
             var first = await PluginReloader.ReloadGameLogicWithBuildAsync(ticker, pool, settings, build, CancellationToken.None);
-            Assert.Contains("Reloaded", first);
+            Assert.StartsWith("Restart required", first);
+            Assert.Contains("Built 1 project(s)", first);
             Assert.Equal(1, calls);
+            // The build output predates the boot check record: the repeat is
+            // a no-op and must not shell a build.
             Task<bool> mustNotBuild(string csproj, CancellationToken ct) =>
                 throw new InvalidOperationException("no build should run when nothing changed");
             var second = await PluginReloader.ReloadGameLogicWithBuildAsync(ticker, pool, settings, mustNotBuild, CancellationToken.None);
@@ -189,7 +189,7 @@ public class PluginRebuildReloadTests
 
     [Fact]
     [Trait("Category", "Slow")]
-    public async Task WithBuild_RealBuild_Modify_Reload_PicksUpChange()
+    public async Task WithBuild_RealBuild_Modify_Rebuild_ReportsRestartLiveUntouched()
     {
         using var env = GlobalTestEnv.Enter();
         var dir = StageGameDir("atheriz_rebuild_real_");
@@ -199,28 +199,90 @@ public class PluginRebuildReloadTests
             var settings = GameSettings(dir);
             var ticker = GlobalServices.GetAsyncTicker();
             var pool = GlobalServices.GetAsyncThreadPool();
-            ObjectRegistry.AddObject(new GameObject());
+            var witness = new GameObject();
+            ObjectRegistry.AddObject(witness);
+            var countBefore = ObjectRegistry.FilterBy(_ => true).Count;
 
             var first = await PluginReloader.ReloadGameLogicWithBuildAsync(ticker, pool, settings);
-            Assert.Contains("Reloaded", first);
-            Assert.Contains("Errors: 0", first);
-            Assert.Equal(AlphaGeneration, LiveProbeGeneration());
+            Assert.StartsWith("Restart required", first);
+            Assert.Contains("Built 1 project(s)", first);
+            Assert.Contains("Live code untouched", first);
+            var dllPath = Path.Combine(dir, "bin", "Release", "net11.0", "minigame.dll");
+            Assert.True(DllContainsGeneration(dllPath, AlphaGeneration), "rebuilt dll must contain the new generation");
+            // No live swap: the witness survives by reference and the world
+            // gained no replacement instances.
+            Assert.Contains(witness, ObjectRegistry.FilterBy(x => ReferenceEquals(x, witness)));
+            Assert.Equal(countBefore, ObjectRegistry.FilterBy(_ => true).Count);
 
-            // Edit the source, reload, and the new generation must be live.
+            // Edit the source, reload, and the rebuild must be reported —
+            // still with the live world untouched.
             WriteDotnetProject(dir, "minigame", BetaGeneration);
             var second = await PluginReloader.ReloadGameLogicWithBuildAsync(ticker, pool, settings);
+            Assert.StartsWith("Restart required", second);
             Assert.Contains("Built 1 project(s)", second);
-            Assert.Contains("Reloaded", second);
-            Assert.Contains("Errors: 0", second);
-            var dllPath = Path.Combine(dir, "bin", "Release", "net11.0", "minigame.dll");
+            Assert.Contains("Live code untouched", second);
             Assert.True(DllContainsGeneration(dllPath, BetaGeneration), "rebuilt dll must contain the new generation");
-            Assert.Equal(BetaGeneration, LiveProbeGeneration());
+            Assert.Contains(witness, ObjectRegistry.FilterBy(x => ReferenceEquals(x, witness)));
+            Assert.Equal(countBefore, ObjectRegistry.FilterBy(_ => true).Count);
 
-            // Nothing changed since: a no-op, not another conversion.
+            // Nothing changed since: a no-op, not another restart demand.
             var third = await PluginReloader.ReloadGameLogicWithBuildAsync(ticker, pool, settings);
             Assert.Equal("Reload not needed; already up to date.", third);
         }
         finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    [Fact]
+    public void Restart_RestoresPersistedWorldStateWithoutDuplicateTicks()
+    {
+        // The restart leg of the reload flow: after a changed build reports
+        // restart-required, an explicit restart restores the persisted world
+        // and state with exactly one tick registration per tickable.
+        using var env = GlobalTestEnv.Enter();
+        var dir = StageGameDir("atheriz_restart_restore_");
+        var settings = new AtherizSettings
+        {
+            SavePath = Path.Combine(dir, "save"),
+            TimeSystemEnabled = false,
+            AutosaveMinutes = 0,
+            AutosaveOnShutdown = false,
+            AutosaveOnReload = false,
+        };
+        try
+        {
+            var keeper = GameObject.Create("keepme");
+            keeper.Desc = "a kept description";
+            keeper.IsTickable = true;
+            keeper.TickSeconds = 60;
+            ObjectRegistry.AddObject(keeper);
+            var failures = CheckpointWriter.WriteCheckpoint(settings, "save", forceNodes: true, includeTime: false);
+            Assert.Empty(failures);
+            var savedId = keeper.Id;
+
+            // Explicit restart: shutdown, fresh-process emulation, startup.
+            StartStop.DoShutdown(settings);
+            ObjectRegistry.ClearAll();
+            GlobalServices.Reset();
+            StartStop.Reset();
+            MapEdit.Reset();
+            StartStop.DoStartup(null, null, settings);
+
+            var restored = ObjectRegistry.FilterBy(o => o.Id == savedId);
+            var single = Assert.Single(restored);
+            Assert.Equal("keepme", single.Name);
+            Assert.Equal("a kept description", single.Desc);
+            var ticker = GlobalServices.GetAsyncTicker();
+            try
+            {
+                Assert.Equal(1, ticker.Slots.Values.Sum(s => s.Coros.Count));
+            }
+            finally { ticker.Clear(); }
+        }
+        finally
+        {
+            StartStop.Reset();
+            try { Directory.Delete(dir, true); } catch { }
+        }
     }
 
     [Fact]

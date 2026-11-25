@@ -112,9 +112,9 @@ public class BuilderPolicyParityTests
 }
 
 // Merged from ReloaderGateGridTests.cs
-// Dedicated reload gate + shared grid walk: a reload in progress makes a second
-// reload skip (never block), and tick re-registration discovers grid nodes
-// through the unified snapshot walk.
+// Dedicated reload gate + typed tick tracking: a reload check in progress
+// makes a second check skip (never block), and tick re-registration
+// discovers grid nodes through the unified snapshot walk.
 [Collection("Ported")]
 public class ReloaderGateGridTests
 {
@@ -152,14 +152,14 @@ public class ReloaderGateGridTests
         Assert.True(holderTookGate);
         try
         {
-            using var cap = new CaptureAtherizLog();
             var ticker = GlobalServices.GetAsyncTicker();
             var pool = GlobalServices.GetAsyncThreadPool();
+            var settings = new Atheriz.Core.Settings.AtherizSettings { SavePath = env.TempPath };
             var sw = Stopwatch.StartNew();
-            Assert.False(await PluginReloader.ReloadAsync("/tmp/atheriz_gate_probe_xyz.dll", ticker, pool));
+            var result = await PluginReloader.ReloadGameLogicAsync(ticker, pool, settings);
             sw.Stop();
+            Assert.Equal("Reload already in progress; skipping.", result);
             Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5));
-            Assert.Contains("already in progress", cap.Read());
         }
         finally
         {
@@ -188,10 +188,10 @@ public class ReloaderGateGridTests
             nh.AddArea(area);
             GlobalServices.SetNodeHandler(nh);
             Assert.Empty(ObjectRegistry.FilterBy(o => o.IsTickable));
-            PluginReloader.ReregisterTicks(ticker);
+            TickRegistrar.ReregisterTicks(ticker);
             Assert.Equal(1, ticker.Slots.Values.Sum(s => s.Coros.Count));
         }
-        finally { ticker.Clear(); pool.Stop(); }
+        finally { TickRegistrar.ForgetTicker(ticker); ticker.Clear(); pool.Stop(); }
     }
 }
 
