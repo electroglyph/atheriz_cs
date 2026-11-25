@@ -474,12 +474,13 @@ public class ServerRegressionTests
     }
 
     // rotation compares bytes to bytes: one encode feeds both the size
-    // check and the write (no separate GetByteCount pass).
+    // check and the write (no separate GetByteCount pass). The check is
+    // driven by the cached stream length instead of a FileInfo probe.
     [Fact]
     public void RotationComparesBytes()
     {
         var src = SourceScan.Read("src", "Atheriz.Core", "Logger.cs");
-        var region = SourceScan.Region(src, "size check + rotate before append");
+        var region = SourceScan.Region(src, "Size check before append, driven by the open stream length");
         Assert.Contains("payload.Length", region);
         Assert.DoesNotContain("GetByteCount", region);
     }

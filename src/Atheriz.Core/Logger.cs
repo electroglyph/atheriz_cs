@@ -8,7 +8,8 @@ public static class AtherizLogger
     public const string DefaultCategory = "atheriz";
     private const string Formatter = "{Level}: {Category}: {Message}";
     private static readonly Lock _lock = new();
-    // Dedicated file lock (F009): AppendToFile does check+rotate+append; without a lock
+    // Dedicated file lock (F009): AppendToFile writes through the cached stream
+    // (length-check + rotate + flushed append); without a lock
     // concurrent ticks interleave lines and can corrupt server.log. Kept separate from
     // _lock so file IO never blocks logger-factory access.
     private static readonly Lock _fileLock = new();
@@ -23,8 +24,8 @@ public static class AtherizLogger
     private static volatile LogLevel _level = LogLevel.Information;
     // Built once (frozen, case-insensitive): ApplySettings runs on settings
     // change, but there is no reason to allocate the 5-entry map per call.
-    // The lock takes in ApplySettings stay split (four separate holds):
-    // coalescing them around SetupLogger would self-deadlock on the
+    // The lock takes in ApplySettings stay split (separate _lock, _fileLock,
+    // and SetupLogger holds): coalescing them would self-deadlock on the
     // non-reentrant lock.
     private static readonly FrozenDictionary<string, LogLevel> LevelMap =
         new Dictionary<string, LogLevel>(StringComparer.OrdinalIgnoreCase)
@@ -36,10 +37,26 @@ public static class AtherizLogger
             ["critical"] = LogLevel.Critical,
         }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
     private static LogLevel _appliedLevel = LogLevel.Information; // minimum level the live factory was built with
-    // Volatile: published under _lock in ApplySettings but read under the
-    // separate _fileLock in AppendToFile, so the lock alone gives readers
-    // no visibility edge; volatility covers the cross-lock publish.
+    // Volatile: published under _lock in ApplySettings and read lock-free by
+    // level checks and SnapshotSettings, so the lock alone gives readers
+    // no visibility edge; volatility covers the cross-lock publish. The file
+    // target has its own _fileLock-guarded pair below.
     private static volatile string _savePath = "save";
+    // Resolved absolute server.log target, installed by ApplySettings and read
+    // by AppendToFile. Null means file logging is disabled for this generation
+    // (relative save path outside a game folder, or an unresolvable path).
+    // Guarded by _fileLock: ApplySettings publishes there after releasing
+    // _lock, and every file-side reader holds _fileLock, so the pair stays
+    // consistent without nesting the non-reentrant locks.
+    private static string? _logFile;
+    private static string? _logDir;
+    // One flushed append stream per resolved target: opening and closing a
+    // FileStream plus a FileInfo length probe for every record dominated the
+    // logging hot path. Rotation is driven by the stream length, and a stale
+    // handle (settings change, directory deletion, external removal) reopens
+    // on the next record. Guarded by _fileLock.
+    private static FileStream? _logStream;
+    private static string? _activeLogFile;
     // the write-only latch is gone — every write attempts
     // the append (a transient failure never mutes later writes). Last failure
     // ticks are recorded lock-free for backoff/diagnostics; a healed directory
@@ -84,6 +101,21 @@ public static class AtherizLogger
             {
                 try { _factory.Dispose(); } catch { }
                 _factory = null;
+            }
+        }
+        // Resolve the absolute file target outside both locks (GetFullPath and
+        // IsInGameFolder touch the filesystem and cwd), then publish under the
+        // file lock so AppendToFile observes one generation. A changed target
+        // closes the cached stream; the next record reopens against the new
+        // directory. Never nest _lock inside _fileLock or vice versa.
+        var (resolvedFile, resolvedDir) = ResolveLogTarget(path);
+        lock (_fileLock)
+        {
+            if (!string.Equals(_logFile, resolvedFile, StringComparison.Ordinal))
+            {
+                CloseStreamLocked();
+                _logFile = resolvedFile;
+                _logDir = resolvedDir;
             }
         }
         if (_factory is null) SetupLogger();
@@ -173,53 +205,172 @@ public static class AtherizLogger
         }
     }
 
-    private static string? _createdDir; // best-effort cache: last directory known created
+    // Absolute server.log target for one raw save path. Rooted paths resolve
+    // directly; relative paths only log inside a game folder (the engine
+    // checkout itself is not a game, so setup/test logs with the default
+    // relative path stay console-only). Anything unresolvable disables the
+    // file target instead of throwing out of settings installation.
+    private static (string? File, string? Dir) ResolveLogTarget(string savePath)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(savePath)) return (null, null);
+            if (Path.IsPathRooted(savePath))
+            {
+                var dir = Path.GetFullPath(savePath);
+                return (Path.Combine(dir, "server.log"), dir);
+            }
+            if (!Utils.GameUtils.IsInGameFolder()) return (null, null);
+            var rooted = Path.GetFullPath(savePath);
+            return (Path.Combine(rooted, "server.log"), rooted);
+        }
+        catch
+        {
+            return (null, null);
+        }
+    }
+
+    private static FileStream OpenAppendLocked(string file)
+        => new(file, FileMode.Append, FileAccess.Write, FileShare.Read, 4096, FileOptions.SequentialScan);
+
+    // Runs with _fileLock already held. Disposing never throws out of logging.
+    private static void CloseStreamLocked()
+    {
+        var stream = _logStream;
+        _logStream = null;
+        _activeLogFile = null;
+        if (stream is not null)
+        {
+            try { stream.Dispose(); } catch { }
+        }
+    }
 
     private static void AppendToFile(LogLevel level, string category, string message, Exception? ex)
     {
-        // F009: serialize size-check + rotate + append so concurrent writers cannot
-        // interleave lines or rotate mid-append and corrupt server.log.
+        // F009: one flushed append stream per target, serialized here so
+        // concurrent writers cannot interleave lines or rotate mid-append.
         lock (_fileLock)
         {
         try
         {
-            var dir = _savePath;
-            // Never plant a relative save folder outside a game folder: the
-            // engine checkout itself is not a game, and setup/tests log with
-            // the default relative path before any game is selected. Console
-            // echo above still runs; only the file write is skipped.
-            if (!Path.IsPathRooted(dir) && !Utils.GameUtils.IsInGameFolder()) return;
-            // mirrors save/server.log RotatingFileHandler 5M*5
-            var file = Path.Combine(dir, "server.log");
+            var file = _logFile;
+            var dir = _logDir;
+            if (file is null || dir is null) return;
             // Single encode: this byte array feeds the rotation size check
             // and the write below (no separate GetByteCount pass).
             var payload = System.Text.Encoding.UTF8.GetBytes(
                 FormatLine(level, category, message, ex, $"{DateTime.UtcNow:yyyy-MM-dd HH:mm:ss} ") + Environment.NewLine);
-            if (_createdDir != dir)
-            {
-                try { Directory.CreateDirectory(dir); } catch { }
-            }
-            // size check + rotate before append
             try
             {
-                var info = new FileInfo(file);
-                if (info.Exists && info.Length + payload.Length > MaxFileBytes)
+                if (_logStream is null || !string.Equals(_activeLogFile, file, StringComparison.Ordinal))
+                {
+                    CloseStreamLocked();
+                    try { Directory.CreateDirectory(dir); }
+                    catch
+                    {
+                        Volatile.Write(ref _lastFileFailureTicks, DateTime.UtcNow.Ticks);
+                        return;
+                    }
+                    try
+                    {
+                        _logStream = OpenAppendLocked(file);
+                        _activeLogFile = file;
+                    }
+                    catch
+                    {
+                        CloseStreamLocked();
+                        Volatile.Write(ref _lastFileFailureTicks, DateTime.UtcNow.Ticks);
+                        return;
+                    }
+                }
+                else if (!File.Exists(file))
+                {
+                    // The handle outlived its path: the directory was deleted
+                    // (and possibly recreated) or the file was removed while
+                    // the stream stayed open. Writes to the old handle would
+                    // land in an unlinked inode, so reopen against the live
+                    // path; a blocking file still fails loudly below.
+                    CloseStreamLocked();
+                    try { Directory.CreateDirectory(dir); }
+                    catch
+                    {
+                        Volatile.Write(ref _lastFileFailureTicks, DateTime.UtcNow.Ticks);
+                        return;
+                    }
+                    try
+                    {
+                        _logStream = OpenAppendLocked(file);
+                        _activeLogFile = file;
+                    }
+                    catch
+                    {
+                        CloseStreamLocked();
+                        Volatile.Write(ref _lastFileFailureTicks, DateTime.UtcNow.Ticks);
+                        return;
+                    }
+                }
+                // Size check before append, driven by the open stream length
+                // instead of a per-record FileInfo probe.
+                long length;
+                try
+                {
+                    length = _logStream!.Length;
+                }
+                catch
+                {
+                    CloseStreamLocked();
+                    try { Directory.CreateDirectory(dir); }
+                    catch
+                    {
+                        Volatile.Write(ref _lastFileFailureTicks, DateTime.UtcNow.Ticks);
+                        return;
+                    }
+                    try
+                    {
+                        _logStream = OpenAppendLocked(file);
+                        _activeLogFile = file;
+                        length = _logStream.Length;
+                    }
+                    catch
+                    {
+                        CloseStreamLocked();
+                        Volatile.Write(ref _lastFileFailureTicks, DateTime.UtcNow.Ticks);
+                        return;
+                    }
+                }
+                if (length + payload.Length > MaxFileBytes)
+                {
+                    CloseStreamLocked();
                     RotateLocked(file);
-            }
-            catch { }
-            try
-            {
-                using var stream = new FileStream(file, FileMode.Append, FileAccess.Write, FileShare.Read);
-                stream.Write(payload, 0, payload.Length);
-                _createdDir = dir;
+                    try { Directory.CreateDirectory(dir); }
+                    catch
+                    {
+                        Volatile.Write(ref _lastFileFailureTicks, DateTime.UtcNow.Ticks);
+                        return;
+                    }
+                    try
+                    {
+                        _logStream = OpenAppendLocked(file);
+                        _activeLogFile = file;
+                    }
+                    catch
+                    {
+                        CloseStreamLocked();
+                        Volatile.Write(ref _lastFileFailureTicks, DateTime.UtcNow.Ticks);
+                        return;
+                    }
+                }
+                _logStream!.Write(payload, 0, payload.Length);
+                _logStream.Flush();
                 Volatile.Write(ref _lastFileFailureTicks, 0);
             }
             catch
             {
                 // A failed write may mean a directory deleted at runtime:
-                // forget the cache so the next call recreates it (a healed
-                // directory writes on the very next call, no cooldown skip).
-                _createdDir = null;
+                // drop the cached handle so the next call recreates the
+                // directory and reopens (a healed directory writes on the
+                // very next call, no cooldown skip).
+                CloseStreamLocked();
                 Volatile.Write(ref _lastFileFailureTicks, DateTime.UtcNow.Ticks);
             }
         }
@@ -230,9 +381,14 @@ public static class AtherizLogger
     public static void Rotate(string file)
     {
         // F009: same file lock as AppendToFile — rotation never races
-        // appends. AppendToFile calls RotateLocked (no second take), so the
-        // non-reentrant lock never nests.
-        lock (_fileLock) RotateLocked(file);
+        // appends. A rotation of the live target drops the cached handle so
+        // the next record opens the fresh file instead of the renamed one.
+        lock (_fileLock)
+        {
+            if (_logStream is not null && string.Equals(_activeLogFile, file, StringComparison.Ordinal))
+                CloseStreamLocked();
+            RotateLocked(file);
+        }
     }
 
     // Runs with _fileLock already held (Rotate takes it via the wrapper).
