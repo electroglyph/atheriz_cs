@@ -13,6 +13,7 @@ Webclient release notes live in `webclient/CHANGELOG.md`.
 - Reduced allocations in object access, registry scans, command parsing, map queries/rendering, and ticker maintenance. Batch room remaps now index transitions once instead of rescanning for every moved coordinate.
 - Script hooks now use generated typed registrations and invokers instead of reflection or strong type/method caches. Game projects receive the hook analyzer automatically, and collectible script assemblies can unload cleanly.
 - Generated script hook bindings preserve nullable enum defaults, so omitted optional enum arguments dispatch with their declared value.
+- Generated script hook bindings preserve native-sized integer defaults, so omitted `nint` and `nuint` arguments dispatch correctly.
 
 ## [0.50.0.0] - 2026-11-20
 

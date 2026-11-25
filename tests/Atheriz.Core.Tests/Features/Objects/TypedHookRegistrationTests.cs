@@ -86,6 +86,50 @@ public sealed partial class TypedHookRegistrationTests
     }
 
     [Fact]
+    public void GeneratedScriptHook_NativeIntegerOptionalArgument_UsesSignedDefaultWhenOmitted()
+    {
+        var child = new GameObject();
+        var script = new NativeIntegerOptionalHookScript();
+        script.InstallHooks(child);
+
+        Assert.Equal(7, child.Hookable<int>("at_nint_optional", () => 7));
+        Assert.Equal((nint)9, script.Signed);
+    }
+
+    [Fact]
+    public void GeneratedScriptHook_NativeIntegerOptionalArgument_UsesUnsignedDefaultWhenOmitted()
+    {
+        var child = new GameObject();
+        var script = new NativeIntegerOptionalHookScript();
+        script.InstallHooks(child);
+
+        Assert.Equal(7, child.Hookable<int>("at_nuint_optional", () => 7));
+        Assert.Equal((nuint)10, script.Unsigned);
+    }
+
+    [Fact]
+    public void GeneratedScriptHook_NativeIntegerOptionalArgument_AcceptsExplicitSignedValue()
+    {
+        var child = new GameObject();
+        var script = new NativeIntegerOptionalHookScript();
+        script.InstallHooks(child);
+
+        Assert.Equal(7, child.Hookable<int>("at_nint_optional", () => 7, (nint)11));
+        Assert.Equal((nint)11, script.Signed);
+    }
+
+    [Fact]
+    public void GeneratedScriptHook_NativeIntegerOptionalArgument_AcceptsExplicitUnsignedValue()
+    {
+        var child = new GameObject();
+        var script = new NativeIntegerOptionalHookScript();
+        script.InstallHooks(child);
+
+        Assert.Equal(7, child.Hookable<int>("at_nuint_optional", () => 7, (nuint)12));
+        Assert.Equal((nuint)12, script.Unsigned);
+    }
+
+    [Fact]
     public void RemoveHooks_PascalCaseEngineHook_DetachesInstalledHook()
     {
         var child = new GameObject();
@@ -184,6 +228,15 @@ internal sealed partial class NullableEnumOptionalHookScript : Script
 
     [Before]
     public void at_nullable_enum_optional(OptionalHookEnum? value = OptionalHookEnum.Selected) => Seen = value;
+}
+
+internal sealed partial class NativeIntegerOptionalHookScript : Script
+{
+    public nint Signed { get; private set; }
+    public nuint Unsigned { get; private set; }
+
+    [Before] public void at_nint_optional(nint value = 9) => Signed = value;
+    [Before] public void at_nuint_optional(nuint value = 10) => Unsigned = value;
 }
 
 internal sealed partial class PascalHookScript : Script

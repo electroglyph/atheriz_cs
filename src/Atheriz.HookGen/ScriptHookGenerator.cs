@@ -195,7 +195,9 @@ public sealed class ScriptHookGenerator : IIncrementalGenerator
                 : $"default({type.ToDisplayString(TypeFormat)})";
         string literal = FormatLiteral(value)
             ?? $"default({type.ToDisplayString(TypeFormat)})";
-        if (valueType.TypeKind == TypeKind.Enum)
+        if (valueType.TypeKind == TypeKind.Enum
+            || valueType.SpecialType == SpecialType.System_IntPtr
+            || valueType.SpecialType == SpecialType.System_UIntPtr)
             return $"({type.ToDisplayString(TypeFormat)}){literal}";
         return literal;
     }
