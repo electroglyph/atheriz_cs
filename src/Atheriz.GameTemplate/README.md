@@ -9,8 +9,8 @@ This project is the template source for `atheriz-cs new <name>`. The CLI copies/
 ```bash
 dotnet run --project src/Atheriz.Server -- new MyGame
 cd MyGame
-dotnet run --project ../src/Atheriz.Server -- --foreground
-# or: dotnet run --project MyGame.csproj
+dotnet run --project MyGame.Host.csproj -- start --foreground
+# or: ./atheriz.sh start
 ```
 
 ## Files
@@ -29,11 +29,11 @@ Sample instance: `test/` at the repo root is a live game folder generated from t
 
 `Atheriz.Server.Infrastructure.GameTemplateGenerator.CreateGameFolder` scaffolds a new folder either by copying these source files (when available) or generating equivalent stubs inline. It mirrors `new.py:create_game_folder` checks: validates folder name is identifier, refuses if target exists and not empty unless `--overwrite`, creates `save/` (POSIX chmod 0o700 try/catch, no Windows ACLs), prints next-steps.
 
-`PluginLoader` (`src/Atheriz.Core/Plugins/PluginLoader.cs`) is the C# analogue of `atheriz/atheriz.py:103 setup_game_folder` + `reloader.py:536` hot-reload. It uses collectible `AssemblyLoadContext(isCollectible:true)` scanning for `[EntityReplacement]` attributes, registering `Dictionary<Type,Type> Replacements`, with `Unload()`. Live patching lives in `PluginReloader.PatchLiveObjects` + `RewireReferences`, mirroring `reloader._apply_patch` (copy fields into the old instance to preserve identity, then rewire instance-valued stores).
+`Atheriz.PluginGen` reads class and assembly `[EntityReplacement]` declarations and emits `GeneratedGameBootstrap` in the game assembly. The executable game host passes that bootstrap directly to startup, which registers replacements and persisted subtypes before loading the world without scanning assemblies or constructing game types late-bound.
 
 ## Discovery
 
-At runtime, `setup_game_folder` equivalent would call `PluginLoader.Load("MyGame.dll")` to register replacements via DI. Hot-reload: `Unload` + `Load`, then `PluginReloader` patches live objects and rewires references; plugin assemblies outside the exclusion list are loaded like `reloader` loads game modules. Webclient sync check stays off (`WEBCLIENT_SYNC_CHECK=False`) per spec.
+The per-game launcher builds `MyGame.Host.csproj` and runs `MyGame.Host.dll`. A failed host build stops the launch instead of starting stale code. Game-code edits are not loaded into a running process; rebuild and restart to apply them. Engine-only startup remains available when no bootstrap is supplied.
 
 ## Conventions
 

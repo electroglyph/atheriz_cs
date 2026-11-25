@@ -1,4 +1,5 @@
 using Atheriz.Core.Network;
+using Atheriz.Core.Plugins;
 using Atheriz.Server.Cli;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.DependencyInjection;
@@ -97,7 +98,7 @@ public static class ServerHost
         }
     }
 
-    public static async Task<int> RunForegroundAsync(int? portOverride, string? hostOverride, int? telnetOverride)
+    public static async Task<int> RunForegroundAsync(int? portOverride, string? hostOverride, int? telnetOverride, IGameBootstrap? bootstrap = null)
     {
         // Fail closed before claiming: an unparseable interface must never
         // bind a fallback (Kestrel and telnet both require literal IPs).
@@ -112,7 +113,7 @@ public static class ServerHost
         if (daemon) { DaemonDetach.TryDetachThisProcess(); DaemonCrashLog.Install(); }
         // Branch on pre-CLI configuration: no flag overrides WebserverEnabled.
         if (!StopHandler.EffectiveSettingsValue.WebserverEnabled)
-            return await RunHeadlessAsync(portOverride, hostOverride, telnetOverride).ConfigureAwait(false);
+            return await RunHeadlessAsync(portOverride, hostOverride, telnetOverride, bootstrap).ConfigureAwait(false);
 
         var builder = WebApplication.CreateBuilder();
         if (daemon) builder.Logging.ClearProviders();
@@ -133,7 +134,7 @@ public static class ServerHost
         try { _ = AdminToken.EnsureToken(settings.SecretPath); }
         catch (Exception ex) { Console.Error.WriteLine($"Failed to ensure admin token: {ex}"); pidFile?.Release(); return 1; }
         Console.WriteLine($"Admin token ensured at {Path.Combine(settings.SecretPath, "admin.token")}");
-        try { ServerLifecycle.DoStartup(settings); }
+        try { ServerLifecycle.DoStartup(settings, bootstrap); }
         catch (Exception ex) { Console.Error.WriteLine($"Startup tasks failed: {ex}"); pidFile?.Release(); AdminToken.DeleteToken(settings.SecretPath); return 1; }
         app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(20) });
         StaticFileConfig.Configure(app, settings);
@@ -152,7 +153,7 @@ public static class ServerHost
     internal const string HeadlessBanner = "Web server disabled (WebserverEnabled=false); HTTP, webclient, WebSocket and admin routes are off. Telnet and game protocols still run.";
 
     // No-HTTP build: generic host, telnet/game protocols only.
-    internal static async Task<int> RunHeadlessAsync(int? portOverride, string? hostOverride, int? telnetOverride)
+    internal static async Task<int> RunHeadlessAsync(int? portOverride, string? hostOverride, int? telnetOverride, IGameBootstrap? bootstrap = null)
     {
         // Captured before detach: TryDetachThisProcess clears the marker.
         bool daemon = DaemonDetach.IsDaemonChild;
@@ -173,7 +174,7 @@ public static class ServerHost
         if (!EnsureDirs(settings)) return 1;
         if (!PidFile.TryAcquire(settings.SavePath, out var pidFile, out var pidReason, settings.WebserverPort)) { Console.WriteLine(pidReason ?? "Failed to acquire PID file."); return 1; }
         Console.WriteLine($"PID {Environment.ProcessId} acquired at {Path.Combine(settings.SavePath, "server.pid")}");
-        try { ServerLifecycle.DoStartup(settings); }
+        try { ServerLifecycle.DoStartup(settings, bootstrap); }
         catch (Exception ex) { Console.Error.WriteLine($"Startup tasks failed: {ex}"); pidFile?.Release(); return 1; }
         var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
         RegisterShutdown(lifetime, settings, pidFile, withToken: false);

@@ -10,6 +10,7 @@ namespace Atheriz.Server.Cli;
 public static class DaemonSpawner
 {
     internal const string DaemonEnvKey = "ATHERIZ_DAEMON";
+    public const string GameHostDllEnvKey = "ATHERIZ_GAME_HOST_DLL";
 
     // Bounded readiness wait: game boots with plugin discovery, database
     // setup, and DoStartup run ~46s on ordinary hardware, so a tight bound
@@ -240,6 +241,20 @@ public static class DaemonSpawner
         var dllProbe = Path.Combine(baseDir, "Atheriz.Server.dll");
         try
         {
+            var gameHostDll = Environment.GetEnvironmentVariable(GameHostDllEnvKey);
+            if (!string.IsNullOrWhiteSpace(gameHostDll) && File.Exists(gameHostDll))
+            {
+                if (!string.IsNullOrEmpty(self)
+                    && !string.Equals(Path.GetFileNameWithoutExtension(self), "dotnet", StringComparison.OrdinalIgnoreCase)
+                    && File.Exists(self))
+                {
+                    fileName = self;
+                    return true;
+                }
+                fileName = !string.IsNullOrEmpty(self) && File.Exists(self) ? self : "dotnet";
+                dllArg = gameHostDll;
+                return true;
+            }
             if (!string.IsNullOrEmpty(self)
                 && Path.GetFileName(self).StartsWith("atheriz", StringComparison.OrdinalIgnoreCase)
                 && File.Exists(self))

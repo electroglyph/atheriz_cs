@@ -1,4 +1,5 @@
 using System.CommandLine;
+using Atheriz.Core.Plugins;
 
 namespace Atheriz.Server.Cli;
 
@@ -61,7 +62,7 @@ public static class AtherizCli
     public static bool IsGluedShortPort(string v)
         => v.Length > 2 && v[0] == '-' && v[1] == 'p' && (v[2] == '=' || char.IsDigit(v[2]));
 
-    public static RootCommand Build()
+    public static RootCommand Build(IGameBootstrap? bootstrap = null)
     {
         var root = new RootCommand("AtheriZ - Text-based multiplayer game server");
 
@@ -70,7 +71,7 @@ public static class AtherizCli
         start.Options.Add(startPort); start.Options.Add(startHost); start.Options.Add(startTelnet); start.Options.Add(startFg);
         start.SetAction((ParseResult pr) => pr.GetValue(startFg)
             ? Hosting.ServerHost.RunForegroundAsync(
-                pr.GetValue(startPort), pr.GetValue(startHost), TelnetPortOrEnv(pr.GetValue(startTelnet)))
+                pr.GetValue(startPort), pr.GetValue(startHost), TelnetPortOrEnv(pr.GetValue(startTelnet)), bootstrap)
             : DaemonSpawner.SpawnStart(Directory.GetCurrentDirectory(),
                 pr.GetValue(startPort), pr.GetValue(startHost), TelnetPortOrEnv(pr.GetValue(startTelnet))));
 
@@ -87,7 +88,7 @@ public static class AtherizCli
         var restartPort = PortOption(); var restartHost = HostOption(); var restartTelnet = TelnetPortOption(); var restartFg = ForegroundOption();
         restart.Options.Add(restartPort); restart.Options.Add(restartHost); restart.Options.Add(restartTelnet); restart.Options.Add(restartFg);
         restart.SetAction((ParseResult pr) => RestartHandler.RestartAsync(
-            pr.GetValue(restartPort), pr.GetValue(restartHost), TelnetPortOrEnv(pr.GetValue(restartTelnet)), pr.GetValue(restartFg)));
+            pr.GetValue(restartPort), pr.GetValue(restartHost), TelnetPortOrEnv(pr.GetValue(restartTelnet)), pr.GetValue(restartFg), bootstrap: bootstrap));
 
         // Internal child side of an in-game restart: spawned by the running
         // server (RestartCoordinator), never by operators directly.
@@ -101,7 +102,7 @@ public static class AtherizCli
         takeover.SetAction((ParseResult pr) => TakeoverHandler.TakeoverAsync(
             StopHandler.LoadSettingsFor(Directory.GetCurrentDirectory()),
             pr.GetValue(takeoverPid),
-            pr.GetValue(takeoverPort), pr.GetValue(takeoverHost), TelnetPortOrEnv(pr.GetValue(takeoverTelnet))));
+            pr.GetValue(takeoverPort), pr.GetValue(takeoverHost), TelnetPortOrEnv(pr.GetValue(takeoverTelnet)), bootstrap: bootstrap));
 
         var reload = new Command("reload", "Hot reload game logic");
         var reloadPort = PortOption();
@@ -111,7 +112,7 @@ public static class AtherizCli
         var reset = new Command("reset", "Delete all game data and start fresh (asks for confirmation)");
         var resetPort = PortOption(); var resetTelnet = TelnetPortOption(); var resetFg = ForegroundOption();
         reset.Options.Add(resetPort); reset.Options.Add(resetTelnet); reset.Options.Add(resetFg);
-        reset.SetAction((ParseResult pr) => ResetHandler.ResetAsync(pr.GetValue(resetPort), TelnetPortOrEnv(pr.GetValue(resetTelnet)), pr.GetValue(resetFg)));
+        reset.SetAction((ParseResult pr) => ResetHandler.ResetAsync(pr.GetValue(resetPort), TelnetPortOrEnv(pr.GetValue(resetTelnet)), pr.GetValue(resetFg), bootstrap: bootstrap));
 
         var create = new Command("create", "Create a new account and character");
         var accArg = new Argument<string>("accountname") { Description = "Account name" };
@@ -155,9 +156,9 @@ public static class AtherizCli
         return root;
     }
 
-    public static Task<int> InvokeAsync(string[] args)
+    public static Task<int> InvokeAsync(string[] args, IGameBootstrap? bootstrap = null)
     {
         if (args.Length == 0) args = ["--help"];
-        return Build().Parse(NormalizeArgs(args)).InvokeAsync();
+        return Build(bootstrap).Parse(NormalizeArgs(args)).InvokeAsync();
     }
 }

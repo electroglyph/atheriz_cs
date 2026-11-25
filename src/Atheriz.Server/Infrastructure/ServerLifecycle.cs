@@ -1,6 +1,7 @@
 using Atheriz.Core;
 using Atheriz.Core.Concurrency;
 using Atheriz.Core.Persistence;
+using Atheriz.Core.Plugins;
 
 namespace Atheriz.Server.Infrastructure;
 
@@ -30,7 +31,7 @@ public static class ServerLifecycle
     /// Mirrors <c>do_startup()</c> at startstop.py:30-46.
     /// Delegates to <c>StartStop.DoStartup</c> faithful implementation.
     /// </summary>
-    public static void DoStartup(AtherizSettings? settings = null)
+    public static void DoStartup(AtherizSettings? settings = null, IGameBootstrap? bootstrap = null)
     {
         settings ??= AtherizSettings.Global;
         long gen;
@@ -50,7 +51,7 @@ public static class ServerLifecycle
 // loads objects, handlers, server_events, gametime, autosave
         // Delegates to StartStop which uses GlobalServices double-checked singletons.
         // Readiness reports success ONLY when startup actually succeeded.
-        try { StartStop.DoStartup(null, null, settings); }
+        try { StartStop.DoStartup(null, null, settings, bootstrap); }
         catch (Exception ex)
         {
             AtherizLogger.LogError($"StartStop.DoStartup failed:\n{ex}");

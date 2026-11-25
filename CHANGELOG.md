@@ -15,6 +15,7 @@ Webclient release notes live in `webclient/CHANGELOG.md`.
 - Generated script hook bindings preserve nullable enum defaults, so omitted optional enum arguments dispatch with their declared value.
 - Generated script hook bindings preserve native-sized integer defaults, so omitted `nint` and `nuint` arguments dispatch correctly.
 - PascalCase script hooks are discovered from the source-visible hook-name constants, including when the hook map is generated in the same compilation.
+- Game scaffolds now build and run a typed host with generated replacement, setup, and persisted-subtype registrations. Startup no longer scans game assemblies, and game-code changes take effect after a rebuild and restart.
 
 ## [0.50.0.0] - 2026-11-20
 

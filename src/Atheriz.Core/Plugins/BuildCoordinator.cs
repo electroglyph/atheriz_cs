@@ -36,7 +36,7 @@ public static class BuildCoordinator
         ArgumentNullException.ThrowIfNull(settings);
         var engine = await EngineBuilder.EnsureEngineBuiltAsync(engineRoot, engineBuild, cancellationToken).ConfigureAwait(false);
         if (!engine.Ok) return new BuildAllResult(false, false, 0, $"Build failed: {engine.Message}");
-        var projects = gameProjects ?? PluginBuilder.FindGameProjects(settings);
+        var projects = gameProjects ?? PluginBuilder.FindBuildProjects(settings);
         var built = 0;
         foreach (var csproj in projects)
         {

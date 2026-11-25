@@ -33,7 +33,7 @@ public static class StartStop
         }
     }
 
-    public static void DoStartup(AsyncThreadPool? pool = null, AsyncTicker? ticker = null, AtherizSettings? settings = null)
+    public static void DoStartup(AsyncThreadPool? pool = null, AsyncTicker? ticker = null, AtherizSettings? settings = null, IGameBootstrap? bootstrap = null)
     {
         settings ??= AtherizSettings.Global;
         // Unlike Python (flag-only hold), the whole load phase holds _worldLock
@@ -59,20 +59,15 @@ public static class StartStop
             // be registered before rows convert, or they reload as their base
             // kind without their overrides.
             InitialSetup.RegisterPersistedSubtypes();
-            // Boot-time game load BEFORE the world loads: game assemblies
-            // register their own persisted subtypes (and IGameSetup entry) on
-            // load, so rows convert directly to game types. Loading the world
-            // first would convert every game row to its base kind with a loud
-            // "Unknown __object_type" log and only patch it up afterwards.
-            // Never throws: failures log and boot continues engine-only.
+            // The per-game host supplies typed registrations before any rows
+            // convert. A null bootstrap is the engine-only fallback; startup
+            // never discovers or constructs game assemblies at runtime.
             try
             {
-                Atheriz.Core.Plugins.PluginReloader.LoadGameAssembliesAtBoot(settings);
-                // Game assemblies register their own persisted subtypes on load;
-                // log the full set once they are in.
+                bootstrap?.Register();
                 try { Atheriz.Core.Persistence.PersistedTypes.LogRegisteredTypes(); } catch (Exception ex) { AtherizLogger.LogError($"DoStartup subtype log failed:\n{ex}"); }
             }
-            catch (Exception ex) { AtherizLogger.LogError($"DoStartup game load failed:\n{ex}"); }
+            catch (Exception ex) { AtherizLogger.LogError($"DoStartup game registration failed:\n{ex}"); }
             MarkBootStage("game_load");
             try
             {

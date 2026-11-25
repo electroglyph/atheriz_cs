@@ -1,3 +1,4 @@
+using Atheriz.Core.Plugins;
 using Atheriz.Server.Hosting;
 
 namespace Atheriz.Server.Cli;
@@ -38,7 +39,8 @@ public static class TakeoverHandler
         int? telnetPort = null,
         Func<int, TimeSpan, Task<bool>>? waitParent = null,
         Func<int, TimeSpan, Task<bool>>? waitPortFree = null,
-        Func<int?, string?, int?, Task<int>>? start = null)
+        Func<int?, string?, int?, Task<int>>? start = null,
+        IGameBootstrap? bootstrap = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         // Never plant a relative save folder outside a game folder: the
@@ -83,7 +85,7 @@ public static class TakeoverHandler
             }
         }
         try { File.Delete(marker); } catch { }
-        var run = start ?? ServerHost.RunForegroundAsync;
+        var run = start ?? ((port, host, telnetPort) => ServerHost.RunForegroundAsync(port, host, telnetPort, bootstrap));
         return await run(port, host, telnetPort).ConfigureAwait(false);
     }
 }

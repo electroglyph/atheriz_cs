@@ -26,6 +26,8 @@
     <ProjectReference Include="..\..\src\Atheriz.Core\Atheriz.Core.csproj" />
     <ProjectReference Include="..\..\src\Atheriz.HookGen\Atheriz.HookGen.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\src\Atheriz.HookGen\Atheriz.HookGen.csproj" />
+    <ProjectReference Include="..\..\src\Atheriz.PluginGen\Atheriz.PluginGen.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\Atheriz.PluginGen\Atheriz.PluginGen.csproj" />
     <ProjectReference Include="..\..\src\Atheriz.Server\Atheriz.Server.csproj" />
     <ProjectReference Include="..\..\src\Atheriz.GameTemplate\Atheriz.GameTemplate.csproj" />
   </ItemGroup>

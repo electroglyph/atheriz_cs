@@ -235,6 +235,7 @@ public static class GameTemplateGenerator
         Console.WriteLine("  Template files:");
         Console.WriteLine("    - GameSettings.cs, AssemblyInfo.cs");
         Console.WriteLine($"    - {gName}.csproj (refs Atheriz.Core)");
+        Console.WriteLine($"    - {gName}.Host.csproj, HostProgram.cs (typed startup host)");
         Console.WriteLine("    - README.md, save/, secret/");
         Console.WriteLine("    - web/ (templates and static files)");
         Console.WriteLine("    - atheriz.sh, atheriz.cmd, atheriz.ps1 (per-game launchers: ./atheriz.sh start)");
@@ -269,7 +270,9 @@ public static class GameTemplateGenerator
     {
         var csprojName = $"{gameName}.csproj"; var csprojPath = Path.Combine(folderPath, csprojName);
         string coreRef = "../src/Atheriz.Core/Atheriz.Core.csproj";
+        string serverRef = "../src/Atheriz.Server/Atheriz.Server.csproj";
         string hookGenRef = "../src/Atheriz.HookGen/Atheriz.HookGen.csproj";
+        string pluginGenRef = "../src/Atheriz.PluginGen/Atheriz.PluginGen.csproj";
         bool coreFound = false;
         // Engine checkout root (the directory containing src/) for the
         // per-game launchers baked below: same upward search as coreRef so
@@ -287,10 +290,18 @@ public static class GameTemplateGenerator
                     var rel = Path.GetRelativePath(folderPath, cand);
                     coreRef = rel;
                     if (!File.Exists(Path.Combine(folderPath, rel)) && Path.IsPathRooted(cand)) coreRef = cand;
+                    var serverCand = Path.Combine(cur.FullName, "src", "Atheriz.Server", "Atheriz.Server.csproj");
+                    var serverRel = Path.GetRelativePath(folderPath, serverCand);
+                    serverRef = serverRel;
+                    if (!File.Exists(Path.Combine(folderPath, serverRel)) && Path.IsPathRooted(serverCand)) serverRef = serverCand;
                     var hookGenCand = Path.Combine(cur.FullName, "src", "Atheriz.HookGen", "Atheriz.HookGen.csproj");
                     var hookGenRel = Path.GetRelativePath(folderPath, hookGenCand);
                     hookGenRef = hookGenRel;
                     if (!File.Exists(Path.Combine(folderPath, hookGenRel)) && Path.IsPathRooted(hookGenCand)) hookGenRef = hookGenCand;
+                    var pluginGenCand = Path.Combine(cur.FullName, "src", "Atheriz.PluginGen", "Atheriz.PluginGen.csproj");
+                    var pluginGenRel = Path.GetRelativePath(folderPath, pluginGenCand);
+                    pluginGenRef = pluginGenRel;
+                    if (!File.Exists(Path.Combine(folderPath, pluginGenRel)) && Path.IsPathRooted(pluginGenCand)) pluginGenRef = pluginGenCand;
                     coreFound = true;
                     engineRoot = cur.FullName;
                     break;
@@ -308,16 +319,32 @@ public static class GameTemplateGenerator
         string hookGenRefXml = coreFound
             ? $"""<ProjectReference Include="{hookGenRef}" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />"""
             : $"""<PackageReference Include="Atheriz.HookGen" Version="{coreVersion}" PrivateAssets="all" />""";
+        string pluginGenRefXml = coreFound
+            ? $"""<ProjectReference Include="{pluginGenRef}" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />"""
+            : $"""<PackageReference Include="Atheriz.PluginGen" Version="{coreVersion}" PrivateAssets="all" />""";
+        string serverRefXml = coreFound
+            ? $"""<ProjectReference Include="{serverRef}" />"""
+            : $"""<PackageReference Include="Atheriz.Server" Version="{coreVersion}" />""";
         var csproj = $"""
             <Project Sdk="Microsoft.NET.Sdk">
               <PropertyGroup><TargetFramework>net11.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
-              <ItemGroup>{refXml}{hookGenRefXml}</ItemGroup>
+              <ItemGroup>{refXml}{hookGenRefXml}{pluginGenRefXml}<Compile Remove="HostProgram.cs" /></ItemGroup>
             </Project>
             """;
         Console.WriteLine($"  Creating {csprojName}...");
         File.WriteAllText(csprojPath, csproj);
+        var hostCsprojName = $"{gameName}.Host.csproj";
+        var hostCsproj = $"""
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><OutputType>Exe</OutputType><EnableDefaultCompileItems>false</EnableDefaultCompileItems><TargetFramework>net11.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
+              <ItemGroup><Compile Include="HostProgram.cs" /><ProjectReference Include="{gameName}.csproj" />{refXml}{serverRefXml}<FrameworkReference Include="Microsoft.AspNetCore.App" /></ItemGroup>
+            </Project>
+            """;
+        Console.WriteLine($"  Creating {hostCsprojName}...");
+        File.WriteAllText(Path.Combine(folderPath, hostCsprojName), hostCsproj);
         Dictionary<string, string> files = new() { ["GameSettings.cs"] = GS(gameName) };
         files["AssemblyInfo.cs"] = AI(gameName);
+        files["HostProgram.cs"] = HP(gameName);
         files["README.md"] = RM(gameName);
         // Baked relative engine path for the per-game build scripts: valid
         // wherever the game is created and moves with engine+games together
@@ -325,13 +352,12 @@ public static class GameTemplateGenerator
         // root is unknown — those builds rely on ATHERIZ_ROOT/upward search.
         string engineRel = "";
         try { if (!string.IsNullOrEmpty(engineRoot)) engineRel = Path.GetRelativePath(folderPath, engineRoot); } catch { }
-        // Per-game launchers: forward every command to the engine launcher
-        // with the game folder as CWD. Plain writes (like every template
-        // above) so `new --overwrite` refreshes customized wrappers back to
-        // generated ones.
-        files["atheriz.sh"] = ShWrapper(engineRoot);
-        files["atheriz.cmd"] = CmdWrapper(engineRoot);
-        files["atheriz.ps1"] = PsWrapper(engineRoot);
+        // Per-game launchers build and run the typed host when present;
+        // older folders keep the engine-launcher fallback. Plain writes make
+        // `new --overwrite` refresh customized wrappers back to generated ones.
+        files["atheriz.sh"] = ShWrapper(engineRoot, gameName);
+        files["atheriz.cmd"] = CmdWrapper(engineRoot, gameName);
+        files["atheriz.ps1"] = PsWrapper(engineRoot, gameName);
         // Per-game builds: Release plugin build + webclient redeploy into
         // this game. Same plain-write refresh semantics as the launchers.
         files["build.sh"] = BuildSh(gameName, engineRel);
@@ -480,22 +506,32 @@ public static class GameTemplateGenerator
         Generated via `atheriz-cs new {ns}` (ports `atheriz/new.py:784`).
         ## Run
         ```
-        # From this folder (the wrappers forward to the engine launcher):
+        # From this folder (the wrapper builds and runs the typed game host):
         ./atheriz.sh start
         # (atheriz.cmd / atheriz.ps1 start on Windows; set ATHERIZ_ROOT if the engine moved)
-        # Rebuild this game (engine server when stale + plugin Release + webclient redeploy):
+        # Rebuild this game (engine server when stale + game library + typed host + webclient):
         ./build.sh
         # (build.cmd / build.ps1 on Windows; --no-web for code only, --web for web only,
-        # --reload to hot-load a running server, --no-engine to trust the server dll)
-        # Game code is a class library loaded by the server (no Program.cs needed).
+        # --reload to reload a running server, --no-engine to trust the server dll)
+        # Game code changes take effect after rebuilding and restarting the host.
         # Direct alternative:
-        dotnet run --project ../src/Atheriz.Server -- start
+        dotnet run --project {ns}.Host.csproj -- start
         ```
         """;
+    private static string HP(string gameName) => $"""
+        using Atheriz.Server.Cli;
+
+        Environment.SetEnvironmentVariable(
+            DaemonSpawner.GameHostDllEnvKey,
+            Path.Combine(AppContext.BaseDirectory, "{gameName}.Host.dll"));
+
+        return await AtherizCli.InvokeAsync(args, new GeneratedGameBootstrap()).ConfigureAwait(false);
+        """;
+
     // Assembly attributes for scaffolded games (checked-in template carries AssemblyInfo.cs with the same shape).
     private static string AI(string ns) => $"""
         using System.Reflection;
-        [assembly: AssemblyDescription("{ns} — Atheriz game plugin, loaded by Atheriz.Server via PluginLoader.")]
+        [assembly: AssemblyDescription("{ns} — Atheriz game code compiled into a typed startup host.")]
         """;
     // Per-game launchers: thin forwarders to the engine's atheriz.sh/cmd.
     // Engine resolution is ATHERIZ_ROOT env override first, then an upward
@@ -503,12 +539,20 @@ public static class GameTemplateGenerator
     // then the absolute path baked in at `new` time. Arguments pass through
     // untouched and CWD (the game folder) is never changed, so every engine
     // command works: start|stop|restart|reload|reset|create|new|test.
-    private static string ShWrapper(string engineRoot) => """
+    private static string ShWrapper(string engineRoot, string gameName) => """
         #!/usr/bin/env bash
-        # Auto-generated by `atheriz.sh new` — per-game launcher. Forwards every
-        # command to the engine launcher; the game folder (current directory) is
-        # never changed. Override the engine location with ATHERIZ_ROOT.
+        # Auto-generated by `atheriz.sh new` — per-game launcher. Uses the typed
+        # game host when present; older game folders keep the engine launcher.
         set -euo pipefail
+        GAME_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+        HOST_PROJECT="$GAME_DIR/__GAME_NAME__.Host.csproj"
+        if [ -f "$HOST_PROJECT" ]; then
+          if ! dotnet build "$HOST_PROJECT" -c Release --nologo; then
+            echo "error: game host build failed; the previous server was not started" >&2
+            exit 1
+          fi
+          exec dotnet "$GAME_DIR/bin/Release/net11.0/__GAME_NAME__.Host.dll" "$@"
+        fi
         ENGINE_ROOT="${ATHERIZ_ROOT:-}"
         if [ -z "$ENGINE_ROOT" ]; then
           dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -527,8 +571,8 @@ public static class GameTemplateGenerator
           exit 1
         fi
         exec "$ENGINE_ROOT/atheriz.sh" "$@"
-        """.Replace("__ATHERIZ_ENGINE_ROOT__", (engineRoot ?? "").Replace('\\', '/')) + "\n";
-    private static string CmdWrapper(string engineRoot) => """
+        """.Replace("__GAME_NAME__", gameName).Replace("__ATHERIZ_ENGINE_ROOT__", (engineRoot ?? "").Replace('\\', '/')) + "\n";
+    private static string CmdWrapper(string engineRoot, string gameName) => """
         @echo off
         REM Auto-generated by `atheriz.cmd new` — per-game launcher. Forwards every
         REM command to the engine launcher; the game folder (current directory) is
@@ -536,6 +580,17 @@ public static class GameTemplateGenerator
         REM Engine resolution: ATHERIZ_ROOT wins, then an upward search for the
         REM engine checkout (covers moved/copied game folders), then the
         REM absolute path baked in at `new` time.
+        set "GAME_DIR=%~dp0"
+        if "%GAME_DIR:~-1%"=="\" set "GAME_DIR=%GAME_DIR:~0,-1%"
+        if exist "%GAME_DIR%\__GAME_NAME__.Host.csproj" (
+          dotnet build "%GAME_DIR%\__GAME_NAME__.Host.csproj" -c Release --nologo
+          if errorlevel 1 (
+            echo error: game host build failed; the previous server was not started 1>&2
+            exit /b 1
+          )
+          dotnet "%GAME_DIR%\bin\Release\net11.0\__GAME_NAME__.Host.dll" %*
+          exit /b %errorlevel%
+        )
         set "ENGINE_ROOT=__ATHERIZ_ENGINE_ROOT__"
         if defined ATHERIZ_ROOT set "ENGINE_ROOT=%ATHERIZ_ROOT%"
         if exist "%ENGINE_ROOT%\atheriz.cmd" goto :engine_found
@@ -559,15 +614,28 @@ public static class GameTemplateGenerator
         )
         call "%ENGINE_ROOT%\atheriz.cmd" %*
         exit /b %errorlevel%
-        """.Replace("__ATHERIZ_ENGINE_ROOT__", engineRoot ?? "") + "\n";
+        """.Replace("__GAME_NAME__", gameName).Replace("__ATHERIZ_ENGINE_ROOT__", engineRoot ?? "") + "\n";
     // Per-game PowerShell launcher: same forwarder contract as ShWrapper /
     // CmdWrapper (ATHERIZ_ROOT override, upward search, baked absolute
     // fallback, game folder stays CWD). Written with LF endings like
     // every template here — PowerShell parses LF and CRLF alike.
-    private static string PsWrapper(string engineRoot) => """
+    private static string PsWrapper(string engineRoot, string gameName) => """
         # Auto-generated by `atheriz.ps1 new` — per-game launcher. Forwards every
         # command to the engine launcher; the game folder (current directory) is
         # never changed. Override the engine location with $env:ATHERIZ_ROOT.
+        $gameDir = $PSScriptRoot
+        if ([string]::IsNullOrEmpty($gameDir)) { $gameDir = Split-Path -Parent $MyInvocation.MyCommand.Path }
+        $hostProject = Join-Path $gameDir '__GAME_NAME__.Host.csproj'
+        if (Test-Path $hostProject -PathType Leaf) {
+          & dotnet build $hostProject -c Release --nologo
+          if ($LASTEXITCODE -ne 0) {
+            [Console]::Error.WriteLine('error: game host build failed; the previous server was not started')
+            exit 1
+          }
+          $hostDll = Join-Path $gameDir 'bin/Release/net11.0/__GAME_NAME__.Host.dll'
+          & dotnet $hostDll @args
+          exit $LASTEXITCODE
+        }
         $engineRoot = $env:ATHERIZ_ROOT
         if ([string]::IsNullOrEmpty($engineRoot)) {
           $dir = $PSScriptRoot
@@ -589,7 +657,7 @@ public static class GameTemplateGenerator
         }
         & $launcher @args
         exit $LASTEXITCODE
-        """.Replace("__ATHERIZ_ENGINE_ROOT__", engineRoot ?? "") + "\n";
+        """.Replace("__GAME_NAME__", gameName).Replace("__ATHERIZ_ENGINE_ROOT__", engineRoot ?? "") + "\n";
     // Per-game builds: `dotnet build -c Release` the engine server first when
     // its dll is missing or older than the engine sources (a stale server
     // runs an older Atheriz.Core than the fresh plugin, and exact-version
@@ -700,6 +768,12 @@ public static class GameTemplateGenerator
             fi
           fi
           dotnet build "$CSPROJ" -c Release
+          HOST_PROJECT="$GAME_DIR/__GAME_NAME__.Host.csproj"
+          if [ ! -f "$HOST_PROJECT" ]; then
+            echo "error: game host project not found: $HOST_PROJECT" >&2
+            exit 1
+          fi
+          dotnet build "$HOST_PROJECT" -c Release
         fi
         if [ "$DO_WEB" -eq 1 ]; then
           if [ ! -f "$SERVER_DLL" ]; then
@@ -770,6 +844,9 @@ public static class GameTemplateGenerator
             if errorlevel 1 exit /b 1
           )
           dotnet build "%GAME_DIR%\__GAME_NAME__.csproj" -c Release
+          if errorlevel 1 exit /b 1
+          if not exist "%GAME_DIR%\__GAME_NAME__.Host.csproj" ( echo error: game host project not found 1>&2 & exit /b 1 )
+          dotnet build "%GAME_DIR%\__GAME_NAME__.Host.csproj" -c Release
           if errorlevel 1 exit /b 1
         )
         if "%DO_WEB%"=="1" (
@@ -946,6 +1023,13 @@ public static class GameTemplateGenerator
             }
           }
           & dotnet build $csproj -c Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $hostProject = Join-Path $gameDir '__GAME_NAME__.Host.csproj'
+          if (-not (Test-Path $hostProject -PathType Leaf)) {
+            [Console]::Error.WriteLine("error: game host project not found: $hostProject")
+            exit 1
+          }
+          & dotnet build $hostProject -c Release
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         }
         if ($doWeb) {

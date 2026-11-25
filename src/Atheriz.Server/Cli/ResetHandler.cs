@@ -27,7 +27,8 @@ public static class ResetHandler
         int? portOverride,
         int? telnetOverride,
         bool foreground = true,
-        Func<AtherizSettings, CancellationToken, Task<BuildCoordinator.BuildAllResult>>? buildAll = null)
+        Func<AtherizSettings, CancellationToken, Task<BuildCoordinator.BuildAllResult>>? buildAll = null,
+        IGameBootstrap? bootstrap = null)
     {
         // Reset always confirms: there is no --force skip. The prompt is the
         // operator guard; the port checks, server stop, and world-marker wipe
@@ -261,8 +262,24 @@ public static class ResetHandler
             Atheriz.Core.IGameSetup? game = null;
             int failedLoads = 0;
             bool loadCrashed = false;
-            try { Atheriz.Core.Plugins.PluginReloader.LoadGameAssembliesAtBoot(settings, out game, out failedLoads); }
-            catch (Exception ex) { Console.Error.WriteLine($"[reset] Game load failed ({ex.Message}); using template setup."); loadCrashed = true; }
+            if (bootstrap is not null)
+            {
+                try
+                {
+                    bootstrap.Register();
+                    game = bootstrap.CreateSetup();
+                }
+                catch (Exception ex)
+                {
+                    Console.Error.WriteLine($"[reset] Game registration failed ({ex.Message}); using template setup.");
+                    loadCrashed = true;
+                }
+            }
+            else
+            {
+                try { Atheriz.Core.Plugins.PluginReloader.LoadGameAssembliesAtBoot(settings, out game, out failedLoads); }
+                catch (Exception ex) { Console.Error.WriteLine($"[reset] Game load failed ({ex.Message}); using template setup."); loadCrashed = true; }
+            }
             // A null setup is the normal shape for template-derived games
             // (the scaffold ships no IGameSetup entry): only refuse the
             // template world when the load actually failed or the assembly
@@ -297,6 +314,6 @@ public static class ResetHandler
 
         if (!foreground) return await DaemonSpawner.SpawnStart(Directory.GetCurrentDirectory(), portOverride, null, telnetOverride).ConfigureAwait(false);
         Console.WriteLine("Starting server...");
-        return await ServerHost.RunForegroundAsync(port, null, telnetOverride).ConfigureAwait(false);
+        return await ServerHost.RunForegroundAsync(port, null, telnetOverride, bootstrap).ConfigureAwait(false);
     }
 }

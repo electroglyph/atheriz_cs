@@ -126,6 +126,11 @@ public class SourceHygieneTests
             excludeFiles: ["Plugins/PluginLoader.cs", "Plugins/PluginReloader.cs"]),
             "reflection in Server/Utils");
 
+    [Fact] public void NoReflection_TypedGameHost() =>
+        AssertNoHits(Scan(["Atheriz.Core/Plugins", "Atheriz.PluginGen"], ReflectionPat,
+            excludeFiles: ["Plugins/PluginLoader.cs", "Plugins/PluginReloader.cs"]),
+            "reflection in typed game-host registration");
+
     // --- Dynamic guard: production uses static typing, never dynamic dispatch ---
 
     [Fact] public void NoDynamic_Network() =>

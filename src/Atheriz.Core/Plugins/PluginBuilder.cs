@@ -144,7 +144,13 @@ public static class PluginBuilder
     {
         if (IsEngineProjectName(Path.GetFileNameWithoutExtension(csproj))) return false;
         if (Path.GetFileName(csproj).EndsWith(".Tests.csproj", StringComparison.OrdinalIgnoreCase)) return false;
+        if (Path.GetFileName(csproj).EndsWith(".Host.csproj", StringComparison.OrdinalIgnoreCase)) return false;
         return true;
+    }
+
+    internal static bool IsGameHostProjectFile(string csproj)
+    {
+        return Path.GetFileName(csproj).EndsWith(".Host.csproj", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -168,6 +174,37 @@ public static class PluginBuilder
             }
         }
         return found;
+    }
+
+    /// <summary>
+    /// Executable game hosts in the same search directories. They are build
+    /// dependencies of the game libraries, never dynamic plugin candidates.
+    /// </summary>
+    public static IReadOnlyList<string> FindGameHostProjects(AtherizSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        var found = new List<string>();
+        foreach (var dir in GameSearchDirectories(settings))
+        {
+            string[] projects;
+            try { projects = Directory.GetFiles(dir, "*.csproj", TopOnlyFiles); }
+            catch { continue; }
+            foreach (var project in projects)
+            {
+                if (IsGameHostProjectFile(project) && !found.Contains(project, PathComparer))
+                    found.Add(project);
+            }
+        }
+        return found;
+    }
+
+    /// <summary>Game libraries followed by their executable hosts for build-first commands.</summary>
+    public static IReadOnlyList<string> FindBuildProjects(AtherizSettings settings)
+    {
+        var projects = new List<string>(FindGameProjects(settings));
+        foreach (var host in FindGameHostProjects(settings))
+            if (!projects.Contains(host, PathComparer)) projects.Add(host);
+        return projects;
     }
 
     // Per-generation load copies (`{name}.gen-&lt;guid&gt;.dll`, see

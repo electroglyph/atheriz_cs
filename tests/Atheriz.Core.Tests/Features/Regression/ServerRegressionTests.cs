@@ -246,7 +246,7 @@ public class ServerRegressionTests
     public void Respawn_PreservesTelnetPort()
     {
         var restart = SourceScan.Read("src", "Atheriz.Server", "Cli", "RestartHandler.cs");
-        Assert.Contains("RunForegroundAsync(port, host, telnetPort)", restart);
+        Assert.Contains("RunForegroundAsync(port, host, telnetPort, bootstrap)", restart);
         var reset = SourceScan.Read("src", "Atheriz.Server", "Cli", "ResetHandler.cs");
         Assert.Contains("telnetOverride", reset);
         var cli = SourceScan.Read("src", "Atheriz.Server", "Cli", "AtherizCli.cs");

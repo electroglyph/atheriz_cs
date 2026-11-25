@@ -12,7 +12,8 @@ public static class RestartHandler
         string? host,
         int? telnetPort,
         bool foreground = true,
-        Func<AtherizSettings, CancellationToken, Task<BuildCoordinator.BuildAllResult>>? buildAll = null)
+        Func<AtherizSettings, CancellationToken, Task<BuildCoordinator.BuildAllResult>>? buildAll = null,
+        IGameBootstrap? bootstrap = null)
     {
         // Build-first, before stopping anything: restart exists to pull in
         // engine changes, and a failed build must leave the old server
@@ -81,7 +82,7 @@ public static class RestartHandler
 
         Console.WriteLine($"Restart took {sw.Elapsed.TotalMilliseconds:F2}ms");
         if (!foreground) return await DaemonSpawner.SpawnStart(Directory.GetCurrentDirectory(), port, host, telnetPort).ConfigureAwait(false);
-        return await ServerHost.RunForegroundAsync(port, host, telnetPort).ConfigureAwait(false);
+        return await ServerHost.RunForegroundAsync(port, host, telnetPort, bootstrap).ConfigureAwait(false);
     }
 
     // Bounded quiet poll for a port to reach a state: same socket-probe
