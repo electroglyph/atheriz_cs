@@ -58,9 +58,9 @@ public static class ServerEvents
         GameObject? doneChar = null; Account? doneAcc = null; Node? doneHome = null; bool doneNewAccount = false;
         // pre-check + insert are one critical section per creator; concurrent
         // AtCharCreate calls serialize so the second sees the first's committed PC.
-        // home resolution runs BEFORE the lock. GetNodeHandler() can
-        // do cold-start Load() disk I/O (server_events.py:47 has no creation
-        // lock at all); serializing creators on I/O stalls every signup.
+        // home resolution runs BEFORE the lock and never triggers a
+        // mid-game database load: TryGet observes the startup-resolved
+        // handler, falling back to the live registry.
         var settings = settingsOverride ?? AtherizSettings.Global;
         // Verify the password BEFORE taking the creation lock. PBKDF2 is
         // ~100ms of CPU; holding the global lock across it serializes every
@@ -70,7 +70,8 @@ public static class ServerEvents
         string? preHash = preAcc?.PasswordHash;
         bool prePwOk = preAcc is not null && preAcc.CheckPassword(password);
         // C# tests use real Nodes without handler indexing (no mocks), so also consult the live registry.
-        Node? home = GlobalServices.GetNodeHandler().GetNode(settings.DefaultHome);
+        Node? home = null;
+        try { home = GlobalServices.TryGetNodeHandler()?.GetNode(settings.DefaultHome); } catch { home = null; }
         home ??= ObjectRegistry.FindFirst(o => o is Node n && n.Coord.Equals(settings.DefaultHome)) as Node;
         if (home is null)
         {

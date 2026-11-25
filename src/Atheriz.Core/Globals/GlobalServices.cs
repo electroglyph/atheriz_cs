@@ -14,6 +14,15 @@ public static class GlobalServices
     // GetTicker-while-holding-the-lock nesting is gone by construction.
     private static readonly Lock _resetGate = new();
 
+    // Startup seal: set once DoStartup finishes resolving world services.
+    // While sealed, the three database-backed slots (node/map/time) never
+    // trigger a factory (no EnsureCreated, no table read). A missing or
+    // faulted slot fails closed instead. Pre-boot and test paths (unsealed)
+    // keep the legacy auto-load and first-creation pinning.
+    private static volatile bool _startupSealed;
+    internal static bool StartupSealed => _startupSealed;
+    internal static void SealStartup() => _startupSealed = true;
+
     private static Lazy<AsyncThreadPool> _asyncThreadPool = FreshPool();
     private static Lazy<AsyncTicker> _asyncTicker = FreshTicker();
     private static Lazy<NodeHandler> _nodeHandler = FreshNodeHandler();
@@ -82,24 +91,31 @@ public static class GlobalServices
         NodeHandler.SetCurrent(h);
         return h;
     }
-    public static NodeHandler GetNodeHandler() => ReadSlot(ref _nodeHandler, FreshNodeHandler);
+    public static NodeHandler GetNodeHandler() => ReadWorldSlot(ref _nodeHandler, FreshNodeHandler, "node handler");
     // Settings-pinned boot: first creation loads from settings.SavePath instead
     // of the ambient path, so DoStartup(settings) uses one database .
     // First creation wins: a concurrent parameterless creation keeps the
     // ambient slot, exactly like the old double-checked path.
     public static NodeHandler GetNodeHandler(AtherizSettings settings) =>
-        GetOrCreatePinned(ref _nodeHandler, () => CreateNodeHandler(settings), FreshNodeHandler);
+        GetOrCreatePinnedWorld(ref _nodeHandler, () => CreateNodeHandler(settings), FreshNodeHandler, "node handler");
 
     private static MapHandler CreateMapHandler(AtherizSettings settings) => new(settings, autoLoad: true);
-    public static MapHandler GetMapHandler() => ReadSlot(ref _mapHandler, FreshMapHandler);
+    public static MapHandler GetMapHandler() => ReadWorldSlot(ref _mapHandler, FreshMapHandler, "map handler");
     public static MapHandler GetMapHandler(AtherizSettings settings) =>
-        GetOrCreatePinned(ref _mapHandler, () => CreateMapHandler(settings), FreshMapHandler);
+        GetOrCreatePinnedWorld(ref _mapHandler, () => CreateMapHandler(settings), FreshMapHandler, "map handler");
 
     // Best-effort map handler for paint/move paths: created on demand, but a
     // creation failure yields null instead of throwing out of the paint path.
+    // Once startup seals, a missing handler stays missing (no mid-game load).
     public static MapHandler? GetMapHandlerOrDefault()
     {
-        try { return TryGetMapHandler() ?? GetMapHandler(); }
+        try
+        {
+            var existing = TryGetMapHandler();
+            if (existing is not null) return existing;
+            if (_startupSealed) return null;
+            return GetMapHandler();
+        }
         catch { return null; }
     }
 
@@ -112,9 +128,9 @@ public static class GlobalServices
             return new GameTime(settings, ticker.Value, pool.Value, autoLoad: true);
         return new GameTime(settings, autoLoad: true);
     }
-    public static GameTime GetGameTime() => ReadSlot(ref _gameTime, FreshGameTime);
+    public static GameTime GetGameTime() => ReadWorldSlot(ref _gameTime, FreshGameTime, "game time");
     public static GameTime GetGameTime(AtherizSettings settings) =>
-        GetOrCreatePinned(ref _gameTime, () => CreateGameTime(settings), FreshGameTime);
+        GetOrCreatePinnedWorld(ref _gameTime, () => CreateGameTime(settings), FreshGameTime, "game time");
 
     // Fault-tolerant slot read. Lazy<T> caches factory exceptions, but the
     // pre-Lazy manual singletons stored nothing on failure so later callers
@@ -132,6 +148,24 @@ public static class GlobalServices
             Interlocked.CompareExchange(ref slot, fresh(), snap);
             throw;
         }
+    }
+
+    // Sealed world-service read: after DoStartup no factory may run, so a
+    // missing slot fails closed without touching the database. A created
+    // slot returns live without a read; a faulted one stays faulted without
+    // swapping in a fresh auto-loading factory.
+    private static T ReadWorldSlot<T>(ref Lazy<T> slot, Func<Lazy<T>> fresh, string name)
+    {
+        var snap = Volatile.Read(ref slot);
+        if (_startupSealed)
+        {
+            if (!snap.IsValueCreated)
+                throw new InvalidOperationException($"{name} is not initialized; startup is complete and mid-game database loading is disabled.");
+            try { return snap.Value; }
+            catch (InvalidOperationException) { throw; }
+            catch (Exception ex) { throw new InvalidOperationException($"{name} is not initialized; startup is complete and mid-game database loading is disabled.", ex); }
+        }
+        return ReadSlot(ref slot, fresh);
     }
 
     // First-creation-wins for the settings-pinned overloads. The gate is
@@ -155,6 +189,24 @@ public static class GlobalServices
                 throw;
             }
         }
+    }
+
+    // Sealed pinned read: same fail-closed contract as ReadWorldSlot, but for
+    // the explicit-settings overloads. A created slot returns live (first
+    // creation still wins); a missing or faulted one throws without running
+    // any factory, so post-start callers never pin a new database path.
+    private static T GetOrCreatePinnedWorld<T>(ref Lazy<T> slot, Func<T> factory, Func<Lazy<T>> ambientFresh, string name)
+    {
+        var snap = Volatile.Read(ref slot);
+        if (_startupSealed)
+        {
+            if (!snap.IsValueCreated)
+                throw new InvalidOperationException($"{name} is not initialized; startup is complete and mid-game database loading is disabled.");
+            try { return snap.Value; }
+            catch (InvalidOperationException) { throw; }
+            catch (Exception ex) { throw new InvalidOperationException($"{name} is not initialized; startup is complete and mid-game database loading is disabled.", ex); }
+        }
+        return GetOrCreatePinned(ref slot, factory, ambientFresh);
     }
 
     // One choke point for the fast-path and post-upgrade server-channel
@@ -215,6 +267,7 @@ public static class GlobalServices
     // (reusing them across a world reload keeps references to discarded world).
     private static void ClearHoldersLocked()
     {
+        _startupSealed = false;
         _asyncThreadPool = FreshPool();
         _asyncTicker = FreshTicker();
         _nodeHandler = FreshNodeHandler();

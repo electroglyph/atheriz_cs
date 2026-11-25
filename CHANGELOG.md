@@ -21,6 +21,7 @@ Webclient release notes live in `webclient/CHANGELOG.md`.
 - Per-game launchers build game code only for commands that need fresh binaries, so `stop` and other control commands remain available when game source is broken.
 - Scaffolds propagate the launching engine root into child projects and hosts, including when the parent host is copied or relocated.
 - Live plugin reloading is replaced with a typed restart flow: the collectible loader, assembly scans, and live object patching are removed, and `reload` (in-game verb, CLI, and admin route) now rebuilds stale game-host projects and reports `Restart required` when code changed, `Reload not needed` when up to date, or a failed-build abort with live code untouched. Tick re-registration is tracked per ticker with no closure inspection.
+- World services now load only during startup: disabled or failed node, map, and time services stay absent, and later lookups fail without opening the database.
 
 ## [0.50.0.0] - 2026-11-20
 

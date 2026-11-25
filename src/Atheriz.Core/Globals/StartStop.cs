@@ -169,6 +169,10 @@ public static class StartStop
             }
             catch (Exception ex) { AtherizLogger.LogError($"start_autosave failed:\n{ex}"); }
             MarkBootStage("autosave");
+            // World services are fully resolved: seal lazy factories so later
+            // getters cannot trigger a mid-game database load. Disabled or
+            // failed services stay absent; post-start misses fail closed.
+            try { GlobalServices.SealStartup(); } catch (Exception ex) { AtherizLogger.LogError($"DoStartup seal failed:\n{ex}"); }
         }
     }
 
