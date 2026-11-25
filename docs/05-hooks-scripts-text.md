@@ -169,6 +169,8 @@ A handler declaring the wrong number of arguments is refused at install (logged 
 
 An `At*` override must call `base` (or `Hookable`) or installed script hooks on that site never fire. `AtMsgReceive`/`AtMsgSend` are not virtual at all — message receive/send is customized with hooks, never overrides.
 
+Script classes with marked hook methods, and any classes containing them, must be declared `partial` so the hook analyzer can generate typed bindings.
+
 ## 7. Example: a follower (FollowScript)
 
 Following is leader-side state, not a pet object: `follow <target>` records your id in the leader's follower set and installs one parameterless `FollowScript` on the leader, which moves every follower along on post-move. `FollowScript` is sealed — custom trailing behavior is a separate `Script` subclass on the leader using the same `[After] at_post_move` hook shape, reading `Child` (the leader it is installed on):
@@ -176,7 +178,7 @@ Following is leader-side state, not a pet object: `follow <target>` records your
 ```csharp
 // Installed on the leader alongside FollowScript. Child is the leader;
 // FollowersSnapshot holds the follower ids that move along after it.
-public sealed class GuardDogAnnounce : Script
+public sealed partial class GuardDogAnnounce : Script
 {
     [After]
     public void at_post_move(GameObject? destination, string? toExit = null)
