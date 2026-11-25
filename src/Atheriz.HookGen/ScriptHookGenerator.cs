@@ -32,8 +32,14 @@ public sealed class ScriptHookGenerator : IIncrementalGenerator
 
         context.RegisterSourceOutput(scripts.Combine(context.CompilationProvider), static (spc, pair) =>
         {
-            var hookNameType = pair.Right.GetTypeByMetadataName("Atheriz.Core.Objects.HookName");
-            var known = new HashSet<string>(hookNameType?.GetMembers().OfType<IFieldSymbol>().Select(static field => field.Name) ?? [], StringComparer.Ordinal);
+            // HookNames is visible in the input compilation. HookName is generated
+            // in Core and cannot be read by another incremental generator in the same run.
+            var hookNamesType = pair.Right.GetTypeByMetadataName("Atheriz.Core.Objects.HookNames");
+            var known = new HashSet<string>(
+                hookNamesType?.GetMembers().OfType<IFieldSymbol>()
+                    .Where(static field => field.IsConst && field.Type.SpecialType == SpecialType.System_String)
+                    .Select(static field => field.Name) ?? [],
+                StringComparer.Ordinal);
             foreach (var script in pair.Left.OrderBy(static entry => entry.Order))
             {
                 string source = BuildScript(script, known);
