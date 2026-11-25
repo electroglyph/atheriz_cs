@@ -9,9 +9,9 @@ namespace Atheriz.Core.Tests.Features.Objects;
 // Mutates the global ObjectRegistry, so it joins the serialized Ported
 // collection like every other shared-state user.
 [Collection("Ported")]
-public class PascalCaseHookInstallTests
+public partial class PascalCaseHookInstallTests
 {
-    private sealed class TickProbeScript : Script
+    private sealed partial class TickProbeScript : Script
     {
         public int Fired;
         [After]

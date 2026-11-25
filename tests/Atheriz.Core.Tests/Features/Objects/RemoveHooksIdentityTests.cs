@@ -7,9 +7,9 @@ namespace Atheriz.Core.Tests.Features.Objects;
 // not detach a distinct same-Id instance (hot-reload rewire shape), which is
 // why the single-pass removal uses ReferenceEquals and not == (Id-equality).
 [Collection("Ported")]
-public class RemoveHooksIdentityTests
+public partial class RemoveHooksIdentityTests
 {
-    private sealed class MarkedScript : Script
+    private sealed partial class MarkedScript : Script
     {
         public bool Fired;
         [Before]

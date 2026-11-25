@@ -72,7 +72,7 @@ public class ObjectDeletionTests
             var stuck = GameObject.Create("stuck");
             RegisterAll(parent, stuck);
             Assert.True(stuck.MoveTo(parent));
-            stuck.InstallHook("at_pre_move", (Func<GameObject?, string?, bool>)new VetoHooks().DenyAll);
+            stuck.InstallHook("at_pre_move", HookBinding.Replace("at_pre_move", (Func<GameObject?, string?, bool>)new VetoHooks().DenyAll));
             var res = parent.Delete(null, recursive: false);
             Assert.NotNull(res);
             Assert.Equal(2, res!.Value.Count);

@@ -26,6 +26,31 @@ public class TemplateScriptParityTests
         (Render("BuildSh"), Render("BuildCmd"), Render("BuildPs1"));
 
     [Fact]
+    public void Scaffold_ReferencesHookGeneratorAsAnalyzer()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "atheriz_hook_scaffold_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var type = typeof(Atheriz.Server.Cli.NewHandler).Assembly
+                .GetType("Atheriz.Server.Infrastructure.GameTemplateGenerator");
+            Assert.NotNull(type);
+            var scaffold = type!.GetMethod("Scaffold", BindingFlags.NonPublic | BindingFlags.Static);
+            Assert.NotNull(scaffold);
+            scaffold!.Invoke(null, [folder, "hookgame"]);
+
+            string project = File.ReadAllText(Path.Combine(folder, "hookgame.csproj"));
+            Assert.Contains("Atheriz.HookGen", project, StringComparison.Ordinal);
+            Assert.Contains("OutputItemType=\"Analyzer\"", project, StringComparison.Ordinal);
+            Assert.Contains("ReferenceOutputAssembly=\"false\"", project, StringComparison.Ordinal);
+        }
+        finally
+        {
+            try { Directory.Delete(folder, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [Fact]
     public void BuildScripts_AllWatchSameRootFiles()
     {
         // global.json pins the SDK a rebuild would use; a changed pin with a

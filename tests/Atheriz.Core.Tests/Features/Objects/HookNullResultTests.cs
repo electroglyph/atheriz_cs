@@ -19,7 +19,7 @@ public class HookNullResultTests
         {
             var o = GameObject.Create("hooked");
             ObjectRegistry.AddObject(o);
-            o.InstallHook("at_say", (Func<string, bool, string, string?>)NullOut);
+            o.InstallHook("at_say", HookBinding.After("at_say", (Func<string, bool, string, string?>)NullOut));
             var res = o.Hookable<string>("at_say", () => "orig", "hi", true);
             Assert.Null(res);
         }

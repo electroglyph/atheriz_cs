@@ -13,9 +13,9 @@ using Atheriz.Core.Tests;
 namespace Atheriz.Core.Tests.Features.Globals;
 
 [Collection("Ported")]
-public sealed class ConsolidatedSingleFetchTests
+public sealed partial class ConsolidatedSingleFetchTests
 {
-    private sealed class SingleFetchProbeScript : Script
+    private sealed partial class SingleFetchProbeScript : Script
     {
         [Before]
         public void at_probe_hook() { }

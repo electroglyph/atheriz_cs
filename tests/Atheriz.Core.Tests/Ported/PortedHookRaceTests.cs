@@ -15,13 +15,13 @@ public class PortedHookRaceTests
     }
     private sealed class HookTarget : GameObject
     {
-        public HookTarget(List<Delegate> list)
+        public HookTarget(List<HookBinding> list)
         {
             SyncRoot.EnterWriteLock();
             try
             {
                 var reg = typeof(GameObject).GetField("_hookRegistry", System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!.GetValue(this)!;
-                var raw = (Dictionary<string, List<Delegate>>)reg.GetType().GetProperty("Raw", System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!.GetValue(reg)!;
+                var raw = (Dictionary<string, List<HookBinding>>)reg.GetType().GetProperty("Raw", System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!.GetValue(reg)!;
                 raw["run"] = list;
             }
             finally { SyncRoot.ExitWriteLock(); }
@@ -34,9 +34,9 @@ public class PortedHookRaceTests
     {
         using var env = GlobalTestEnv.Enter();
         var holder = new HookHolder();
-        var first = (Delegate)Delegate.CreateDelegate(typeof(Action), holder, typeof(HookHolder).GetMethod(nameof(HookHolder.FirstHook))!);
-        var second = (Delegate)Delegate.CreateDelegate(typeof(Action), holder, typeof(HookHolder).GetMethod(nameof(HookHolder.SecondHook))!);
-        var hookList = new List<Delegate> { first };
+        var first = HookBinding.Before("run", (Action)holder.FirstHook);
+        var second = HookBinding.Before("run", (Action)holder.SecondHook);
+        var hookList = new List<HookBinding> { first };
         var target = new HookTarget(hookList);
 
         var errors = new List<Exception>();

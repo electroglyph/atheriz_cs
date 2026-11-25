@@ -61,7 +61,7 @@ public partial class GameObject : IMessageTarget, ISessionProvider
     private readonly HookRegistry _hookRegistry = new();
     // Typed hooks access for Script.RemoveHooks (replaces _hooks reflection).
     // Caller must hold the write lock; name mirrors the RawNoLock convention.
-    internal Dictionary<string, List<Delegate>> HooksRawNoLock => _hookRegistry.Raw;
+    internal Dictionary<string, List<HookBinding>> HooksRawNoLock => _hookRegistry.Raw;
 
     private Dictionary<string, JsonElement> _extra = [];
     private CmdSet? _internalCmdSet;
@@ -668,25 +668,33 @@ public partial class GameObject : IMessageTarget, ISessionProvider
     }
 
     public virtual void InstallHook(string funcName, Delegate hook)
+        => InstallHook(funcName, HookBinding.Unmarked(hook));
+
+    public virtual void InstallHook(string funcName, HookBinding hook)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(funcName);
+        ArgumentNullException.ThrowIfNull(hook);
+        if (hook.Hook is null)
+            throw new ArgumentException("An unbindable hook cannot be installed.", nameof(hook));
+
         // Attach-time arg-count check for known hooks: a delegate that
         // cannot take any dispatch shape is refused loudly instead of
         // installing and skipping at every dispatch. Unknown (custom hook)
         // names bypass validation — game code defines their own shapes.
-        var kind = HookMarkerCache.KindOf(hook);
         if (HookNameExtensions.TryParseName(funcName) is { } name
-            && !name.AcceptsHookArgs(hook, kind))
+            && !name.AcceptsHookArgs(hook))
         {
-            AtherizLogger.LogError($"GameObject.InstallHook refused {funcName} hook with mismatched signature ({hook.Method}); hook skipped.");
+            AtherizLogger.LogError($"GameObject.InstallHook refused {funcName} hook with mismatched signature ({hook.DisplayName}); hook skipped.");
             return;
         }
         // Unmarked delegates install but never dispatch (Hookable partition
         // contract): warn once here, never per dispatch.
-        if (kind == HookKind.None)
-            AtherizLogger.LogWarning($"GameObject.InstallHook installed unmarked {funcName} hook ({hook.Method}); it never dispatches — mark it Before/After/Replace.", "GameObject");
+        if (hook.Kind == HookKind.None)
+            AtherizLogger.LogWarning($"GameObject.InstallHook installed unmarked {funcName} hook ({hook.DisplayName}); it never dispatches — mark it Before/After/Replace.", "GameObject");
         Write(() => _hookRegistry.Add(funcName, hook));
     }
     public void InstallHook(HookName hookName, Delegate hook) => InstallHook(hookName.Name(), hook);
+    public void InstallHook(HookName hookName, HookBinding hook) => InstallHook(hookName.Name(), hook);
     public bool HasHook(string funcName) => Read(() => _hookRegistry.Has(funcName));
     public bool HasHook(HookName hookName) => HasHook(hookName.Name());
 

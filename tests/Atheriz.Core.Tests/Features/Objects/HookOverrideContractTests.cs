@@ -59,7 +59,7 @@ public class HookOverrideContractTests
     {
         var host = new DescProbe();
         var obj = new NoBaseDesc();
-        obj.InstallHook(HookName.AtDesc, (Action<GameObject?>)host.OnDesc);
+        obj.InstallHook(HookName.AtDesc, HookBinding.Before(HookNames.AtDesc, (Action<GameObject?>)host.OnDesc));
         Assert.True(obj.HasHook(HookName.AtDesc));
         obj.AtDesc(null);
         Assert.False(host.Fired);
@@ -70,7 +70,7 @@ public class HookOverrideContractTests
     {
         var host = new DescProbe();
         var obj = new BaseDesc();
-        obj.InstallHook(HookName.AtDesc, (Action<GameObject?>)host.OnDesc);
+        obj.InstallHook(HookName.AtDesc, HookBinding.Before(HookNames.AtDesc, (Action<GameObject?>)host.OnDesc));
         Assert.True(obj.HasHook(HookName.AtDesc));
         obj.AtDesc(null);
         Assert.True(host.Fired);

@@ -516,7 +516,7 @@ public class PortedMoreCommandsTests
         ObjectRegistry.AddObject(observer);
         observer.MoveTo(room);
         var rec = new SayHookRecorder();
-        c.InstallHook("at_say", (Action<object?, object?, object?, object?, object?, object?, object?, object?>)rec.Record);
+        c.InstallHook("at_say", HookBinding.After("at_say", (Action<object?, object?, object?, object?, object?, object?, object?, object?>)rec.Record));
         c.ClearMessages(); observer.ClearMessages();
         new EmoteCommand().Run(c, "waves happily");
         // Routed through the AtSay entry: game-code at_say hooks observe emotes.

@@ -24,10 +24,10 @@ public class HookDispatchTests
         public string AfterBoom(GameObject? target) => throw new InvalidOperationException("boom-after");
     }
 
-    private static Delegate HookFor(string name, Type delegateType)
+    private static T HookFor<T>(string name) where T : Delegate
     {
         var host = new BoomHooks();
-        return (Delegate)typeof(BoomHooks).GetMethod(name)!.CreateDelegate(delegateType, host);
+        return (T)typeof(BoomHooks).GetMethod(name)!.CreateDelegate(typeof(T), host);
     }
 
     [Fact]
@@ -36,7 +36,7 @@ public class HookDispatchTests
         // Correct: a throwing before-hook aborts with its own error, not a
         // reflection wrapper, so callers can handle it.
         var obj = new GameObject();
-        obj.InstallHook("at_look", HookFor("FailBefore", typeof(Func<GameObject?, string>)));
+        obj.InstallHook("at_look", HookBinding.Before("at_look", HookFor<Func<GameObject?, string>>("FailBefore")));
         var ex = Assert.Throws<InvalidOperationException>(() =>
             obj.Hookable<string>("at_look", () => "orig", (GameObject?)null));
         Assert.Equal("boom-before", ex.Message);
@@ -48,7 +48,7 @@ public class HookDispatchTests
         // A replace delegate that cannot take the call args is refused at
         // attach (loud log, no install), so the original runs hook-free.
         var obj = new GameObject();
-        obj.InstallHook("at_look", HookFor("WrongArgCount", typeof(Func<GameObject?, GameObject?, GameObject?, int>)));
+        obj.InstallHook("at_look", HookBinding.Replace("at_look", HookFor<Func<GameObject?, GameObject?, GameObject?, int>>("WrongArgCount")));
         Assert.False(obj.HasHook("at_look"));
         Assert.Equal("orig", obj.Hookable<string>("at_look", () => "orig", (GameObject?)null));
     }
@@ -60,7 +60,7 @@ public class HookDispatchTests
         // installing and skipping at every dispatch: MoveTo-style callers
         // see a normal return with no hook installed.
         var obj = new GameObject();
-        obj.InstallHook("at_look", HookFor("BeforeWrongArgCount", typeof(Func<GameObject?, GameObject?, GameObject?, string>)));
+        obj.InstallHook("at_look", HookBinding.Before("at_look", HookFor<Func<GameObject?, GameObject?, GameObject?, string>>("BeforeWrongArgCount")));
         Assert.False(obj.HasHook("at_look"));
         Assert.Equal("orig", obj.Hookable<string>("at_look", () => "orig", (GameObject?)null));
     }
@@ -72,7 +72,7 @@ public class HookDispatchTests
         // args-only attempt, and throws there: the error propagates instead
         // of being swallowed by the fallback's old catch-all.
         var obj = new GameObject();
-        obj.InstallHook("at_look", HookFor("AfterBoom", typeof(Func<GameObject?, string>)));
+        obj.InstallHook("at_look", HookBinding.After("at_look", HookFor<Func<GameObject?, string>>("AfterBoom")));
         var ex = Assert.Throws<InvalidOperationException>(() =>
             obj.Hookable<string>("at_look", () => "orig", (GameObject?)null));
         Assert.Equal("boom-after", ex.Message);
@@ -101,7 +101,7 @@ public class HookDispatchTests
         // The typed overload installs a valid hook that fires on dispatch.
         var obj = new GameObject();
         var probe = new TickProbe();
-        obj.InstallHook(HookName.AtTick, (Action)probe.OnTick);
+        obj.InstallHook(HookName.AtTick, HookBinding.Before(HookNames.AtTick, (Action)probe.OnTick));
         Assert.True(obj.HasHook(HookName.AtTick));
         obj.Hookable<int>(HookName.AtTick, () => 0);
         Assert.True(probe.Fired);

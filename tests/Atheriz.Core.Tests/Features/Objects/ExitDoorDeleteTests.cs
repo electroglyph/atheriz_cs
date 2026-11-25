@@ -158,8 +158,8 @@ public sealed class ExitDoorDeleteTests
         ObjectRegistry.AddObject(builder);
         Assert.True(gem.MoveTo(box, force: true, announce: false));
         var hooks = new CursedHooks();
-        gem.InstallHook("at_pre_move", (Func<GameObject?, string?, bool>)hooks.DenyMove);
-        gem.InstallHook("at_delete", (Func<GameObject?, bool>)hooks.ThrowDelete);
+        gem.InstallHook("at_pre_move", HookBinding.Replace("at_pre_move", (Func<GameObject?, string?, bool>)hooks.DenyMove));
+        gem.InstallHook("at_delete", HookBinding.Replace("at_delete", (Func<GameObject?, bool>)hooks.ThrowDelete));
 
         // Controls: the preconditions the finding needs, asserted first so a
         // repro that misses either still goes green while testing nothing.

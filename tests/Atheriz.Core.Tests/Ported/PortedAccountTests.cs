@@ -194,7 +194,7 @@ public class PortedAccountTests
     {
         using var env=GlobalTestEnv.Enter();
         var acc=MakeAccount("liam","pw");
-        acc.InstallHook("at_delete", (Func<GameObject?, bool>)new VetoHooks().DenyDelete);
+        acc.InstallHook("at_delete", HookBinding.Replace("at_delete", (Func<GameObject?, bool>)new VetoHooks().DenyDelete));
         var result=acc.Delete();
         Assert.Null(result);
         Assert.Contains(acc, ObjectRegistry.FilterBy(_=>true));
@@ -206,7 +206,7 @@ public class PortedAccountTests
         var acc=MakeAccount("mia","pw");
         var caller=new GameObject(); caller.Name="caller";
         var hook=new RecordingDeleteHook();
-        acc.InstallHook("at_delete", (Func<GameObject?, bool>)hook.RecordAllow);
+        acc.InstallHook("at_delete", HookBinding.Replace("at_delete", (Func<GameObject?, bool>)hook.RecordAllow));
         acc.Delete(caller);
         Assert.Single(hook.Received);
         Assert.Same(caller, hook.Received[0]);
@@ -221,7 +221,7 @@ public class PortedAccountTests
     {
         using var env=GlobalTestEnv.Enter();
         var acc=MakeAccount("olive","pw");
-        acc.InstallHook("at_delete", (Func<GameObject?, bool>)new VetoHooks().DenyDelete);
+        acc.InstallHook("at_delete", HookBinding.Replace("at_delete", (Func<GameObject?, bool>)new VetoHooks().DenyDelete));
         // A vetoed delete performs no removal: the account stays registered.
         acc.Delete();
         Assert.Contains(acc, ObjectRegistry.FilterBy(_=>true));

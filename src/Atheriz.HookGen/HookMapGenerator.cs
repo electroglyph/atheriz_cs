@@ -23,9 +23,10 @@ public sealed class HookMapGenerator : IIncrementalGenerator
             .Where(static e => e is not null)
             .Select(static (e, _) => e!)
             .Collect();
-        context.RegisterSourceOutput(entries, static (spc, list) =>
+        context.RegisterSourceOutput(entries.Combine(context.CompilationProvider), static (spc, pair) =>
         {
-            var ordered = list.OrderBy(static e => e.Order).ToArray();
+            if (pair.Right.AssemblyName != "Atheriz.Core") return;
+            var ordered = pair.Left.OrderBy(static e => e.Order).ToArray();
             spc.AddSource("HookName.Generated.cs", Build(ordered));
         });
     }

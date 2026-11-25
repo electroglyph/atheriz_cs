@@ -49,8 +49,8 @@ public class HooksPartitionTests
     {
         var host = new BeforePair();
         var obj = new GameObject();
-        obj.InstallHook("at_order", (Action)host.A);
-        obj.InstallHook("at_order", (Action)host.B);
+        obj.InstallHook("at_order", HookBinding.Before("at_order", (Action)host.A));
+        obj.InstallHook("at_order", HookBinding.Before("at_order", (Action)host.B));
         Assert.Equal(7, obj.Hookable<int>("at_order", () => 7));
         Assert.Equal(["a", "b"], host.Calls);
     }
@@ -62,8 +62,8 @@ public class HooksPartitionTests
         // allocation), so the final value is the last hook's return.
         var host = new ChainHooks();
         var obj = new GameObject();
-        obj.InstallHook("at_chain", (Func<object?, string>)host.First);
-        obj.InstallHook("at_chain", (Func<object?, string>)host.Second);
+        obj.InstallHook("at_chain", HookBinding.After("at_chain", (Func<object?, string>)host.First));
+        obj.InstallHook("at_chain", HookBinding.After("at_chain", (Func<object?, string>)host.Second));
         Assert.Equal("two", obj.Hookable<string>("at_chain", () => "orig"));
         Assert.Equal(["orig", "one"], host.Seen);
     }
@@ -73,8 +73,8 @@ public class HooksPartitionTests
     {
         var host = new ReplacePair();
         var obj = new GameObject();
-        obj.InstallHook("at_repl", (Action)host.B);
-        obj.InstallHook("at_repl", (Func<int>)host.R);
+        obj.InstallHook("at_repl", HookBinding.Before("at_repl", (Action)host.B));
+        obj.InstallHook("at_repl", HookBinding.Replace("at_repl", (Func<int>)host.R));
         Assert.Equal(42, obj.Hookable<int>("at_repl", () => 7));
         Assert.False(host.BeforeRan);
     }
@@ -86,11 +86,11 @@ public class HooksPartitionTests
         // though a hash set would scramble them.
         var host = new BeforeFive();
         var obj = new GameObject();
-        obj.InstallHook("at_five", (Action)host.A);
-        obj.InstallHook("at_five", (Action)host.B);
-        obj.InstallHook("at_five", (Action)host.C);
-        obj.InstallHook("at_five", (Action)host.D);
-        obj.InstallHook("at_five", (Action)host.E);
+        obj.InstallHook("at_five", HookBinding.Before("at_five", (Action)host.A));
+        obj.InstallHook("at_five", HookBinding.Before("at_five", (Action)host.B));
+        obj.InstallHook("at_five", HookBinding.Before("at_five", (Action)host.C));
+        obj.InstallHook("at_five", HookBinding.Before("at_five", (Action)host.D));
+        obj.InstallHook("at_five", HookBinding.Before("at_five", (Action)host.E));
         Assert.Equal(7, obj.Hookable<int>("at_five", () => 7));
         Assert.Equal(["a", "b", "c", "d", "e"], host.Calls);
     }
@@ -102,7 +102,7 @@ public class HooksPartitionTests
         // one run.
         var host = new BeforePair();
         var obj = new GameObject();
-        var a = (Action)host.A;
+        var a = HookBinding.Before("at_dupe", (Action)host.A);
         obj.InstallHook("at_dupe", a);
         obj.InstallHook("at_dupe", a);
         Assert.Equal(7, obj.Hookable<int>("at_dupe", () => 7));
@@ -116,7 +116,7 @@ public class HooksPartitionTests
         // it runs args-only and still replaces the result.
         var host = new ArgsOnlyAfter();
         var obj = new GameObject();
-        obj.InstallHook("at_args_only", (Func<string>)host.Zed);
+        obj.InstallHook("at_args_only", HookBinding.After("at_args_only", (Func<string>)host.Zed));
         Assert.Equal("zed", obj.Hookable<string>("at_args_only", () => "orig"));
     }
 }

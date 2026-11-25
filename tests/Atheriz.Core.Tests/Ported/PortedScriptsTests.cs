@@ -7,7 +7,7 @@ using System.Text.Json;
 namespace Atheriz.Core.Tests.Ported;
 
 [Collection("Ported")]
-public class PortedScriptsTests
+public partial class PortedScriptsTests
 {
     // Persistence round-trips only restore explicitly registered subtypes (F004) —
     // register the test doubles once per class instead of relying on type-name scanning.
@@ -18,10 +18,10 @@ public class PortedScriptsTests
         GameObject.RegisterPersistedSubtype(typeof(DummyBeforeScript).FullName!, typeof(DummyBeforeScript), () => new DummyBeforeScript());
         GameObject.RegisterPersistedSubtype(typeof(DummyAfterScript).FullName!, typeof(DummyAfterScript), () => new DummyAfterScript());
     }
-    private static Dictionary<string, List<Delegate>> HooksRaw(GameObject obj)
+    private static Dictionary<string, List<HookBinding>> HooksRaw(GameObject obj)
     {
         var reg = typeof(GameObject).GetField("_hookRegistry", System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!.GetValue(obj)!;
-        return (Dictionary<string, List<Delegate>>)reg.GetType().GetProperty("Raw", System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!.GetValue(reg)!;
+        return (Dictionary<string, List<HookBinding>>)reg.GetType().GetProperty("Raw", System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!.GetValue(reg)!;
     }
     // Port of test_scripts.py:23 DummyObj — hookable at_test_hook returns "original_result" and logs
     class DummyObj : GameObject
@@ -50,7 +50,7 @@ public class PortedScriptsTests
             }, arg1, kwarg1);
         }
     }
-    class DummyBeforeScript : Script
+    partial class DummyBeforeScript : Script
     {
         [Before] public void at_test_hook(string arg1, string? kwarg1=null)
         {
@@ -60,7 +60,7 @@ public class PortedScriptsTests
             else if (Child is not null) try { ((dynamic)Child).Log.Add($"before: {arg1}, {kk}"); } catch {}
         }
     }
-    class DummyAfterScript : Script
+    partial class DummyAfterScript : Script
     {
         [After] public string at_test_hook(string arg1, string? kwarg1=null)
         {
@@ -71,7 +71,7 @@ public class PortedScriptsTests
             return "after_result";
         }
     }
-    class DummyReplaceScript : Script
+    partial class DummyReplaceScript : Script
     {
         [Replace] public string at_test_hook(string arg1, string? kwarg1=null)
         {
@@ -150,7 +150,7 @@ public class PortedScriptsTests
         var ex = Record.Exception(()=> obj.AtTestHook("foo", "bar"));
         Assert.Null(ex);
     }
-    private class InstallSpyScript : Script
+    private partial class InstallSpyScript : Script
     {
         public bool InstallCalled = false;
         [Before] public void at_test_hook(string arg1, string? kwarg1=null) {}
@@ -363,7 +363,7 @@ public class PortedScriptsTests
         var des = GameObject.FromDto(dto2) as Script;
         Assert.NotNull(des);
         Assert.Null(des!.Child);
-        Assert.False(hooks.TryGetValue("at_test_hook", out var s2) && s2.Any(d=> ReferenceEquals(d.Target, des)));
+        Assert.False(hooks.TryGetValue("at_test_hook", out var s2) && s2.Any(d=> ReferenceEquals(d.Hook?.Target, des)));
         obj.RemoveScript(script);
         des.InstallHooks(obj);
         obj.Log.Clear();

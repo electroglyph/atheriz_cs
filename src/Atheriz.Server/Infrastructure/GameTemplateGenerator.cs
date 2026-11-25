@@ -269,6 +269,7 @@ public static class GameTemplateGenerator
     {
         var csprojName = $"{gameName}.csproj"; var csprojPath = Path.Combine(folderPath, csprojName);
         string coreRef = "../src/Atheriz.Core/Atheriz.Core.csproj";
+        string hookGenRef = "../src/Atheriz.HookGen/Atheriz.HookGen.csproj";
         bool coreFound = false;
         // Engine checkout root (the directory containing src/) for the
         // per-game launchers baked below: same upward search as coreRef so
@@ -281,24 +282,36 @@ public static class GameTemplateGenerator
             for (int i = 0; i < 8 && cur is not null; i++)
             {
                 var cand = Path.Combine(cur.FullName, "src", "Atheriz.Core", "Atheriz.Core.csproj");
-                if (File.Exists(cand)) { var rel = Path.GetRelativePath(folderPath, cand); coreRef = rel; if (!File.Exists(Path.Combine(folderPath, rel)) && Path.IsPathRooted(cand)) coreRef = cand; coreFound = true; engineRoot = cur.FullName; break; }
+                if (File.Exists(cand))
+                {
+                    var rel = Path.GetRelativePath(folderPath, cand);
+                    coreRef = rel;
+                    if (!File.Exists(Path.Combine(folderPath, rel)) && Path.IsPathRooted(cand)) coreRef = cand;
+                    var hookGenCand = Path.Combine(cur.FullName, "src", "Atheriz.HookGen", "Atheriz.HookGen.csproj");
+                    var hookGenRel = Path.GetRelativePath(folderPath, hookGenCand);
+                    hookGenRef = hookGenRel;
+                    if (!File.Exists(Path.Combine(folderPath, hookGenRel)) && Path.IsPathRooted(hookGenCand)) hookGenRef = hookGenCand;
+                    coreFound = true;
+                    engineRoot = cur.FullName;
+                    break;
+                }
                 cur = cur.Parent;
             }
         } catch { }
         // When the upward search fails (published/relocated engine) the
         // relative default dangles, so fall back to the NuGet package and
         // the scaffold always references a resolvable Atheriz.Core.
+        var coreVersion = typeof(Atheriz.Core.Globals.ObjectRegistry).Assembly.GetName().Version?.ToString(3) ?? "1.0.0";
         string refXml;
         if (coreFound) refXml = $"""<ProjectReference Include="{coreRef}" />""";
-        else
-        {
-            var coreVersion = typeof(Atheriz.Core.Globals.ObjectRegistry).Assembly.GetName().Version?.ToString(3) ?? "1.0.0";
-            refXml = $"""<PackageReference Include="Atheriz.Core" Version="{coreVersion}" />""";
-        }
+        else refXml = $"""<PackageReference Include="Atheriz.Core" Version="{coreVersion}" />""";
+        string hookGenRefXml = coreFound
+            ? $"""<ProjectReference Include="{hookGenRef}" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />"""
+            : $"""<PackageReference Include="Atheriz.HookGen" Version="{coreVersion}" PrivateAssets="all" />""";
         var csproj = $"""
             <Project Sdk="Microsoft.NET.Sdk">
               <PropertyGroup><TargetFramework>net11.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
-              <ItemGroup>{refXml}</ItemGroup>
+              <ItemGroup>{refXml}{hookGenRefXml}</ItemGroup>
             </Project>
             """;
         Console.WriteLine($"  Creating {csprojName}...");

@@ -8,9 +8,9 @@ namespace Atheriz.Core.Tests.Features.Objects;
 // still bind, and signatures outside the Action/Func range are skipped loudly
 // with the original path running.
 [Collection("Ported")]
-public class ScriptHookBindTests
+public partial class ScriptHookBindTests
 {
-    private sealed class TwoParamBeforeScript : Script
+    private sealed partial class TwoParamBeforeScript : Script
     {
         public object? SeenA;
         public object? SeenB;
@@ -23,13 +23,13 @@ public class ScriptHookBindTests
         }
     }
 
-    private sealed class OneParamAfterScript : Script
+    private sealed partial class OneParamAfterScript : Script
     {
         [After]
         public string at_greet(object? who, string? prior) => $"hi:{who}:{prior}";
     }
 
-    private sealed class ZeroArgScript : Script
+    private sealed partial class ZeroArgScript : Script
     {
         public bool Fired;
 
@@ -37,7 +37,7 @@ public class ScriptHookBindTests
         public void at_zero() => Fired = true;
     }
 
-    private sealed class TooWideActionScript : Script
+    private sealed partial class TooWideActionScript : Script
     {
         [Before]
         public void at_wide(object? p1, object? p2, object? p3, object? p4, object? p5, object? p6, object? p7, object? p8, object? p9, object? p10, object? p11, object? p12, object? p13, object? p14, object? p15, object? p16, object? p17)
@@ -45,7 +45,7 @@ public class ScriptHookBindTests
         }
     }
 
-    private sealed class TooWideFuncScript : Script
+    private sealed partial class TooWideFuncScript : Script
     {
         [After]
         public string at_widefn(object? p1, object? p2, object? p3, object? p4, object? p5, object? p6, object? p7, object? p8, object? p9, object? p10, object? p11, object? p12, object? p13, object? p14, object? p15, object? p16, object? p17) => "never";

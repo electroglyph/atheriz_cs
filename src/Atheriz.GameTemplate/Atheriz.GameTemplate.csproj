@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Atheriz.Core\Atheriz.Core.csproj" />
+    <ProjectReference Include="..\Atheriz.HookGen\Atheriz.HookGen.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <PropertyGroup>

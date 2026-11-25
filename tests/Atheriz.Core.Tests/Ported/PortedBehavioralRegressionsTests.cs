@@ -11,7 +11,7 @@ using System.Text;
 namespace Atheriz.Core.Tests.Ported;
 
 [Collection("Ported")]
-public class PortedBehavioralRegressionsTests
+public partial class PortedBehavioralRegressionsTests
 {
     [Fact] public void SaveOpsPreservesDirtyFlag()
     {
@@ -161,7 +161,7 @@ public class PortedBehavioralRegressionsTests
         Assert.False(node.HasHook("at_tick"));
     }
 
-    private sealed class TestScript : Script
+    private sealed partial class TestScript : Script
     {
         [Before] public void at_tick() { }
         public void at_install() { }

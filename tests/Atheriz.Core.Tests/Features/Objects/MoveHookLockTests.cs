@@ -41,9 +41,8 @@ public class MoveHookLockTests
             Assert.True(mover.MoveTo(oldNode));
 
             var gate = new LeaveGate();
-            var method = typeof(LeaveGate).GetMethod("Gate")!;
-            var hook = (Delegate)method.CreateDelegate(typeof(Func<GameObject?, string?, bool>), gate);
-            oldNode.InstallHook("at_pre_object_leave", hook);
+            var hook = (Func<GameObject?, string?, bool>)gate.Gate;
+            oldNode.InstallHook("at_pre_object_leave", HookBinding.Before("at_pre_object_leave", hook));
 
             var moveTask = Task.Run(() => mover.MoveTo(newNode));
             try

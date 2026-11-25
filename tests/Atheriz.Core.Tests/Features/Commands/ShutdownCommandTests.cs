@@ -34,7 +34,7 @@ public class ShutdownCommandTests
             var probeObj = GameObject.Create("probe");
             ObjectRegistry.AddObject(probeObj);
             var probe = new StopProbe();
-            probeObj.InstallHook("at_server_stop", new Action(probe.OnStop));
+            probeObj.InstallHook("at_server_stop", HookBinding.Before("at_server_stop", new Action(probe.OnStop)));
             admin.ClearMessages();
             var job = CommandDispatcher.DispatchLoggedIn(admin, "shutdown", immediate: true);
             Assert.NotNull(job);

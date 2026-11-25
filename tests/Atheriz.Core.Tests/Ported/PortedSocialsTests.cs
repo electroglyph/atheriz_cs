@@ -188,7 +188,7 @@ public class PortedSocialsTests
         using var env=GlobalTestEnv.Enter();
         var (room, alice, bob)=MakeEnv();
         var rec=new SayHookRecorder();
-        alice.InstallHook("at_say", (Action<object?, object?, object?, object?, object?, object?, object?, object?>)rec.Record);
+        alice.InstallHook("at_say", HookBinding.After("at_say", (Action<object?, object?, object?, object?, object?, object?, object?, object?>)rec.Record));
         var cmd=new SocialsCommand();
         var pa=new Atheriz.Core.Commands.GameArgumentParser.ParsedArgs(); pa.CmdString="smile"; pa["target"]=new List<string>();
         cmd.Run(alice, pa);

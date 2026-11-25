@@ -9,9 +9,9 @@ namespace Atheriz.Core.Tests.Features.Objects;
 // loudly and skips them instead of installing a marker-less wrapper that
 // Hookable would silently ignore .
 [Collection("Ported")]
-public class ScriptHookTests
+public partial class ScriptHookTests
 {
-    private sealed class BigHookScript : Script
+    private sealed partial class BigHookScript : Script
     {
         public bool Fired;
 
@@ -40,7 +40,7 @@ public class ScriptHookTests
         finally { ObjectRegistry.ClearAll(); }
     }
 
-    private sealed class TooWideHookScript : Script
+    private sealed partial class TooWideHookScript : Script
     {
         [Before]
         public void at_too_wide(object? p1, object? p2, object? p3, object? p4, object? p5, object? p6, object? p7, object? p8, object? p9, object? p10, object? p11, object? p12, object? p13, object? p14, object? p15, object? p16, object? p17)

@@ -83,7 +83,7 @@ public sealed class ReturnAppearanceConcatTests
             var looker = GameObject.Create("f12looker", isPc: true);
             ObjectRegistry.AddObject(node);
             ObjectRegistry.AddObject(looker);
-            node.InstallHook("return_appearance", new Func<GameObject?, string, string>(new AppearanceMarker().Hook));
+            node.InstallHook("return_appearance", HookBinding.After("return_appearance", new Func<GameObject?, string, string>(new AppearanceMarker().Hook)));
 
             Assert.Contains("[hooked]", node.ReturnAppearance(looker));
         }

@@ -11,9 +11,9 @@ namespace Atheriz.Core.Tests.Features.Concurrency;
 // single-generation settings reads, link-copy coherence, dead draw-key hint.
 // All exercise real engine paths; no mocks.
 [Collection("Ported")]
-public sealed class ThreadSafetyRegression8Tests
+public sealed partial class ThreadSafetyRegression8Tests
 {
-    private sealed class TransferScript : Script
+    private sealed partial class TransferScript : Script
     {
         public Channel? Ch;
         public GameObject? NewLeader;

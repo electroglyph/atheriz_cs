@@ -125,7 +125,7 @@ public class ContainmentTests
             var item = GameObject.Create("item");
             RegisterAll(room, item);
             Assert.True(item.MoveTo(room));
-            room.InstallHook("at_pre_object_leave", (Func<GameObject?, string?, bool>)new VetoHooks().DenyAll);
+            room.InstallHook("at_pre_object_leave", HookBinding.Replace("at_pre_object_leave", (Func<GameObject?, string?, bool>)new VetoHooks().DenyAll));
             Assert.True(item.MoveTo(null));
             Assert.DoesNotContain(item.Id, room.ContentsSnapshot);
             Assert.IsType<LocationRef.NullLocation>(item.Location);
@@ -147,7 +147,7 @@ public class ContainmentTests
             var item = GameObject.Create("item");
             RegisterAll(src, dst, item);
             Assert.True(item.MoveTo(src));
-            dst.InstallHook("at_pre_object_receive", (Func<GameObject?, string?, bool>)new VetoHooks().DenyAll);
+            dst.InstallHook("at_pre_object_receive", HookBinding.Replace("at_pre_object_receive", (Func<GameObject?, string?, bool>)new VetoHooks().DenyAll));
             Assert.True(item.MoveTo(dst));
             Assert.DoesNotContain(item.Id, src.ContentsSnapshot);
             Assert.Contains(item.Id, dst.ContentsSnapshot);
@@ -167,7 +167,7 @@ public class ContainmentTests
             var item = GameObject.Create("item");
             RegisterAll(src, dst, item);
             Assert.True(item.MoveTo(src));
-            src.InstallHook("at_pre_object_leave", (Func<GameObject?, string?, bool>)new VetoHooks().DenyAll);
+            src.InstallHook("at_pre_object_leave", HookBinding.Replace("at_pre_object_leave", (Func<GameObject?, string?, bool>)new VetoHooks().DenyAll));
             Assert.True(item.MoveTo(dst));
             Assert.DoesNotContain(item.Id, src.ContentsSnapshot);
             Assert.Contains(item.Id, dst.ContentsSnapshot);

@@ -100,7 +100,7 @@ public sealed class Audit10ResidualBatch2Tests
         var builder = GameObject.Create("pin-entry-builder", privilege: Privilege.Admin);
         ObjectRegistry.AddObject(builder);
         var hooks = new ThrowDeleteHooks();
-        target.InstallHook("at_delete", (Func<GameObject?, bool>)hooks.ThrowDelete);
+        target.InstallHook("at_delete", HookBinding.Replace("at_delete", (Func<GameObject?, bool>)hooks.ThrowDelete));
         Assert.Throws<InvalidOperationException>(() => target.AtDelete(builder));
 
         var ex = Record.Exception(() => target.Delete(builder, recursive: false));

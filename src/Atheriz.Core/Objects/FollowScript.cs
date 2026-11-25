@@ -3,7 +3,7 @@ namespace Atheriz.Core.Objects;
 
 /// <summary>
 /// </summary>
-public sealed class FollowScript : Script
+public sealed partial class FollowScript : Script
 {
     // per-move pairing, not a single shared slot. Concurrent moves of
     // the same leader each push their pre-move location; each post-move pops

@@ -7,23 +7,23 @@ namespace Atheriz.Core.Tests.Features.Objects;
 // keeps the >16-params divergence: unbindable hooks are skipped loudly (no
 // hook installed, original path runs) instead of crashing InstallHooks.
 [Collection("Ported")]
-public class HookDelegateArgCountTests
+public partial class HookDelegateArgCountTests
 {
-    private sealed class ZeroHookScript : Script
+    private sealed partial class ZeroHookScript : Script
     {
         public bool Fired;
         [Before]
         public void at_zero() => Fired = true;
     }
 
-    private sealed class SixteenHookScript : Script
+    private sealed partial class SixteenHookScript : Script
     {
         public bool Fired;
         [Before]
         public void at_sixteen(object? p1, object? p2, object? p3, object? p4, object? p5, object? p6, object? p7, object? p8, object? p9, object? p10, object? p11, object? p12, object? p13, object? p14, object? p15, object? p16) => Fired = true;
     }
 
-    private sealed class SeventeenFuncScript : Script
+    private sealed partial class SeventeenFuncScript : Script
     {
         [After]
         public string at_seventeen(object? p1, object? p2, object? p3, object? p4, object? p5, object? p6, object? p7, object? p8, object? p9, object? p10, object? p11, object? p12, object? p13, object? p14, object? p15, object? p16, object? p17) => "never";

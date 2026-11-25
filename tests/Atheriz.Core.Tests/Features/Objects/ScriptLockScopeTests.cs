@@ -8,9 +8,9 @@ namespace Atheriz.Core.Tests.Features.Objects;
 // mutation: attach exposes the child, detach removes hooks and clears the
 // tracked child, and attaching elsewhere while attached throws.
 [Collection("Ported")]
-public class ScriptLockScopeTests
+public partial class ScriptLockScopeTests
 {
-    private sealed class MarkedScript : Script
+    private sealed partial class MarkedScript : Script
     {
         public bool Fired;
 

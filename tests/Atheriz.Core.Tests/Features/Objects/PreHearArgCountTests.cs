@@ -32,7 +32,7 @@ public class PreHearArgCountTests
     {
         var host = new FiveParamProbe();
         var obj = new GameObject();
-        obj.InstallHook(HookName.AtPreHear, (Action<GameObject?, string?, string?, double, bool>)host.OnPre);
+        obj.InstallHook(HookName.AtPreHear, HookBinding.Before(HookNames.AtPreHear, (Action<GameObject?, string?, string?, double, bool>)host.OnPre));
         Assert.True(obj.HasHook(HookName.AtPreHear));
         Assert.Equal(7, obj.Hookable<int>(HookName.AtPreHear, () => 7, obj, "d", "m", 1.0, false));
         Assert.True(host.Fired);
@@ -43,7 +43,7 @@ public class PreHearArgCountTests
     {
         var host = new FiveParamProbe();
         var obj = new GameObject();
-        obj.InstallHook(HookName.AtPreEmitSound, (Action<GameObject?, string?, string?, double, bool>)host.OnPre);
+        obj.InstallHook(HookName.AtPreEmitSound, HookBinding.Before(HookNames.AtPreEmitSound, (Action<GameObject?, string?, string?, double, bool>)host.OnPre));
         Assert.True(obj.HasHook(HookName.AtPreEmitSound));
         Assert.Equal(7, obj.Hookable<int>(HookName.AtPreEmitSound, () => 7, obj, "d", "m", 1.0, false));
         Assert.True(host.Fired);
@@ -54,7 +54,7 @@ public class PreHearArgCountTests
     {
         var host = new SixParamProbe();
         var obj = new GameObject();
-        obj.InstallHook(HookName.AtPreHear, (Action<GameObject?, string?, string?, double, bool, object?>)host.OnPre);
+        obj.InstallHook(HookName.AtPreHear, HookBinding.Before(HookNames.AtPreHear, (Action<GameObject?, string?, string?, double, bool, object?>)host.OnPre));
         Assert.False(obj.HasHook(HookName.AtPreHear));
     }
 
@@ -63,7 +63,7 @@ public class PreHearArgCountTests
     {
         var host = new OptionalTailProbe();
         var obj = new GameObject();
-        obj.InstallHook(HookName.AtPreHear, (Action<GameObject?, string?, string?, double, bool, object?>)host.OnPre);
+        obj.InstallHook(HookName.AtPreHear, HookBinding.Before(HookNames.AtPreHear, (Action<GameObject?, string?, string?, double, bool, object?>)host.OnPre, requiredCount: 5, defaults: [null]));
         Assert.True(obj.HasHook(HookName.AtPreHear));
         Assert.Equal(7, obj.Hookable<int>(HookName.AtPreHear, () => 7, obj, "d", "m", 1.0, false));
         Assert.True(host.Fired);

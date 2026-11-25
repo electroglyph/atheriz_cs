@@ -7,12 +7,14 @@
     <!-- Required by Roslyn 5.x (RS1036) for analyzer/generator projects; also
          turns on the extended analyzer ruleset for this project. -->
     <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <BuildOutputTargetFolder>analyzers/dotnet/cs</BuildOutputTargetFolder>
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Roslyn for the compile-time hook map generator (version pinned in
-         Directory.Packages.props). Analyzer-only: Core references this with
-         ReferenceOutputAssembly=false, so it never ships as a runtime dep. -->
+    <!-- Roslyn for the compile-time hook map and typed-registration generators
+         (version pinned in Directory.Packages.props). Consumers reference this
+         with ReferenceOutputAssembly=false, so it never ships as a runtime dep. -->
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
   </ItemGroup>
 

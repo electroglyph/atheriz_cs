@@ -9,3 +9,4 @@ global using Atheriz.Core.Objects;
 global using Atheriz.Core.Settings;
 global using Atheriz.Core.Utils;
 global using System.Text.Json;
+global using TargetParameterCountException = System.Reflection.TargetParameterCountException;

@@ -275,7 +275,7 @@ public class PortedFollowGuardTests
         // capture via a real pre-move so the post-move attempts (and
         // fails) the follower move.
         script.at_pre_move(n2, "north");
-        follower.InstallHook("at_pre_move", (Func<GameObject?, string?, bool>)new VetoHooks().DenyAll);
+        follower.InstallHook("at_pre_move", HookBinding.Replace("at_pre_move", (Func<GameObject?, string?, bool>)new VetoHooks().DenyAll));
         follower.ClearMessages();
         script!.at_post_move(n2, "north");
         Assert.Contains(follower.PeekMessages(), m => m.Contains($"You can't follow {leader.Name} there!"));

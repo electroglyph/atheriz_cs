@@ -114,7 +114,7 @@ public class ServerEventFanoutTests
             var obj = GameObject.Create("hook-target");
             ObjectRegistry.AddObject(obj);
             var hook = new StartHook();
-            obj.InstallHook("at_server_start", hook.Call);
+            obj.InstallHook("at_server_start", HookBinding.Before("at_server_start", (Action<object?>)hook.Call));
             var sender = new object();
             ServerEvents.AtServerStart(sender);
             Assert.Single(hook.Seen);
@@ -132,7 +132,7 @@ public class ServerEventFanoutTests
             var obj = GameObject.Create("hook-target-argcount");
             ObjectRegistry.AddObject(obj);
             var hook = new StartHook();
-            obj.InstallHook("at_server_start", hook.Call);
+            obj.InstallHook("at_server_start", HookBinding.Before("at_server_start", (Action<object?>)hook.Call));
             ServerEvents.AtServerStart();
             Assert.Empty(hook.Seen);
         }

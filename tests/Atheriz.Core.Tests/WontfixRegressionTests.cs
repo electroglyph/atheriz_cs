@@ -91,8 +91,8 @@ public class WontfixRegressionTests
         var obj = GameObject.Create("obj");
         var probe = new BeforeProbe();
         var mi = typeof(BeforeProbe).GetMethod(nameof(BeforeProbe.AtTestFunc));
-        var del = mi!.CreateDelegate(typeof(Action), probe);
-        obj.InstallHook("TestFunc", del);
+        var del = (Action)mi!.CreateDelegate(typeof(Action), probe);
+        obj.InstallHook("TestFunc", HookBinding.Before("TestFunc", del));
         Assert.True(obj.HasHook("TestFunc"));
         bool originalRan = false;
         var result = obj.Hookable("TestFunc", () => { originalRan = true; return 42; });
@@ -103,8 +103,8 @@ public class WontfixRegressionTests
         var obj2 = GameObject.Create("obj2");
         var probe2 = new BeforeProbe();
         var mi2 = typeof(BeforeProbe).GetMethod(nameof(BeforeProbe.AtTestFuncBool));
-        var del2 = mi2!.CreateDelegate(typeof(Func<bool>), probe2);
-        obj2.InstallHook("TestFunc2", del2);
+        var del2 = (Func<bool>)mi2!.CreateDelegate(typeof(Func<bool>), probe2);
+        obj2.InstallHook("TestFunc2", HookBinding.Before("TestFunc2", del2));
         bool ran2 = false;
         var r2 = obj2.Hookable("TestFunc2", () => { ran2 = true; return 99; });
         Assert.True(probe2.Called);

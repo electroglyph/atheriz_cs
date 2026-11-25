@@ -13,22 +13,17 @@ namespace Atheriz.Core.Objects;
 // attach-time check below is hand-written logic.
 internal static partial class HookNameExtensions
 {
-    // Attach-time arg-count check mirroring DelegateInvoker: a delegate can take
-    // a call of L args exactly when RequiredCount <= L <= Types.Length, using
-    // the single required-parameter rule (DelegateInvoker.RequiredParameterCount).
-    // Before/replace hooks run with the dispatch args; after hooks also run
-    // with args+result, and unmarked delegates can land in either list, so
-    // those accept one extra parameter.
-    internal static bool AcceptsHookArgs(this HookName name, Delegate hook, HookKind kind)
+    // Attach-time arg-count check using the explicit required/total counts carried
+    // by each HookBinding. Before/replace hooks run with the dispatch args; after
+    // hooks also run with args+result, and unmarked bindings can land in either
+    // list, so those accept one extra parameter.
+    internal static bool AcceptsHookArgs(this HookName name, HookBinding hook)
     {
-        var ps = hook.Method.GetParameters();
-        int required = DelegateInvoker.RequiredParameterCount(ps);
-        int total = ps.Length;
-        bool afterStyle = kind == HookKind.None || (kind & HookKind.After) != 0;
+        bool afterStyle = hook.Kind == HookKind.None || (hook.Kind & HookKind.After) != 0;
         foreach (var n in name.DispatchArgCounts())
         {
-            if (required <= n && n <= total) return true;
-            if (afterStyle && required <= n + 1 && n + 1 <= total) return true;
+            if (hook.RequiredCount <= n && n <= hook.ParameterCount) return true;
+            if (afterStyle && hook.RequiredCount <= n + 1 && n + 1 <= hook.ParameterCount) return true;
         }
         return false;
     }

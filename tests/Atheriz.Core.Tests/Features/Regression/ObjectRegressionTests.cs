@@ -133,7 +133,7 @@ public class ObjectRegressionTests
             ObjectRegistry.AddObject(obj);
             var tgt = GameObject.Create("t");
             ObjectRegistry.AddObject(tgt);
-            obj.InstallHook("at_look", new Func<GameObject?, string, string>(new AfterBoom().Hook));
+            obj.InstallHook("at_look", HookBinding.After("at_look", new Func<GameObject?, string, string>(new AfterBoom().Hook)));
             Assert.Throws<InvalidOperationException>(() => obj.Hookable<string>("at_look", () => "orig", tgt));
         }
         finally { Reset(); }
@@ -664,7 +664,7 @@ public class ObjectRegressionTests
         {
             var obj = GameObject.Create("doomed");
             ObjectRegistry.AddObject(obj);
-            obj.InstallHook("at_say", new Action<string, bool>(new BeforeHook().Hook));
+            obj.InstallHook("at_say", HookBinding.Before("at_say", new Action<string, bool>(new BeforeHook().Hook)));
             obj.Msg("hello");
             Assert.NotEmpty(obj.PeekMessages());
             obj.Delete(null, true);

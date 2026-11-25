@@ -206,7 +206,7 @@ public class PortedEngineRegressionsTests
         using var env = GlobalTestEnv.Enter();
         var sender = GameObject.Create("S"); ObjectRegistry.AddObject(sender);
         var hook = new CensorHook();
-        sender.InstallHook("at_msg_send", hook.Call);
+        sender.InstallHook("at_msg_send", HookBinding.Before("at_msg_send", (Action<string?, GameObject?, string?>)hook.Call));
         sender.Msg("secret", sender, null, false, null);
         Assert.Equal("secret", hook.Text);
         Assert.Same(sender, hook.ToObj);
@@ -228,7 +228,7 @@ public class PortedEngineRegressionsTests
         room.AddContent(receiver.Id);
         receiver.Location = new Atheriz.Core.Persistence.Dto.LocationRef.ObjectLocation(room.Id);
         var hook = new CensorHook();
-        sender.InstallHook("at_msg_send", hook.Call);
+        sender.InstallHook("at_msg_send", HookBinding.Before("at_msg_send", (Action<string?, GameObject?, string?>)hook.Call));
         room.MsgContents("hi", fromObj: sender);
         Assert.Equal("hi", hook.Text);
     }

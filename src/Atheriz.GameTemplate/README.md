@@ -41,3 +41,4 @@ At runtime, `setup_game_folder` equivalent would call `PluginLoader.Load("MyGame
 - No Windows ACL hardening: POSIX best-effort `File.SetUnixFileMode` with `try/catch`, `wontfix` on Windows (parent ACL inherits).
 - Puppet snapshot only `is_pc`/`privilege_level` per AGENTS.md.
 - Keep `SavePath` relative (the `"save"` engine default); `PathGuards.GuardSavePath` requires absolute or in-game-folder.
+- Declare script classes and any containing classes `partial`. The scaffold references `Atheriz.HookGen` as an analyzer so marked script hooks receive typed registrations at compile time.

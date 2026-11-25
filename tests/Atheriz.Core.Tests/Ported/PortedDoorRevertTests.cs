@@ -84,7 +84,7 @@ public class PortedDoorRevertTests
         n1.AddObject(caller);
         door.ResetCounts();
         // Mock: node2.at_pre_object_receive returns False -> MoveTo fails
-        n2.InstallHook("at_pre_object_receive", (Func<GameObject?, string?, bool>)new VetoHooks().DenyAll);
+        n2.InstallHook("at_pre_object_receive", HookBinding.Replace("at_pre_object_receive", (Func<GameObject?, string?, bool>)new VetoHooks().DenyAll));
         var ex = new LoggedInExitCommand();
         ex.CallerId = caller.Id;
         ex.Location = n1.Coord;
@@ -134,7 +134,7 @@ public class PortedDoorRevertTests
         caller.Location = new Persistence.Dto.LocationRef.CoordLocation(n1.Coord);
         n1.AddObject(caller);
         door.ResetCounts();
-        n2.InstallHook("at_pre_object_receive", (Func<GameObject?, string?, bool>)new VetoHooks().DenyAll);
+        n2.InstallHook("at_pre_object_receive", HookBinding.Replace("at_pre_object_receive", (Func<GameObject?, string?, bool>)new VetoHooks().DenyAll));
         var ex = new LoggedInExitCommand();
         ex.CallerId = caller.Id;
         ex.Location = n1.Coord;
@@ -180,7 +180,7 @@ public class PortedDoorRevertTests
         caller.IsConnected = true;
         caller.Location = new Persistence.Dto.LocationRef.CoordLocation(n1.Coord);
         n1.AddObject(caller);
-        n2.InstallHook("at_pre_object_receive", (Func<GameObject?, string?, bool>)new VetoHooks().DenyAll);
+        n2.InstallHook("at_pre_object_receive", HookBinding.Replace("at_pre_object_receive", (Func<GameObject?, string?, bool>)new VetoHooks().DenyAll));
         door.ResetCounts();
         // Mock try_close to return False via lock deny
         door.AddLock("close", _=>false);
@@ -204,7 +204,7 @@ public class PortedDoorRevertTests
         caller.Location = new Persistence.Dto.LocationRef.CoordLocation(n1.Coord);
         n1.AddObject(caller);
         // Patch caller.move_to to throw RuntimeError("boom") via a [Replace] hook
-        caller.InstallHook("at_pre_move", (Func<GameObject?, string?, bool>)new VetoHooks().BoomMove);
+        caller.InstallHook("at_pre_move", HookBinding.Replace("at_pre_move", (Func<GameObject?, string?, bool>)new VetoHooks().BoomMove));
         var ex = new LoggedInExitCommand();
         ex.CallerId = caller.Id;
         ex.Location = n1.Coord;

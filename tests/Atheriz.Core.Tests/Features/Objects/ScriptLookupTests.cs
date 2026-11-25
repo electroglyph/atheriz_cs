@@ -7,9 +7,9 @@ namespace Atheriz.Core.Tests.Features.Objects;
 // wrong-typed ids both mean "absent", and type matching keeps its lowered
 // substring comparison.
 [Collection("Ported")]
-public class ScriptLookupTests
+public partial class ScriptLookupTests
 {
-    private sealed class LookupProbeScript : Script
+    private sealed partial class LookupProbeScript : Script
     {
         public bool Fired;
         [Before]
