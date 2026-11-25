@@ -66,9 +66,8 @@ public static class SaltProvider
         if (File.Exists(saltFile))
         {
             FsUtil.TryChmod0600(saltFile);
-            var raw = File.ReadAllText(saltFile).Trim();
-            if (string.IsNullOrWhiteSpace(raw))
-                throw new InvalidOperationException($"Corrupt salt file {saltFile}: empty/whitespace. Restore secret/salt.txt from backup.");
+            var raw = ReadSaltFile(saltFile,
+                $"Corrupt salt file {saltFile}: empty/whitespace. Restore secret/salt.txt from backup.");
             lock (_lock)
             {
                 if (TryGetCachedLocked(key, isDefault, out var cached) && cached is not null) return cached;
@@ -94,16 +93,10 @@ public static class SaltProvider
         }
         catch (IOException) // FileExists
         {
-            // The winner may still be flushing its bytes: bounded wait for a
-            // valid read before declaring corruption.
-            string? raw = null;
-            SpinWait.SpinUntil(() =>
-            {
-                try { raw = File.ReadAllText(saltFile).Trim(); } catch (Exception) { raw = null; }
-                return !string.IsNullOrWhiteSpace(raw);
-            }, TimeSpan.FromMilliseconds(50));
-            if (string.IsNullOrWhiteSpace(raw))
-                throw new InvalidOperationException($"Corrupt salt file {saltFile} after concurrent create.");
+            // The winner may still be flushing its bytes: wait for a valid
+            // read before declaring corruption.
+            var raw = ReadSaltFile(saltFile,
+                $"Corrupt salt file {saltFile} after concurrent create.");
             lock (_lock)
             {
                 if (TryGetCachedLocked(key, isDefault, out var cached) && cached is not null) return cached;
@@ -149,6 +142,23 @@ public static class SaltProvider
             Store(key, isDefault, val);
             return val;
         }
+    }
+
+    private static string ReadSaltFile(string saltFile, string corruptionMessage)
+    {
+        // A peer can create the file before it releases its exclusive write
+        // handle. Treat an unreadable or briefly empty file as in-progress,
+        // then fail closed if it never becomes a complete salt.
+        string? raw = null;
+        SpinWait.SpinUntil(() =>
+        {
+            try { raw = File.ReadAllText(saltFile).Trim(); }
+            catch (IOException) { return false; }
+            return !string.IsNullOrWhiteSpace(raw);
+        }, TimeSpan.FromSeconds(5));
+        if (string.IsNullOrWhiteSpace(raw))
+            throw new InvalidOperationException(corruptionMessage);
+        return raw;
     }
 
     private static void Store(string key, bool isDefault, string val)

@@ -84,14 +84,62 @@ public class PortedSaltCreationTests
             var secret = Path.Combine(tmp,"secret");
             SaltProvider.Clear();
             var results = new System.Collections.Concurrent.ConcurrentBag<string>();
+            var errors = new System.Collections.Concurrent.ConcurrentBag<Exception>();
             var threads = Enumerable.Range(0,2).Select(_ => new System.Threading.Thread(() => {
-                try{ results.Add(SaltProvider.GetSalt(secret)); }catch{}
+                try{ results.Add(SaltProvider.GetSalt(secret)); }catch(Exception ex){ errors.Add(ex); }
             })).ToList();
             threads.ForEach(t=>t.Start());
-            threads.ForEach(t=>t.Join(2000));
+            threads.ForEach(t=>Assert.True(t.Join(2000), "salt reader did not finish"));
+            Assert.Empty(errors);
             Assert.Equal(2, results.Count);
             Assert.Equal(results.First(), results.Last());
             Assert.True(File.Exists(Path.Combine(secret,"salt.txt")));
+        }
+        finally
+        {
+            SaltProvider.Clear();
+            try{Directory.Delete(tmp,true);}catch{}
+        }
+    }
+    [Fact] public void Salt_ExistingFileHeldByWriter_WaitsForCompletedSalt()
+    {
+        using var env = GlobalTestEnv.Enter();
+        var tmp = Path.Combine(Path.GetTempPath(), $"salt_writer_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tmp);
+        try
+        {
+            var secret = Path.Combine(tmp, "secret");
+            Directory.CreateDirectory(secret);
+            var saltFile = Path.Combine(secret, "salt.txt");
+            const string expected = "salt-held-by-writer";
+            SaltProvider.Clear();
+            Exception? error = null;
+            string? result = null;
+            using var entered = new ManualResetEventSlim();
+            var writer = new FileStream(saltFile, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            var thread = new Thread(() =>
+            {
+                entered.Set();
+                try { result = SaltProvider.GetSalt(secret); }
+                catch (Exception ex) { error = ex; }
+            }) { IsBackground = true };
+            try
+            {
+                writer.Write(System.Text.Encoding.UTF8.GetBytes(expected));
+                writer.Flush();
+                thread.Start();
+                Assert.True(entered.Wait(TimeSpan.FromSeconds(5)));
+                Assert.False(thread.Join(TimeSpan.FromMilliseconds(100)),
+                    "salt reader must wait while another process is writing the file");
+            }
+            finally
+            {
+                writer.Dispose();
+                Assert.True(thread.Join(TimeSpan.FromSeconds(5)), "salt reader did not finish after the writer closed");
+            }
+            Assert.Null(error);
+            Assert.Equal(expected, result);
+            Assert.Equal(expected, File.ReadAllText(saltFile).Trim());
         }
         finally
         {

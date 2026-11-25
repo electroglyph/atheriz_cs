@@ -9,6 +9,7 @@ Webclient release notes live in `webclient/CHANGELOG.md`.
 ### Engine
 
 - Character creation reuses pre-lock password verification for rejected passwords instead of hashing them again under the serialized creation lock.
+- Salt initialization waits for a concurrently created salt file to become readable instead of failing while its writer is still flushing.
 
 ## [0.50.0.0] - 2026-11-20
 
