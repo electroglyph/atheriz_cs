@@ -64,6 +64,7 @@ public static class StartStop
             // never discovers or constructs game assemblies at runtime.
             try
             {
+                PersistedTypes.ClearReplacements();
                 bootstrap?.Register();
                 try { Atheriz.Core.Persistence.PersistedTypes.LogRegisteredTypes(); } catch (Exception ex) { AtherizLogger.LogError($"DoStartup subtype log failed:\n{ex}"); }
             }
@@ -560,6 +561,7 @@ public static class StartStop
             _started = false;
         }
         try { Autosave.Reset(); } catch (Exception) { }
+        try { PersistedTypes.ClearReplacements(); } catch (Exception) { }
         try { GlobalServices.Reset(); } catch (Exception) { }
         try { MapEdit.Reset(); } catch (Exception) { }
     }

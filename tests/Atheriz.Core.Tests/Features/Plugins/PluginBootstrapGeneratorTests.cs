@@ -1,8 +1,12 @@
 using System.Reflection;
 using Atheriz.Core;
+using Atheriz.Core.Globals;
 using Atheriz.Core.Objects;
 using Atheriz.Core.Persistence;
+using Atheriz.Core.Persistence.Dto;
+using Atheriz.Core.Persistence.Entities;
 using Atheriz.Core.Plugins;
+using Atheriz.Core.Settings;
 using Atheriz.Core.Tests;
 using Atheriz.PluginGen;
 using Microsoft.CodeAnalysis;
@@ -65,6 +69,11 @@ public class PluginBootstrapGeneratorTests
         Assert.Equal("Probe.SecondObjectReplacement", persisted["Probe.SecondObjectReplacement"]);
         Assert.Equal("Probe.AccountReplacement", persisted["Probe.AccountReplacement"]);
         Assert.Equal("Probe.NodeReplacement", persisted["Probe.NodeReplacement"]);
+
+        var restoredObject = GameObject.FromDto(GameObjectDto.Create(920010, "duplicate probe"));
+        Assert.Equal("Probe.SecondObjectReplacement", restoredObject.GetType().FullName);
+        var restoredChannel = GameObject.FromDto(GameObjectDto.Create(920011, "invalid probe", "channel"));
+        Assert.IsType<Channel>(restoredChannel);
     }
 
     [Fact]
@@ -107,6 +116,151 @@ public class PluginBootstrapGeneratorTests
             """);
 
         Assert.Null(bootstrap.CreateSetup());
+    }
+
+    [Fact]
+    public void GeneratedBootstrap_ReplacesBaseRowsDuringWorldLoad()
+    {
+        using var env = GlobalTestEnv.Enter();
+        const int replacementId = 920001;
+        const int containedId = 920002;
+        var bootstrap = CompileFixture(
+            """
+            using Atheriz.Core.Objects;
+            using Atheriz.Core.Plugins;
+
+            namespace ReplacementStartup;
+
+            [EntityReplacement(typeof(GameObject), typeof(RestoredObject))]
+            public sealed class RestoredObject : GameObject
+            {
+                public int MigrationVersion { get; private set; }
+                public bool Initialized { get; private set; }
+
+                public override void OnLoadMigrate(int savedVersion) => MigrationVersion = savedVersion;
+                public override void AtInit() => Initialized = true;
+            }
+            """);
+        var first = GameObjectDto.Create(replacementId, "saved base object");
+        first.Desc = "state must survive replacement";
+        first.Aliases = ["saved"];
+        first.Contents = [containedId];
+        first.Extra["probeState"] = System.Text.Json.JsonSerializer.SerializeToElement("restored");
+        var second = GameObjectDto.Create(containedId, "contained base object");
+        InsertObjectRow(env.TempPath, first);
+        InsertObjectRow(env.TempPath, second);
+        var settings = new AtherizSettings
+        {
+            SavePath = env.TempPath,
+            SecretPath = Path.Combine(env.TempPath, "secret"),
+            TimeSystemEnabled = false,
+            AutosaveMinutes = 0,
+            NetworkProtocols = [],
+        };
+
+        try
+        {
+            StartStop.DoStartup(settings: settings, bootstrap: bootstrap);
+
+            var loaded = ObjectRegistry.FilterBy(obj => obj.Id == replacementId).Single();
+            Assert.Equal("ReplacementStartup.RestoredObject", loaded.GetType().FullName);
+            Assert.Equal("saved base object", loaded.Name);
+            Assert.Equal("state must survive replacement", loaded.Desc);
+            Assert.Equal("restored", loaded.GetPersisted<string>("probeState"));
+            Assert.Equal(1, loaded.GetType().GetProperty("MigrationVersion")?.GetValue(loaded));
+            Assert.Equal(true, loaded.GetType().GetProperty("Initialized")?.GetValue(loaded));
+            var contained = Assert.Single(ObjectRegistry.Get(loaded.ContentsSnapshot));
+            Assert.Equal(containedId, contained.Id);
+            Assert.Equal("ReplacementStartup.RestoredObject", contained.GetType().FullName);
+        }
+        finally
+        {
+            StartStop.DoShutdown(settings);
+        }
+    }
+
+    [Fact]
+    public void GeneratedBootstrap_RestoresSpecializedBaseRowsAsReplacements()
+    {
+        using var env = GlobalTestEnv.Enter();
+        const int accountId = 920003;
+        const int channelId = 920004;
+        const int nodeId = 920005;
+        var bootstrap = CompileFixture(
+            """
+            using Atheriz.Core;
+            using Atheriz.Core.Objects;
+            using Atheriz.Core.Plugins;
+
+            [assembly: EntityReplacement(typeof(Account), typeof(SpecializedStartup.AccountReplacement))]
+            [assembly: EntityReplacement(typeof(Channel), typeof(SpecializedStartup.ChannelReplacement))]
+            [assembly: EntityReplacement(typeof(Node), typeof(SpecializedStartup.NodeReplacement))]
+
+            namespace SpecializedStartup;
+
+            public sealed class AccountReplacement : Account { }
+            public sealed class ChannelReplacement : Channel { }
+            public sealed class NodeReplacement : Node
+            {
+                public NodeReplacement(Coord coord) : base(coord) { }
+            }
+            """);
+        var account = GameObjectDto.Create(accountId, "saved account", "account");
+        account.Extra["password"] = System.Text.Json.JsonSerializer.SerializeToElement("saved hash");
+        account.Extra["characters"] = System.Text.Json.JsonSerializer.SerializeToElement(new[] { 42 });
+        var channel = GameObjectDto.Create(channelId, "saved channel", "channel");
+        channel.Extra["history"] = System.Text.Json.JsonSerializer.SerializeToElement(new object[]
+        {
+            new object[] { 1234L, "sender", "saved message", 7L },
+        });
+        var node = GameObjectDto.Create(nodeId, "saved node", "node");
+        node.IsNode = true;
+        node.Location = LocationRef.FromCoord(new Coord("probe-area", 1, 2, 3));
+        InsertObjectRow(env.TempPath, account);
+        InsertObjectRow(env.TempPath, channel);
+        InsertObjectRow(env.TempPath, node);
+        var settings = new AtherizSettings
+        {
+            SavePath = env.TempPath,
+            SecretPath = Path.Combine(env.TempPath, "secret"),
+            TimeSystemEnabled = false,
+            AutosaveMinutes = 0,
+            NetworkProtocols = [],
+        };
+
+        try
+        {
+            StartStop.DoStartup(settings: settings, bootstrap: bootstrap);
+
+            var loadedAccount = Assert.IsAssignableFrom<Account>(ObjectRegistry.GetSingle(accountId));
+            Assert.Equal("SpecializedStartup.AccountReplacement", loadedAccount.GetType().FullName);
+            Assert.Equal("saved hash", loadedAccount.PasswordHash);
+            Assert.Equal([42], loadedAccount.Characters);
+            var loadedChannel = Assert.IsAssignableFrom<Channel>(ObjectRegistry.GetSingle(channelId));
+            Assert.Equal("SpecializedStartup.ChannelReplacement", loadedChannel.GetType().FullName);
+            Assert.Equal(["saved message"], loadedChannel.History);
+            var loadedNode = Assert.IsAssignableFrom<Node>(ObjectRegistry.GetSingle(nodeId));
+            Assert.Equal("SpecializedStartup.NodeReplacement", loadedNode.GetType().FullName);
+            Assert.Equal(new Coord("probe-area", 1, 2, 3), loadedNode.Coord);
+        }
+        finally
+        {
+            StartStop.DoShutdown(settings);
+        }
+    }
+
+    private static void InsertObjectRow(string savePath, GameObjectDto dto)
+    {
+        using var db = AtherizDbContextFactory.Create(savePath);
+        db.Database.EnsureCreated();
+        db.Objects.Add(new ObjectRow
+        {
+            Id = dto.Id,
+            Type = dto.Type,
+            Version = dto.SchemaVersion,
+            Data = GameObjectDtoSerializer.ToJson(dto),
+        });
+        db.SaveChanges();
     }
 
     private static IGameBootstrap CompileFixture(string source)

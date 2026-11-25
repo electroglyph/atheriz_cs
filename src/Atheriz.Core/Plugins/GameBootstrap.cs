@@ -33,11 +33,12 @@ public abstract class GameBootstrap : IGameBootstrap
     /// <inheritdoc />
     public virtual void Register()
     {
+        Persistence.PersistedTypes.ClearReplacements();
         _replacements.Clear();
         _registeredCount = 0;
     }
 
-    protected void RegisterReplacement(Type baseType, Type replacementType, string source, bool assemblyLevel = false)
+    protected bool RegisterReplacement(Type baseType, Type replacementType, string source, bool assemblyLevel = false)
     {
         ArgumentNullException.ThrowIfNull(baseType);
         ArgumentNullException.ThrowIfNull(replacementType);
@@ -49,18 +50,19 @@ public abstract class GameBootstrap : IGameBootstrap
             AtherizLogger.LogWarning(
                 $"[PluginLoader] Skipping {replacementType.FullName} → {baseType.FullName} ({source}): replacement is not assignable to base and would never match live objects{skipDetail}.",
                 "PluginLoader");
-            return;
+            return false;
         }
 
         // Assembly attributes are the fallback for a class-level declaration
         // of the same base type. Class registrations are applied first.
-        if (assemblyLevel && _replacements.ContainsKey(baseType)) return;
+        if (assemblyLevel && _replacements.ContainsKey(baseType)) return false;
 
         _replacements[baseType] = replacementType;
         _registeredCount++;
         AtherizLogger.LogInformation(
             $"[PluginLoader] Injected {replacementType.Name} → {baseType.Name} ({source})",
             "PluginLoader");
+        return true;
     }
 
     protected void CompleteRegistration(string assemblyName)

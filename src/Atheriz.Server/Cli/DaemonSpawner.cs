@@ -82,11 +82,11 @@ public static class DaemonSpawner
     public static bool IsSafeHost(string? host)
         => host is null || IPAddress.TryParse(host, out _);
 
-    public static async Task<int> SpawnStart(string gameFolderAbs, int? port, string? host, int? telnetPort)
+    public static async Task<int> SpawnStart(string gameFolderAbs, int? port, string? host, int? telnetPort, string? gameHostDll = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(gameFolderAbs);
         if (!IsSafeHost(host)) { Console.Error.WriteLine($"Invalid --host value: {host}"); return 2; }
-        if (!TryResolveChildExe(out var fileName, out var dllArg, out var exeError))
+        if (!TryResolveChildExe(gameHostDll, out var fileName, out var dllArg, out var exeError))
         { Console.Error.WriteLine(exeError); return 1; }
 
         var settings = StopHandler.LoadSettingsFor(gameFolderAbs);
@@ -229,6 +229,9 @@ public static class DaemonSpawner
     // name starting with atheriz is our own single-file publish (re-exec
     // it); otherwise the framework-dependent `dotnet` + dll fallback.
     internal static bool TryResolveChildExe(out string fileName, out string? dllArg, out string? error)
+        => TryResolveChildExe(null, out fileName, out dllArg, out error);
+
+    internal static bool TryResolveChildExe(string? gameHostDll, out string fileName, out string? dllArg, out string? error)
     {
         fileName = "";
         dllArg = null;
@@ -241,8 +244,19 @@ public static class DaemonSpawner
         var dllProbe = Path.Combine(baseDir, "Atheriz.Server.dll");
         try
         {
-            var gameHostDll = Environment.GetEnvironmentVariable(GameHostDllEnvKey);
-            if (!string.IsNullOrWhiteSpace(gameHostDll) && File.Exists(gameHostDll))
+            if (!string.IsNullOrWhiteSpace(gameHostDll))
+            {
+                if (!File.Exists(gameHostDll))
+                {
+                    error = $"Cannot locate game host binary: {gameHostDll}";
+                    return false;
+                }
+                fileName = "dotnet";
+                dllArg = gameHostDll;
+                return true;
+            }
+            var inheritedHostDll = Environment.GetEnvironmentVariable(GameHostDllEnvKey);
+            if (!string.IsNullOrWhiteSpace(inheritedHostDll) && File.Exists(inheritedHostDll))
             {
                 if (!string.IsNullOrEmpty(self)
                     && !string.Equals(Path.GetFileNameWithoutExtension(self), "dotnet", StringComparison.OrdinalIgnoreCase)
@@ -252,7 +266,7 @@ public static class DaemonSpawner
                     return true;
                 }
                 fileName = !string.IsNullOrEmpty(self) && File.Exists(self) ? self : "dotnet";
-                dllArg = gameHostDll;
+                dllArg = inheritedHostDll;
                 return true;
             }
             if (!string.IsNullOrEmpty(self)
@@ -272,5 +286,43 @@ public static class DaemonSpawner
         catch (Exception ex) { error = $"Cannot resolve server binary: {ex.Message}"; return false; }
         error = $"Cannot resolve server binary (no {dllProbe}).";
         return false;
+    }
+
+    public static async Task<int> RunAsync(
+        string gameFolderAbs,
+        string gameHostDll,
+        IReadOnlyList<string> arguments,
+        IReadOnlyDictionary<string, string>? environment = null)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(gameFolderAbs);
+        ArgumentException.ThrowIfNullOrEmpty(gameHostDll);
+        ArgumentNullException.ThrowIfNull(arguments);
+        if (!TryResolveChildExe(gameHostDll, out var fileName, out var dllArg, out var error))
+        {
+            Console.Error.WriteLine(error);
+            return 1;
+        }
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = fileName,
+            WorkingDirectory = gameFolderAbs,
+            UseShellExecute = false,
+        };
+        if (dllArg is not null) startInfo.ArgumentList.Add(dllArg);
+        foreach (var argument in arguments) startInfo.ArgumentList.Add(argument);
+        if (environment is not null)
+            foreach (var pair in environment) startInfo.Environment[pair.Key] = pair.Value;
+        try
+        {
+            using var process = Process.Start(startInfo);
+            if (process is null) { Console.Error.WriteLine("Failed to start game host process."); return 1; }
+            await process.WaitForExitAsync().ConfigureAwait(false);
+            return process.ExitCode;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Failed to run game host process: {ex.Message}");
+            return 1;
+        }
     }
 }

@@ -15,6 +15,7 @@ internal static class GameObjectDtoConverter
     private static readonly Lock _subtypeLock = new();
     private static readonly Dictionary<string, Func<GameObject>> _subtypeFactories = new(StringComparer.Ordinal);
     private static readonly Dictionary<Type, string> _subtypeNames = new();
+    private static readonly Dictionary<Type, Func<GameObjectDto, GameObject>> _replacementFactories = new();
     // Types that intentionally never persist (opt-out via PersistedTypes):
     // still downgrade to their base kind, but without the loud log.
     private static readonly HashSet<Type> _transientTypes = new();
@@ -71,6 +72,40 @@ internal static class GameObjectDtoConverter
         if (factory is not null) { instance = factory(); return true; }
         instance = null;
         return false;
+    }
+
+    internal static void RegisterReplacement(Type baseType, Func<GameObjectDto, GameObject> factory)
+    {
+        ArgumentNullException.ThrowIfNull(baseType);
+        ArgumentNullException.ThrowIfNull(factory);
+        lock (_subtypeLock)
+        {
+            _replacementFactories[baseType] = factory;
+        }
+    }
+
+    internal static void ClearReplacements()
+    {
+        lock (_subtypeLock)
+        {
+            _replacementFactories.Clear();
+        }
+    }
+
+    private static bool TryCreateReplacement(Type baseType, GameObjectDto dto, out GameObject? instance)
+    {
+        Func<GameObjectDto, GameObject>? factory;
+        lock (_subtypeLock)
+        {
+            _replacementFactories.TryGetValue(baseType, out factory);
+        }
+        if (factory is null)
+        {
+            instance = null;
+            return false;
+        }
+        instance = factory(dto);
+        return true;
     }
 
     internal static string StripAssemblySuffix(string key)
@@ -229,6 +264,49 @@ internal static class GameObjectDtoConverter
         return defs;
     }
 
+    public static T RestoreFromDto<T>(GameObjectDto dto) where T : GameObject, new()
+        => RestoreFromDto(dto, static () => new T());
+
+    public static T RestoreFromDto<T>(GameObjectDto dto, Func<T> factory) where T : GameObject
+        => RestoreCore(dto, factory, isNode: false);
+
+    public static T RestoreNodeFromDto<T>(GameObjectDto dto, Func<Coord, T> factory) where T : Node
+        => RestoreCore(dto, () => factory(ExtractCoord(dto)), isNode: true);
+
+    private static T RestoreCore<T>(GameObjectDto dto, Func<T> factory, bool isNode) where T : GameObject
+    {
+        ArgumentNullException.ThrowIfNull(dto);
+        ArgumentNullException.ThrowIfNull(factory);
+        var instance = factory();
+        instance.SetIdRaw(dto.Id);
+        var kind = EntityKinds.Classify(dto);
+        GameObject.ApplyDtoFields(instance, dto, isNode || kind == EntityKind.Node);
+        switch (kind)
+        {
+            case EntityKind.Account:
+                instance.IsAccount = true;
+                break;
+            case EntityKind.Channel:
+                instance.IsChannel = true;
+                if (instance is Channel channel && dto.Extra is not null && dto.Extra.TryGetValue("history", out var history))
+                {
+                    try { channel.RestoreHistory(ParseChannelHistory(history)); }
+                    catch (Exception ex) { AtherizLogger.LogError($"Channel {dto.Id} history unrestorable; starting empty.", ex); }
+                }
+                break;
+            case EntityKind.Script:
+                instance.IsScript = true;
+                break;
+            case EntityKind.Node:
+                instance.IsNode = true;
+                if (instance is Node node) node.Coord = ExtractCoord(dto);
+                break;
+        }
+        instance.OnLoadMigrate(1);
+        instance.IsModified = dto.IsModified;
+        return instance;
+    }
+
     public static GameObject FromDto(GameObjectDto dto)
     {
         // Read-only view for subtype markers: the old code swapped
@@ -268,6 +346,9 @@ internal static class GameObjectDtoConverter
 
     private static GameObject FromDtoCore(GameObjectDto dto, JsonElement savedObjectType, bool hasObjectType, JsonElement savedScriptType, bool hasScriptType)
     {
+        GameObject ReplaceIfRegistered(GameObject instance)
+            => TryCreateReplacement(instance.GetType(), dto, out var replacement) ? replacement! : instance;
+
         // Explicit subtype registry only (F004): a registered key restores the subtype,
         // anything else loads as its base kind with a loud log — save data is
         // never allowed to pick a type to instantiate.
@@ -294,24 +375,34 @@ internal static class GameObjectDtoConverter
                         subNode.Coord = subCoord;
                         inst.IsNode = true;
                         inst.OnLoadMigrate(ReadMarkerVersion(dto.Extra, "__object_type_version"));
-                        return inst;
+                        return ReplaceIfRegistered(inst);
                     }
                     inst.SetIdRaw(dto.Id);
                     GameObject.ApplyDtoFields(inst, dto, null);
                     inst.OnLoadMigrate(ReadMarkerVersion(dto.Extra, "__object_type_version"));
-                    return inst;
+                    return ReplaceIfRegistered(inst);
                 }
                 AtherizLogger.LogError($"Unknown __object_type '{typeName}' for object {dto.Id}; loading as base {dto.Type}.");
             }
         }
         // Kind dispatch through the single EntityKind classify point: same
         // precedence as the old if-chain (script, channel, account, node).
-        return Atheriz.Core.Persistence.Dto.EntityKinds.Classify(dto) switch
+        var kind = EntityKinds.Classify(dto);
+        var baseType = kind switch
         {
-            Atheriz.Core.Persistence.Dto.EntityKind.Script => LoadScript(dto, savedScriptType, hasScriptType),
-            Atheriz.Core.Persistence.Dto.EntityKind.Channel => LoadChannel(dto),
-            Atheriz.Core.Persistence.Dto.EntityKind.Account => Account.FromDto(dto),
-            Atheriz.Core.Persistence.Dto.EntityKind.Node => LoadNode(dto),
+            EntityKind.Script => typeof(Script),
+            EntityKind.Channel => typeof(Channel),
+            EntityKind.Account => typeof(Account),
+            EntityKind.Node => typeof(Node),
+            _ => typeof(GameObject),
+        };
+        if (TryCreateReplacement(baseType, dto, out var baseReplacement)) return baseReplacement!;
+        return kind switch
+        {
+            EntityKind.Script => LoadScript(dto, savedScriptType, hasScriptType),
+            EntityKind.Channel => LoadChannel(dto),
+            EntityKind.Account => Account.FromDto(dto),
+            EntityKind.Node => LoadNode(dto),
             _ => LoadPlain(dto!),
         };
     }
@@ -342,7 +433,7 @@ internal static class GameObjectDtoConverter
                     GameObject.ApplyDtoFields(scoped, dto, null);
                     scoped.IsScript = true;
                     scoped.OnLoadMigrate(ReadMarkerVersion(dto.Extra, "__script_type_version"));
-                    return scoped;
+                    return TryCreateReplacement(scoped.GetType(), dto, out var scriptReplacement) ? scriptReplacement! : scoped;
                 }
                 AtherizLogger.LogError($"Unknown __script_type '{typeName}' for object {dto.Id}; loading as base script.");
             }

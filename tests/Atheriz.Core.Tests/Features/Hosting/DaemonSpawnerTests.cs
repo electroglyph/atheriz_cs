@@ -1,3 +1,4 @@
+using System.Reflection;
 using Atheriz.Core.Settings;
 using Atheriz.Core.Tests.Features.Regression;
 using Atheriz.Server.Cli;
@@ -119,6 +120,36 @@ public sealed class DaemonSpawnerTests
         var refusal = DaemonSpawner.RivalRefusal(300, parentPid: 100, childPid: 200);
         Assert.NotNull(refusal);
         Assert.Contains("300", refusal, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ExplicitChildHost_OverridesInheritedParentHost()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "atheriz_child_host_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var parent = Path.Combine(root, "parent.Host.dll");
+        var child = Path.Combine(root, "child.Host.dll");
+        File.WriteAllText(parent, "parent");
+        File.WriteAllText(child, "child");
+        var previous = Environment.GetEnvironmentVariable(DaemonSpawner.GameHostDllEnvKey);
+        try
+        {
+            Environment.SetEnvironmentVariable(DaemonSpawner.GameHostDllEnvKey, parent);
+            var method = typeof(DaemonSpawner).GetMethod("TryResolveChildExe", BindingFlags.NonPublic | BindingFlags.Static, [typeof(string), typeof(string).MakeByRefType(), typeof(string).MakeByRefType(), typeof(string).MakeByRefType()])!;
+            var arguments = new object?[] { child, null, null, null };
+            Assert.True((bool)method.Invoke(null, arguments)!);
+            Assert.Equal(child, arguments[2]);
+            Assert.Null(arguments[3]);
+
+            arguments = new object?[] { Path.Combine(root, "missing.Host.dll"), null, null, null };
+            Assert.False((bool)method.Invoke(null, arguments)!);
+            Assert.NotNull(arguments[3]);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(DaemonSpawner.GameHostDllEnvKey, previous);
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
     }
 
     [Fact]

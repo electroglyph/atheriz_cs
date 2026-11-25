@@ -95,19 +95,17 @@ public sealed class PluginBootstrapGenerator : IIncrementalGenerator
         foreach (var registration in registrations)
         {
             builder.AppendLine(
-                $"        RegisterReplacement(typeof({registration.BaseTypeName}), typeof({registration.ReplacementTypeName}), {Literal(registration.Source)}, assemblyLevel: {registration.AssemblyLevel.ToString().ToLowerInvariant()});");
-        }
-
-        foreach (var replacement in registrations
-                     .Select(static registration => registration.ReplacementType)
-                     .Distinct(SymbolEqualityComparer.Default)
-                     .OfType<INamedTypeSymbol>()
-                     .OrderBy(static type => SourceOrder(type).Path, StringComparer.Ordinal)
-                     .ThenBy(static type => SourceOrder(type).Position))
-        {
-            var persisted = PersistedRegistration(replacement);
+                $"        if (RegisterReplacement(typeof({registration.BaseTypeName}), typeof({registration.ReplacementTypeName}), {Literal(registration.Source)}, assemblyLevel: {registration.AssemblyLevel.ToString().ToLowerInvariant()}))");
+            builder.AppendLine("        {");
+            var persisted = PersistedRegistration(registration.ReplacementType);
             if (persisted is not null)
-                builder.AppendLine($"        global::Atheriz.Core.Persistence.PersistedTypes.{persisted};");
+            {
+                builder.AppendLine($"            global::Atheriz.Core.Persistence.PersistedTypes.{persisted};");
+                var restorer = ReplacementRestorer(registration);
+                if (restorer is not null)
+                    builder.AppendLine($"            global::Atheriz.Core.Persistence.PersistedTypes.RegisterReplacement<{registration.BaseTypeName}, {registration.ReplacementTypeName}>(static dto => {restorer});");
+            }
+            builder.AppendLine("        }");
         }
 
         builder.AppendLine($"        CompleteRegistration({Literal(compilation.AssemblyName + ".dll")});");
@@ -220,17 +218,38 @@ public sealed class PluginBootstrapGenerator : IIncrementalGenerator
             constructor.Parameters.Length == 0 && constructor.DeclaredAccessibility == Accessibility.Public);
     }
 
+    private static string? ReplacementRestorer(Registration registration)
+    {
+        if (!IsOrDerivesFrom(registration.BaseType, GameObjectName)) return null;
+        var replacement = registration.ReplacementType;
+        var typeName = registration.ReplacementTypeName;
+        if (DerivesFrom(replacement, NodeName) && HasPublicCoordinateConstructor(replacement))
+            return $"global::Atheriz.Core.Objects.GameObject.RestoreNodeFromDto<{typeName}>(dto, static coordinate => new {typeName}(coordinate))";
+        return HasPublicParameterlessConstructor(replacement)
+            ? $"global::Atheriz.Core.Objects.GameObject.RestoreFromDto<{typeName}>(dto)"
+            : null;
+    }
+
+    private static bool HasPublicCoordinateConstructor(INamedTypeSymbol type)
+        => type.InstanceConstructors.Any(static constructor =>
+            constructor.Parameters.Length == 1
+            && constructor.DeclaredAccessibility == Accessibility.Public
+            && IsNamespaceType(constructor.Parameters[0].Type, CoordName));
+
     private static string? PersistedRegistration(INamedTypeSymbol type)
     {
         if (type.IsAbstract || type.IsGenericType || !DerivesFrom(type, GameObjectName)) return null;
         var typeName = TypeName(type);
-        if (DerivesFrom(type, NodeName)
-            && type.InstanceConstructors.Any(static constructor =>
-                constructor.Parameters.Length == 1
-                && constructor.DeclaredAccessibility == Accessibility.Public
-                && IsNamespaceType(constructor.Parameters[0].Type, CoordName)))
+        if (DerivesFrom(type, NodeName) && HasPublicCoordinateConstructor(type))
             return $"RegisterNode<{typeName}>(static coordinate => new {typeName}(coordinate))";
         return HasPublicParameterlessConstructor(type) ? $"Register<{typeName}>()" : null;
+    }
+
+    private static bool IsOrDerivesFrom(INamedTypeSymbol type, string baseName)
+    {
+        for (INamedTypeSymbol? current = type; current is not null; current = current.BaseType)
+            if (IsNamespaceType(current, baseName)) return true;
+        return false;
     }
 
     private static bool DerivesFrom(INamedTypeSymbol type, string baseName)

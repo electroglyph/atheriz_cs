@@ -63,7 +63,7 @@ public class GameLauncherScaffoldTests
                 // The baked fallback names a real engine checkout (the one
                 // that generated the folder), so the wrapper works with no
                 // env override and no upward search hit.
-                var baked = System.Text.RegularExpressions.Regex.Match(shText, "then ENGINE_ROOT=\"([^\"$]+)\"");
+                var baked = System.Text.RegularExpressions.Regex.Match(shText, "ENGINE_ROOT=\"([^\"$]+)\"");
                 Assert.True(baked.Success, "no baked engine-root fallback in atheriz.sh");
                 var bakedRoot = baked.Groups[1].Value;
                 Assert.True(Directory.Exists(bakedRoot), $"baked engine root missing: {bakedRoot}");

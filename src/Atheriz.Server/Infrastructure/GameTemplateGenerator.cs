@@ -10,9 +10,69 @@ public static class GameTemplateGenerator
     private static readonly HashSet<string> Keywords = new(StringComparer.Ordinal)
     {"False","None","True","and","as","assert","async","await","break","class","continue","def","del","elif","else","except","finally","for","from","global","if","import","in","is","lambda","nonlocal","not","or","pass","raise","return","try","while","with","yield","abstract","base","bool","byte","case","catch","char","checked","const","decimal","default","delegate","do","double","enum","event","explicit","extern","false","fixed","float","foreach","goto","implicit","int","interface","internal","lock","long","namespace","new","null","object","operator","out","override","params","private","protected","public","readonly","ref","sbyte","sealed","short","sizeof","stackalloc","static","string","struct","switch","this","throw","true","typeof","uint","ulong","unchecked","unsafe","ushort","using","virtual","void","volatile"};
     private static bool IsValidId(string n) => !string.IsNullOrEmpty(n) && n != "." && !char.IsDigit(n[0]) && Regex.IsMatch(n, @"^[A-Za-z_][A-Za-z0-9_]*$") && !Keywords.Contains(n);
-    public static bool CreateGameFolder(string targetPath, string gameName, bool overwrite = false) => CreateInternal(targetPath, gameName, overwrite);
-    public static bool CreateGameFolder(string targetPath, bool overwrite = false) => CreateInternal(targetPath, null, overwrite);
-    private static bool CreateInternal(string targetPath, string? gameName, bool overwrite)
+    public static bool CreateGameFolder(string targetPath, string gameName, bool overwrite = false, bool setupWorld = true)
+        => CreateInternal(targetPath, gameName, overwrite, setupWorld);
+    public static bool CreateGameFolder(string targetPath, bool overwrite = false, bool setupWorld = true)
+        => CreateInternal(targetPath, null, overwrite, setupWorld);
+    internal static bool TryResolveSetupCredentials(bool overwriteExisting, out string? username, out string? password)
+    {
+        username = Environment.GetEnvironmentVariable("ATHERIZ_SUPERUSER_USERNAME");
+        if (string.IsNullOrEmpty(username))
+        {
+            if (overwriteExisting && Console.IsInputRedirected)
+            {
+                Console.Error.WriteLine("Error: ATHERIZ_SUPERUSER_USERNAME must be set for non-interactive overwrite.");
+                password = null;
+                return false;
+            }
+            Console.Write("Enter superuser username: ");
+            username = Console.ReadLine()?.Trim();
+            if (string.IsNullOrEmpty(username))
+            {
+                Console.WriteLine("Error: Username cannot be empty.");
+                password = null;
+                return false;
+            }
+        }
+        password = Environment.GetEnvironmentVariable("ATHERIZ_SUPERUSER_PASSWORD");
+        if (string.IsNullOrEmpty(password))
+        {
+            if (overwriteExisting && Console.IsInputRedirected)
+            {
+                Console.Error.WriteLine("Error: ATHERIZ_SUPERUSER_PASSWORD must be set for non-interactive overwrite.");
+                return false;
+            }
+            Console.Write("Enter superuser password: ");
+            if (Console.IsInputRedirected)
+            {
+                // No ReadKey without a console: input would throw, so read
+                // the line with an echo warning instead of failing.
+                // Verbatim (no Trim): passwords are significant at login,
+                // so trimming here would store a different password (C3).
+                Console.Error.WriteLine("Warning: input is redirected; password will be echoed.");
+                password = Console.ReadLine();
+            }
+            else try { password = GameUtils.ReadSecretLine(); }
+            catch { password = Console.ReadLine(); }
+            if (string.IsNullOrEmpty(password))
+            {
+                Console.WriteLine("Error: Password cannot be empty.");
+                return false;
+            }
+        }
+        return true;
+    }
+
+    internal static bool ValidateSetupCredentials(string? username, string? password)
+    {
+        var errU = Atheriz.Core.Commands.UnloggedIn.Validation.ValidateAccountName(username);
+        if (errU is not null) { Console.WriteLine($"Error: invalid superuser username: {errU}"); return false; }
+        var errP = Atheriz.Core.Commands.UnloggedIn.Validation.ValidatePassword(password!);
+        if (errP is not null) { Console.WriteLine($"Error: invalid superuser password: {errP}"); return false; }
+        return true;
+    }
+
+    private static bool CreateInternal(string targetPath, string? gameName, bool overwrite, bool setupWorld)
     {
         if (string.IsNullOrWhiteSpace(targetPath)) { Console.WriteLine("Error: folder name cannot be empty."); return false; }
         var trimmed = targetPath.Trim();
@@ -50,51 +110,8 @@ public static class GameTemplateGenerator
         }
         string? username = null;
         string? password = null;
-        if (shouldSetup)
-        {
-            username = Environment.GetEnvironmentVariable("ATHERIZ_SUPERUSER_USERNAME");
-            if (string.IsNullOrEmpty(username))
-            {
-                if (overwrite && folderExistsInitially && Console.IsInputRedirected)
-                {
-                    Console.Error.WriteLine("Error: ATHERIZ_SUPERUSER_USERNAME must be set for non-interactive overwrite.");
-                    return false;
-                }
-                Console.Write("Enter superuser username: ");
-                username = Console.ReadLine()?.Trim();
-                if (string.IsNullOrEmpty(username))
-                {
-                    Console.WriteLine("Error: Username cannot be empty.");
-                    return false;
-                }
-            }
-            password = Environment.GetEnvironmentVariable("ATHERIZ_SUPERUSER_PASSWORD");
-            if (string.IsNullOrEmpty(password))
-            {
-                if (overwrite && folderExistsInitially && Console.IsInputRedirected)
-                {
-                    Console.Error.WriteLine("Error: ATHERIZ_SUPERUSER_PASSWORD must be set for non-interactive overwrite.");
-                    return false;
-                }
-                Console.Write("Enter superuser password: ");
-                if (Console.IsInputRedirected)
-                {
-                    // No ReadKey without a console: input would throw, so read
-                    // the line with an echo warning instead of failing.
-                    // Verbatim (no Trim): passwords are significant at login,
-                    // so trimming here would store a different password (C3).
-                    Console.Error.WriteLine("Warning: input is redirected; password will be echoed.");
-                    password = Console.ReadLine();
-                }
-                else try { password = GameUtils.ReadSecretLine(); }
-                catch { password = Console.ReadLine(); }
-                if (string.IsNullOrEmpty(password))
-                {
-                    Console.WriteLine("Error: Password cannot be empty.");
-                    return false;
-                }
-            }
-        }
+        if (shouldSetup && setupWorld && !TryResolveSetupCredentials(overwrite && folderExistsInitially, out username, out password))
+            return false;
         // When overwriting an existing folder, wipe the save leaf so DoSetup
         // starts fresh (handles `new test --overwrite` bare-name case).
         // This runs AFTER credential validation (a failed prompt must leave the
@@ -193,18 +210,12 @@ public static class GameTemplateGenerator
             bin/
             obj/
             """); } catch { }
-        if (shouldSetup)
+        if (shouldSetup && setupWorld && !ValidateSetupCredentials(username, password))
         {
-            // Fail fast on invalid credentials: DoSetup would either throw
-            // (half-built world) or skip the superuser silently, and the
-            // Success banner below names the superuser — never print it
-            // for credentials that cannot produce one (E1).
-            var errU = Atheriz.Core.Commands.UnloggedIn.Validation.ValidateAccountName(username);
-            if (errU is not null) { Console.WriteLine($"Error: invalid superuser username: {errU}"); ReleaseWipe(); return false; }
-            var errP = Atheriz.Core.Commands.UnloggedIn.Validation.ValidatePassword(password!);
-            if (errP is not null) { Console.WriteLine($"Error: invalid superuser password: {errP}"); ReleaseWipe(); return false; }
+            ReleaseWipe();
+            return false;
         }
-        if (shouldSetup)
+        if (shouldSetup && setupWorld)
         {
             Console.WriteLine("\nSetting up initial world state...");
             try
@@ -229,8 +240,8 @@ public static class GameTemplateGenerator
                 ReleaseWipe();
                 return false;
             }
-            ReleaseWipe();
         }
+        ReleaseWipe();
         Console.WriteLine($"\nSuccess! Game folder '{targetPath}' created/updated with:");
         Console.WriteLine("  Template files:");
         Console.WriteLine("    - GameSettings.cs, AssemblyInfo.cs");
@@ -240,7 +251,7 @@ public static class GameTemplateGenerator
         Console.WriteLine("    - web/ (templates and static files)");
         Console.WriteLine("    - atheriz.sh, atheriz.cmd, atheriz.ps1 (per-game launchers: ./atheriz.sh start)");
         Console.WriteLine("    - build.sh, build.cmd, build.ps1 (per-game build: ./build.sh [--no-web] [--web] [--reload])");
-        if (shouldSetup)
+        if (shouldSetup && setupWorld)
         {
             Console.WriteLine("  Initial world:");
             Console.WriteLine($"    - Superuser account: {username}");
@@ -273,42 +284,24 @@ public static class GameTemplateGenerator
         string serverRef = "../src/Atheriz.Server/Atheriz.Server.csproj";
         string hookGenRef = "../src/Atheriz.HookGen/Atheriz.HookGen.csproj";
         string pluginGenRef = "../src/Atheriz.PluginGen/Atheriz.PluginGen.csproj";
-        bool coreFound = false;
-        // Engine checkout root (the directory containing src/) for the
-        // per-game launchers baked below: same upward search as coreRef so
-        // the wrappers point at the engine that generated them.
-        string engineRoot = "";
-        try
+        // The launcher or generated host supplies the engine that is actually
+        // running this process. A copied host cannot rediscover it from its
+        // own output directory, so this explicit root must win over location.
+        var engineRoot = ResolveEngineRoot();
+        bool coreFound = !string.IsNullOrEmpty(engineRoot);
+        if (coreFound)
         {
-            var asmDir = Path.GetDirectoryName(typeof(GameTemplateGenerator).Assembly.Location) ?? "";
-            var cur = new DirectoryInfo(asmDir);
-            for (int i = 0; i < 8 && cur is not null; i++)
+            string ProjectRef(string project)
             {
-                var cand = Path.Combine(cur.FullName, "src", "Atheriz.Core", "Atheriz.Core.csproj");
-                if (File.Exists(cand))
-                {
-                    var rel = Path.GetRelativePath(folderPath, cand);
-                    coreRef = rel;
-                    if (!File.Exists(Path.Combine(folderPath, rel)) && Path.IsPathRooted(cand)) coreRef = cand;
-                    var serverCand = Path.Combine(cur.FullName, "src", "Atheriz.Server", "Atheriz.Server.csproj");
-                    var serverRel = Path.GetRelativePath(folderPath, serverCand);
-                    serverRef = serverRel;
-                    if (!File.Exists(Path.Combine(folderPath, serverRel)) && Path.IsPathRooted(serverCand)) serverRef = serverCand;
-                    var hookGenCand = Path.Combine(cur.FullName, "src", "Atheriz.HookGen", "Atheriz.HookGen.csproj");
-                    var hookGenRel = Path.GetRelativePath(folderPath, hookGenCand);
-                    hookGenRef = hookGenRel;
-                    if (!File.Exists(Path.Combine(folderPath, hookGenRel)) && Path.IsPathRooted(hookGenCand)) hookGenRef = hookGenCand;
-                    var pluginGenCand = Path.Combine(cur.FullName, "src", "Atheriz.PluginGen", "Atheriz.PluginGen.csproj");
-                    var pluginGenRel = Path.GetRelativePath(folderPath, pluginGenCand);
-                    pluginGenRef = pluginGenRel;
-                    if (!File.Exists(Path.Combine(folderPath, pluginGenRel)) && Path.IsPathRooted(pluginGenCand)) pluginGenRef = pluginGenCand;
-                    coreFound = true;
-                    engineRoot = cur.FullName;
-                    break;
-                }
-                cur = cur.Parent;
+                var candidate = Path.Combine(engineRoot, "src", project, $"{project}.csproj");
+                var relative = Path.GetRelativePath(folderPath, candidate);
+                return File.Exists(Path.Combine(folderPath, relative)) ? relative : candidate;
             }
-        } catch { }
+            coreRef = ProjectRef("Atheriz.Core");
+            serverRef = ProjectRef("Atheriz.Server");
+            hookGenRef = ProjectRef("Atheriz.HookGen");
+            pluginGenRef = ProjectRef("Atheriz.PluginGen");
+        }
         // When the upward search fails (published/relocated engine) the
         // relative default dangles, so fall back to the NuGet package and
         // the scaffold always references a resolvable Atheriz.Core.
@@ -344,7 +337,7 @@ public static class GameTemplateGenerator
         File.WriteAllText(Path.Combine(folderPath, hostCsprojName), hostCsproj);
         Dictionary<string, string> files = new() { ["GameSettings.cs"] = GS(gameName) };
         files["AssemblyInfo.cs"] = AI(gameName);
-        files["HostProgram.cs"] = HP(gameName);
+        files["HostProgram.cs"] = HP(gameName, engineRoot);
         files["README.md"] = RM(gameName);
         // Baked relative engine path for the per-game build scripts: valid
         // wherever the game is created and moves with engine+games together
@@ -380,6 +373,31 @@ public static class GameTemplateGenerator
         Atheriz.Core.Utils.FsUtil.TryChmod0755(Path.Combine(folderPath, "build.sh"));
         Console.WriteLine("  Copying web folder...");
     }
+    private static string ResolveEngineRoot()
+    {
+        var configured = Environment.GetEnvironmentVariable("ATHERIZ_ROOT");
+        if (IsEngineRoot(configured)) return Path.GetFullPath(configured!);
+        var assemblyDirectory = Path.GetDirectoryName(typeof(GameTemplateGenerator).Assembly.Location) ?? AppContext.BaseDirectory;
+        foreach (var start in new[] { assemblyDirectory, Directory.GetCurrentDirectory() })
+        {
+            try
+            {
+                var current = new DirectoryInfo(start);
+                for (int depth = 0; depth < 12 && current is not null; depth++, current = current.Parent)
+                {
+                    if (IsEngineRoot(current.FullName)) return current.FullName;
+                }
+            }
+            catch { }
+        }
+        return "";
+    }
+
+    private static bool IsEngineRoot(string? root)
+        => !string.IsNullOrWhiteSpace(root)
+            && File.Exists(Path.Combine(root, "src", "Atheriz.Core", "Atheriz.Core.csproj"))
+            && File.Exists(Path.Combine(root, "src", "Atheriz.Server", "Atheriz.Server.csproj"));
+
     private static string GS(string ns) => $$"""
          // mirrors settings.py. See AtherizSettings.</summary>
         public static class GameSettings
@@ -508,6 +526,7 @@ public static class GameTemplateGenerator
         ```
         # From this folder (the wrapper builds and runs the typed game host):
         ./atheriz.sh start
+        # stop uses the already-built host and remains available if game source is broken.
         # (atheriz.cmd / atheriz.ps1 start on Windows; set ATHERIZ_ROOT if the engine moved)
         # Rebuild this game (engine server when stale + game library + typed host + webclient):
         ./build.sh
@@ -518,12 +537,26 @@ public static class GameTemplateGenerator
         dotnet run --project {ns}.Host.csproj -- start
         ```
         """;
-    private static string HP(string gameName) => $"""
+    private static string HP(string gameName, string engineRoot) => $$"""
         using Atheriz.Server.Cli;
+
+        static bool IsEngineRoot(string? path)
+            => !string.IsNullOrWhiteSpace(path)
+                && File.Exists(Path.Combine(path, "src", "Atheriz.Server", "Atheriz.Server.csproj"));
+
+        var engineRoot = Environment.GetEnvironmentVariable("ATHERIZ_ROOT");
+        if (!IsEngineRoot(engineRoot))
+        {
+            var current = new DirectoryInfo(Directory.GetCurrentDirectory());
+            while (current is not null && !IsEngineRoot(current.FullName)) current = current.Parent;
+            engineRoot = current?.FullName;
+        }
+        if (!IsEngineRoot(engineRoot)) engineRoot = "{{EscapeCsString(engineRoot)}}";
+        if (IsEngineRoot(engineRoot)) Environment.SetEnvironmentVariable("ATHERIZ_ROOT", engineRoot);
 
         Environment.SetEnvironmentVariable(
             DaemonSpawner.GameHostDllEnvKey,
-            Path.Combine(AppContext.BaseDirectory, "{gameName}.Host.dll"));
+            Path.Combine(AppContext.BaseDirectory, "{{gameName}}.Host.dll"));
 
         return await AtherizCli.InvokeAsync(args, new GeneratedGameBootstrap()).ConfigureAwait(false);
         """;
@@ -545,17 +578,9 @@ public static class GameTemplateGenerator
         # game host when present; older game folders keep the engine launcher.
         set -euo pipefail
         GAME_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-        HOST_PROJECT="$GAME_DIR/__GAME_NAME__.Host.csproj"
-        if [ -f "$HOST_PROJECT" ]; then
-          if ! dotnet build "$HOST_PROJECT" -c Release --nologo; then
-            echo "error: game host build failed; the previous server was not started" >&2
-            exit 1
-          fi
-          exec dotnet "$GAME_DIR/bin/Release/net11.0/__GAME_NAME__.Host.dll" "$@"
-        fi
         ENGINE_ROOT="${ATHERIZ_ROOT:-}"
-        if [ -z "$ENGINE_ROOT" ]; then
-          dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+        if [ -z "$ENGINE_ROOT" ] || [ ! -f "$ENGINE_ROOT/src/Atheriz.Server/Atheriz.Server.csproj" ]; then
+          dir="$GAME_DIR"
           depth=0
           while [ "$depth" -lt 12 ]; do
             if [ -f "$dir/src/Atheriz.Server/Atheriz.Server.csproj" ]; then ENGINE_ROOT="$dir"; break; fi
@@ -565,7 +590,29 @@ public static class GameTemplateGenerator
             depth=$((depth + 1))
           done
         fi
-        if [ -z "$ENGINE_ROOT" ]; then ENGINE_ROOT="__ATHERIZ_ENGINE_ROOT__"; fi
+        if [ -z "$ENGINE_ROOT" ] || [ ! -f "$ENGINE_ROOT/src/Atheriz.Server/Atheriz.Server.csproj" ]; then
+          ENGINE_ROOT="__ATHERIZ_ENGINE_ROOT__"
+        fi
+        if [ -f "$ENGINE_ROOT/src/Atheriz.Server/Atheriz.Server.csproj" ]; then
+          export ATHERIZ_ROOT="$ENGINE_ROOT"
+        fi
+        HOST_PROJECT="$GAME_DIR/__GAME_NAME__.Host.csproj"
+        if [ -f "$HOST_PROJECT" ]; then
+          case "${1:-}" in
+            start|restart|reset|reload|new)
+              if ! dotnet build "$HOST_PROJECT" -c Release --nologo; then
+                echo "error: game host build failed; the previous server was not started" >&2
+                exit 1
+              fi
+              ;;
+          esac
+          HOST_DLL="$GAME_DIR/bin/Release/net11.0/__GAME_NAME__.Host.dll"
+          if [ ! -f "$HOST_DLL" ]; then
+            echo "error: game host is not built; run ./build.sh first" >&2
+            exit 1
+          fi
+          exec dotnet "$HOST_DLL" "$@"
+        fi
         if [ ! -f "$ENGINE_ROOT/atheriz.sh" ]; then
           echo "error: engine launcher not found under '$ENGINE_ROOT' (set ATHERIZ_ROOT to the engine checkout)" >&2
           exit 1
@@ -582,38 +629,59 @@ public static class GameTemplateGenerator
         REM absolute path baked in at `new` time.
         set "GAME_DIR=%~dp0"
         if "%GAME_DIR:~-1%"=="\" set "GAME_DIR=%GAME_DIR:~0,-1%"
+        set "ENGINE_ROOT="
+        if defined ATHERIZ_ROOT if exist "%ATHERIZ_ROOT%\src\Atheriz.Server\Atheriz.Server.csproj" set "ENGINE_ROOT=%ATHERIZ_ROOT%"
+        if not defined ENGINE_ROOT call :find_upward_root
+        if not defined ENGINE_ROOT call :find_baked_root
+        :engine_found
+        if exist "%ENGINE_ROOT%\src\Atheriz.Server\Atheriz.Server.csproj" set "ATHERIZ_ROOT=%ENGINE_ROOT%"
         if exist "%GAME_DIR%\__GAME_NAME__.Host.csproj" (
-          dotnet build "%GAME_DIR%\__GAME_NAME__.Host.csproj" -c Release --nologo
-          if errorlevel 1 (
-            echo error: game host build failed; the previous server was not started 1>&2
+          set "BUILD_HOST=0"
+          if /i "%~1"=="start" set "BUILD_HOST=1"
+          if /i "%~1"=="restart" set "BUILD_HOST=1"
+          if /i "%~1"=="reset" set "BUILD_HOST=1"
+          if /i "%~1"=="reload" set "BUILD_HOST=1"
+          if /i "%~1"=="new" set "BUILD_HOST=1"
+          if "%BUILD_HOST%"=="1" (
+            dotnet build "%GAME_DIR%\__GAME_NAME__.Host.csproj" -c Release --nologo
+            if errorlevel 1 (
+              echo error: game host build failed; the previous server was not started 1>&2
+              exit /b 1
+            )
+          )
+          set "HOST_DLL=%GAME_DIR%\bin\Release\net11.0\__GAME_NAME__.Host.dll"
+          if not exist "%HOST_DLL%" (
+            echo error: game host is not built; run ./build.cmd first 1>&2
             exit /b 1
           )
-          dotnet "%GAME_DIR%\bin\Release\net11.0\__GAME_NAME__.Host.dll" %*
+          dotnet "%HOST_DLL%" %*
           exit /b %errorlevel%
         )
-        set "ENGINE_ROOT=__ATHERIZ_ENGINE_ROOT__"
-        if defined ATHERIZ_ROOT set "ENGINE_ROOT=%ATHERIZ_ROOT%"
-        if exist "%ENGINE_ROOT%\atheriz.cmd" goto :engine_found
-        set "DIR=%~dp0"
-        if "%DIR:~-1%"=="\" set "DIR=%DIR:~0,-1%"
-        set "DEPTH=0"
-        :find_engine
-        if exist "%DIR%\src\Atheriz.Server\Atheriz.Server.csproj" (
-          set "ENGINE_ROOT=%DIR%"
-          goto :engine_found
-        )
-        for %%p in ("%DIR%\..") do set "PARENT=%%~fp"
-        if "%PARENT%"=="%DIR%" goto :engine_found
-        set "DIR=%PARENT%"
-        set /a DEPTH+=1
-        if %DEPTH% lss 12 goto :find_engine
-        :engine_found
         if not exist "%ENGINE_ROOT%\atheriz.cmd" (
           echo error: engine launcher not found under '%ENGINE_ROOT%' ^(set ATHERIZ_ROOT to the engine checkout^) 1>&2
           exit /b 1
         )
         call "%ENGINE_ROOT%\atheriz.cmd" %*
         exit /b %errorlevel%
+        :find_upward_root
+        set "DIR=%GAME_DIR%"
+        set "DEPTH=0"
+        :find_upward_loop
+        if exist "%DIR%\src\Atheriz.Server\Atheriz.Server.csproj" (
+          set "ENGINE_ROOT=%DIR%"
+          exit /b 0
+        )
+        for %%p in ("%DIR%\..") do set "PARENT=%%~fp"
+        if "%PARENT%"=="%DIR%" exit /b 0
+        set "DIR=%PARENT%"
+        set /a DEPTH+=1
+        if %DEPTH% lss 12 goto :find_upward_loop
+        exit /b 0
+        :find_baked_root
+        set "ENGINE_ROOT=__ATHERIZ_ENGINE_ROOT__"
+        if exist "%ENGINE_ROOT%\src\Atheriz.Server\Atheriz.Server.csproj" exit /b 0
+        set "ENGINE_ROOT="
+        exit /b 0
         """.Replace("__GAME_NAME__", gameName).Replace("__ATHERIZ_ENGINE_ROOT__", engineRoot ?? "") + "\n";
     // Per-game PowerShell launcher: same forwarder contract as ShWrapper /
     // CmdWrapper (ATHERIZ_ROOT override, upward search, baked absolute
@@ -625,21 +693,10 @@ public static class GameTemplateGenerator
         # never changed. Override the engine location with $env:ATHERIZ_ROOT.
         $gameDir = $PSScriptRoot
         if ([string]::IsNullOrEmpty($gameDir)) { $gameDir = Split-Path -Parent $MyInvocation.MyCommand.Path }
-        $hostProject = Join-Path $gameDir '__GAME_NAME__.Host.csproj'
-        if (Test-Path $hostProject -PathType Leaf) {
-          & dotnet build $hostProject -c Release --nologo
-          if ($LASTEXITCODE -ne 0) {
-            [Console]::Error.WriteLine('error: game host build failed; the previous server was not started')
-            exit 1
-          }
-          $hostDll = Join-Path $gameDir 'bin/Release/net11.0/__GAME_NAME__.Host.dll'
-          & dotnet $hostDll @args
-          exit $LASTEXITCODE
-        }
         $engineRoot = $env:ATHERIZ_ROOT
-        if ([string]::IsNullOrEmpty($engineRoot)) {
-          $dir = $PSScriptRoot
-          if ([string]::IsNullOrEmpty($dir)) { $dir = Split-Path -Parent $MyInvocation.MyCommand.Path }
+        $serverProject = if ([string]::IsNullOrEmpty($engineRoot)) { $null } else { Join-Path $engineRoot 'src/Atheriz.Server/Atheriz.Server.csproj' }
+        if ([string]::IsNullOrEmpty($engineRoot) -or -not (Test-Path $serverProject -PathType Leaf)) {
+          $dir = $gameDir
           $depth = 0
           while ($depth -lt 12) {
             if (Test-Path (Join-Path $dir 'src/Atheriz.Server/Atheriz.Server.csproj')) { $engineRoot = $dir; break }
@@ -649,7 +706,32 @@ public static class GameTemplateGenerator
             $depth++
           }
         }
-        if ([string]::IsNullOrEmpty($engineRoot)) { $engineRoot = '__ATHERIZ_ENGINE_ROOT__' }
+        $serverProject = $null
+        if (-not [string]::IsNullOrEmpty($engineRoot)) { $serverProject = Join-Path $engineRoot 'src/Atheriz.Server/Atheriz.Server.csproj' }
+        if ([string]::IsNullOrEmpty($engineRoot) -or -not (Test-Path $serverProject -PathType Leaf)) {
+          $engineRoot = '__ATHERIZ_ENGINE_ROOT__'
+        }
+        if (-not [string]::IsNullOrEmpty($engineRoot) -and (Test-Path (Join-Path $engineRoot 'src/Atheriz.Server/Atheriz.Server.csproj') -PathType Leaf)) {
+          $env:ATHERIZ_ROOT = $engineRoot
+        }
+        $hostProject = Join-Path $gameDir '__GAME_NAME__.Host.csproj'
+        if (Test-Path $hostProject -PathType Leaf) {
+          $command = if ($args.Count -gt 0) { $args[0] } else { '' }
+          if (@('start', 'restart', 'reset', 'reload', 'new') -contains $command) {
+            & dotnet build $hostProject -c Release --nologo
+            if ($LASTEXITCODE -ne 0) {
+              [Console]::Error.WriteLine('error: game host build failed; the previous server was not started')
+              exit 1
+            }
+          }
+          $hostDll = Join-Path $gameDir 'bin/Release/net11.0/__GAME_NAME__.Host.dll'
+          if (-not (Test-Path $hostDll -PathType Leaf)) {
+            [Console]::Error.WriteLine('error: game host is not built; run ./build.ps1 first')
+            exit 1
+          }
+          & dotnet $hostDll @args
+          exit $LASTEXITCODE
+        }
         $launcher = Join-Path $engineRoot 'atheriz.ps1'
         if (-not (Test-Path $launcher -PathType Leaf)) {
           [Console]::Error.WriteLine("error: engine launcher not found under '$engineRoot' (set ATHERIZ_ROOT to the engine checkout)")

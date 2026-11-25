@@ -920,6 +920,18 @@ public partial class GameObject : IMessageTarget, ISessionProvider
 
     public static GameObject FromDto(GameObjectDto dto) => Persistence.Converters.GameObjectDtoConverter.FromDto(dto);
 
+    /// <summary>Restores a registered replacement type from a base entity row without runtime type discovery.</summary>
+    public static T RestoreFromDto<T>(GameObjectDto dto) where T : GameObject, new()
+        => Persistence.Converters.GameObjectDtoConverter.RestoreFromDto<T>(dto);
+
+    /// <summary>Restores a registered replacement type using its generated typed factory.</summary>
+    public static T RestoreFromDto<T>(GameObjectDto dto, Func<T> factory) where T : GameObject
+        => Persistence.Converters.GameObjectDtoConverter.RestoreFromDto(dto, factory);
+
+    /// <summary>Restores a registered node replacement using its generated coordinate factory.</summary>
+    public static T RestoreNodeFromDto<T>(GameObjectDto dto, Func<Coord, T> factory) where T : Node
+        => Persistence.Converters.GameObjectDtoConverter.RestoreNodeFromDto(dto, factory);
+
     // --- DbOps equivalents — typed save rows (SaveOperation) built by the converter ---
     public virtual Persistence.Dto.SaveOperation GetSaveOperation() => Persistence.Converters.GameObjectDtoConverter.GetSaveOperation(this);
 

@@ -133,7 +133,10 @@ public static class AtherizCli
         @new.Options.Add(newPort); @new.Options.Add(newHost); @new.Options.Add(newTelnet); @new.Options.Add(overwrite); @new.Options.Add(newFg);
         @new.SetAction((ParseResult pr) => NewHandler.NewAsync(
             pr.GetValue(folderArg)!, pr.GetValue(newPort), pr.GetValue(newHost),
-            TelnetPortOrEnv(pr.GetValue(newTelnet)), pr.GetValue(overwrite), pr.GetValue(newFg)));
+            TelnetPortOrEnv(pr.GetValue(newTelnet)), pr.GetValue(overwrite), pr.GetValue(newFg), bootstrap));
+
+        var setup = new Command("setup", "Initialize a newly scaffolded game world") { Hidden = true };
+        setup.SetAction((ParseResult pr) => SetupHandler.SetupAsync(bootstrap));
 
         var test = new Command("test", "Run tests. Runs game tests by default, or core tests with 'test core'.");
         // No Arity setting: array arguments already take zero or more
@@ -152,7 +155,7 @@ public static class AtherizCli
 
         root.Subcommands.Add(start); root.Subcommands.Add(stop); root.Subcommands.Add(restart); root.Subcommands.Add(takeover);
         root.Subcommands.Add(reload); root.Subcommands.Add(reset); root.Subcommands.Add(create);
-        root.Subcommands.Add(@new); root.Subcommands.Add(test); root.Subcommands.Add(deploy);
+        root.Subcommands.Add(@new); root.Subcommands.Add(setup); root.Subcommands.Add(test); root.Subcommands.Add(deploy);
         return root;
     }
 

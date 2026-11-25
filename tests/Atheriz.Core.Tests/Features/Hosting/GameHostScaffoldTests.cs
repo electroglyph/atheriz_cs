@@ -7,6 +7,45 @@ namespace Atheriz.Core.Tests.Features.Hosting;
 public class GameHostScaffoldTests
 {
     [Fact]
+    public void Scaffold_UsesLauncherEngineRootForChildReferences()
+    {
+        using var env = GlobalTestEnv.Enter();
+        var oldUser = Environment.GetEnvironmentVariable("ATHERIZ_SUPERUSER_USERNAME");
+        var oldPassword = Environment.GetEnvironmentVariable("ATHERIZ_SUPERUSER_PASSWORD");
+        var oldRoot = Environment.GetEnvironmentVariable("ATHERIZ_ROOT");
+        var root = Path.Combine(Path.GetTempPath(), "atheriz_host_root_" + Guid.NewGuid().ToString("N"));
+        var engineRoot = Path.Combine(root, "engine");
+        var folder = Path.Combine(root, "hostgame");
+        foreach (var project in new[] { "Atheriz.Core", "Atheriz.Server", "Atheriz.HookGen", "Atheriz.PluginGen" })
+        {
+            var directory = Path.Combine(engineRoot, "src", project);
+            Directory.CreateDirectory(directory);
+            File.WriteAllText(Path.Combine(directory, $"{project}.csproj"), "<Project />");
+        }
+        Environment.SetEnvironmentVariable("ATHERIZ_SUPERUSER_USERNAME", "hostadmin");
+        Environment.SetEnvironmentVariable("ATHERIZ_SUPERUSER_PASSWORD", "hostPass123");
+        Environment.SetEnvironmentVariable("ATHERIZ_ROOT", engineRoot);
+        try
+        {
+            Assert.True(GameTemplateGenerator.CreateGameFolder(folder, "hostgame", overwrite: true));
+
+            var expected = Path.GetRelativePath(folder, Path.Combine(engineRoot, "src", "Atheriz.Core", "Atheriz.Core.csproj"));
+            var project = File.ReadAllText(Path.Combine(folder, "hostgame.csproj"));
+            Assert.Contains(expected, project, StringComparison.Ordinal);
+            Assert.DoesNotContain("PackageReference Include=\"Atheriz.Core\"", project, StringComparison.Ordinal);
+            var program = File.ReadAllText(Path.Combine(folder, "HostProgram.cs"));
+            Assert.Contains(engineRoot, program, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("ATHERIZ_SUPERUSER_USERNAME", oldUser);
+            Environment.SetEnvironmentVariable("ATHERIZ_SUPERUSER_PASSWORD", oldPassword);
+            Environment.SetEnvironmentVariable("ATHERIZ_ROOT", oldRoot);
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
     public void Scaffold_EmitsTypedGameHostProjectAndEntryPoint()
     {
         using var env = GlobalTestEnv.Enter();

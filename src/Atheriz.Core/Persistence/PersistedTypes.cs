@@ -1,4 +1,5 @@
 using Atheriz.Core.Objects;
+using Atheriz.Core.Persistence.Dto;
 
 namespace Atheriz.Core.Persistence;
 
@@ -49,6 +50,16 @@ public static class PersistedTypes
         string name = key ?? typeof(T).FullName ?? typeof(T).Name;
         Node.RegisterPersistedSubtype(name, typeof(T), c => factory(c));
         CheckCrossRegistryDuplicate(name, typeof(T), isNodeKey: true);
+    }
+
+    internal static void ClearReplacements() => Converters.GameObjectDtoConverter.ClearReplacements();
+
+    public static void RegisterReplacement<TBase, TReplacement>(Func<GameObjectDto, TReplacement> factory)
+        where TBase : GameObject
+        where TReplacement : GameObject, TBase
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        Converters.GameObjectDtoConverter.RegisterReplacement(typeof(TBase), dto => factory(dto));
     }
 
     private static void CheckCrossRegistryDuplicate(string key, Type type, bool isNodeKey)

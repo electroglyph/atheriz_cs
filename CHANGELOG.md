@@ -16,6 +16,10 @@ Webclient release notes live in `webclient/CHANGELOG.md`.
 - Generated script hook bindings preserve native-sized integer defaults, so omitted `nint` and `nuint` arguments dispatch correctly.
 - PascalCase script hooks are discovered from the source-visible hook-name constants, including when the hook map is generated in the same compilation.
 - Game scaffolds now build and run a typed host with generated replacement, setup, and persisted-subtype registrations. Startup no longer scans game assemblies, and game-code changes take effect after a rebuild and restart.
+- Generated entity replacements now restore existing base-type save rows as the replacement types, preserving persisted fields, migrations, and ID-based references.
+- `new` from a generated host builds and starts the child game's own host and runs setup against the child world; a failed child build leaves no server running.
+- Per-game launchers build game code only for commands that need fresh binaries, so `stop` and other control commands remain available when game source is broken.
+- Scaffolds propagate the launching engine root into child projects and hosts, including when the parent host is copied or relocated.
 
 ## [0.50.0.0] - 2026-11-20
 
