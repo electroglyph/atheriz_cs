@@ -27,12 +27,6 @@ public static class PluginBuilder
         RecurseSubdirectories = false,
         IgnoreInaccessible = true,
     };
-    internal static readonly EnumerationOptions RecursiveFiles = new()
-    {
-        MatchCasing = MatchCasing.CaseInsensitive,
-        RecurseSubdirectories = true,
-        IgnoreInaccessible = true,
-    };
 
     // File length, or -1 when the file cannot be read. Pairs with the mtime
     // in the load stamps: coarse filesystems (FAT/exFAT 2s granularity) can
@@ -80,26 +74,105 @@ public static class PluginBuilder
         segment.Equals("bin", StringComparison.OrdinalIgnoreCase) ||
         segment.Equals("test", StringComparison.OrdinalIgnoreCase) ||
         segment.Equals("tests", StringComparison.OrdinalIgnoreCase) ||
+        segment.Equals("test-output", StringComparison.OrdinalIgnoreCase) ||
+        segment.Equals("testoutput", StringComparison.OrdinalIgnoreCase) ||
         segment.EndsWith("Tests", StringComparison.OrdinalIgnoreCase);
 
     // Directories under a scan root that hold their own project file. Their
     // sources belong to that project, not to the game assembly.
-    internal static HashSet<string> NestedProjectDirectories(string scanRoot)
+    internal static HashSet<string> NestedProjectDirectories(string scanRoot) =>
+        NestedProjectDirectories(scanRoot, onDirectoryVisited: null);
+
+    // Pruned discovery: ignored trees are skipped before descent so generated
+    // and test outputs are never enumerated. The per-file ignored filter is
+    // kept by callers as a safety net for case-only filesystem quirks.
+    internal static HashSet<string> NestedProjectDirectories(string scanRoot, Action<string>? onDirectoryVisited)
     {
         var directories = new HashSet<string>(PathComparer);
         try
         {
-            foreach (var project in Directory.EnumerateFiles(scanRoot, "*.csproj", RecursiveFiles))
+            var root = Path.GetFullPath(scanRoot);
+            var stack = new Stack<string>();
+            stack.Push(root);
+            while (stack.Count > 0)
             {
-                var directory = Path.GetDirectoryName(project);
-                if (directory is null || PathComparer.Equals(directory, scanRoot)) continue;
-                var relative = Path.GetRelativePath(scanRoot, directory);
-                if (relative.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar]).Any(IsIgnoredPathSegment)) continue;
-                directories.Add(directory);
+                var dir = stack.Pop();
+                onDirectoryVisited?.Invoke(dir);
+                string[] projects;
+                try { projects = Directory.GetFiles(dir, "*.csproj", TopOnlyFiles); }
+                catch { continue; }
+                foreach (var project in projects)
+                {
+                    var directory = Path.GetDirectoryName(project);
+                    if (directory is null || PathComparer.Equals(directory, root)) continue;
+                    var relative = Path.GetRelativePath(root, directory);
+                    if (relative.Split(['/', '\\']).Any(IsIgnoredPathSegment)) continue;
+                    directories.Add(directory);
+                }
+                string[] subdirs;
+                try { subdirs = Directory.GetDirectories(dir); }
+                catch { continue; }
+                foreach (var sub in subdirs)
+                {
+                    string name;
+                    try { name = Path.GetFileName(sub); }
+                    catch { continue; }
+                    if (IsIgnoredPathSegment(name)) continue;
+                    stack.Push(sub);
+                }
             }
         }
         catch { }
         return directories;
+    }
+
+    // Pruned game-source enumeration: ignored and nested-project trees are
+    // skipped before descent so their files are never touched. Remaining files
+    // still pass IsNonGameSource so established stale/up-to-date decisions
+    // and reason strings are unchanged.
+    internal static IEnumerable<string> EnumerateGameSources(
+        string gameDir,
+        IReadOnlySet<string> projectDirectories,
+        Action<string>? onDirectoryVisited = null)
+    {
+        var root = Path.GetFullPath(gameDir);
+        var stack = new Stack<string>();
+        stack.Push(root);
+        while (stack.Count > 0)
+        {
+            var dir = stack.Pop();
+            onDirectoryVisited?.Invoke(dir);
+            if (!PathComparer.Equals(dir, root))
+            {
+                if (projectDirectories.Contains(dir)) continue;
+                try
+                {
+                    var rel = Path.GetRelativePath(root, dir);
+                    if (rel.Split(['/', '\\']).Any(IsIgnoredPathSegment)) continue;
+                }
+                catch { continue; }
+            }
+            string[] files;
+            try { files = Directory.GetFiles(dir, "*.cs", TopOnlyFiles); }
+            catch { continue; }
+            foreach (var file in files)
+            {
+                if (IsNonGameSource(root, file, projectDirectories)) continue;
+                yield return file;
+            }
+            string[] subdirs;
+            try { subdirs = Directory.GetDirectories(dir); }
+            catch { continue; }
+            foreach (var sub in subdirs)
+            {
+                string name;
+                try { name = Path.GetFileName(sub); }
+                catch { continue; }
+                if (IsIgnoredPathSegment(name)) continue;
+                if (projectDirectories.Contains(sub)) continue;
+                stack.Push(sub);
+            }
+        }
     }
 
     internal static bool IsNonGameSource(string gameDir, string file, IReadOnlySet<string> projectDirectories)
@@ -107,7 +180,7 @@ public static class PluginBuilder
         try
         {
             var rel = Path.GetRelativePath(gameDir, file);
-            if (rel.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar]).Any(IsIgnoredPathSegment))
+            if (rel.Split(['/', '\\']).Any(IsIgnoredPathSegment))
                 return true;
 
             for (var directory = Path.GetDirectoryName(file); !string.IsNullOrEmpty(directory); directory = Path.GetDirectoryName(directory))
@@ -311,10 +384,11 @@ public static class PluginBuilder
             }
             // Any game *.cs newer (recursive: subdirectory edits must not
             // look "up to date") — but only sources that feed the game dll.
+            // Ignored and nested-project trees are pruned before descent so
+            // generated and test outputs are never enumerated.
             var projectDirectories = NestedProjectDirectories(dir);
-            foreach (var cs in Directory.GetFiles(dir, "*.cs", RecursiveFiles))
+            foreach (var cs in EnumerateGameSources(dir, projectDirectories))
             {
-                if (IsNonGameSource(dir, cs, projectDirectories)) continue;
                 if (File.GetLastWriteTimeUtc(cs) > dllTime)
                 {
                     reason = $"{Path.GetRelativePath(dir, cs)} is newer than {Path.GetFileName(dll)}";

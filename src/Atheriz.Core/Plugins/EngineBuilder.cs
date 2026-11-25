@@ -122,7 +122,7 @@ public static class EngineBuilder
             }
             var srcRoot = Path.Combine(engineRoot, SrcDirRel);
             if (!Directory.Exists(srcRoot)) return false;
-            foreach (var file in Directory.EnumerateFiles(srcRoot, "*.*", SearchOption.AllDirectories))
+            foreach (var file in EnumerateEngineSources(srcRoot))
             {
                 var ext = Path.GetExtension(file);
                 if (!ext.Equals(".cs", StringComparison.OrdinalIgnoreCase)
@@ -141,15 +141,60 @@ public static class EngineBuilder
     }
 
     // Build-output segments never count as sources (same prune as the
-    // scripts' `find ... -name bin -o -name obj -prune`).
+    // scripts' `find ... -name bin -o -name obj -prune`). Test and
+    // generated trees use the same ignored set as game sources so a newer
+    // file there never marks the server stale.
     internal static bool IsBuildOutputPath(string srcRoot, string file)
     {
         string rel;
         try { rel = Path.GetRelativePath(srcRoot, file); }
         catch { return false; }
-        return rel.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar])
-            .Any(s => s.Equals("bin", StringComparison.OrdinalIgnoreCase)
-                || s.Equals("obj", StringComparison.OrdinalIgnoreCase));
+        return rel.Split(['/', '\\'])
+            .Any(PluginBuilder.IsIgnoredPathSegment);
+    }
+
+    // Pruned engine-source enumeration: ignored trees are skipped before
+    // descent so generated and test outputs are never touched. Callers keep
+    // the per-file IsBuildOutputPath guard so stale/up-to-date decisions and
+    // reason strings are unchanged.
+    internal static IEnumerable<string> EnumerateEngineSources(string srcRoot, Action<string>? onDirectoryVisited = null)
+    {
+        var root = Path.GetFullPath(srcRoot);
+        var stack = new Stack<string>();
+        stack.Push(root);
+        while (stack.Count > 0)
+        {
+            var dir = stack.Pop();
+            onDirectoryVisited?.Invoke(dir);
+            if (!PluginBuilder.PathComparer.Equals(dir, root))
+            {
+                try
+                {
+                    var rel = Path.GetRelativePath(root, dir);
+                    if (rel.Split(['/', '\\']).Any(PluginBuilder.IsIgnoredPathSegment)) continue;
+                }
+                catch { continue; }
+            }
+            string[] files;
+            try { files = Directory.GetFiles(dir, "*.*", PluginBuilder.TopOnlyFiles); }
+            catch { continue; }
+            foreach (var file in files)
+            {
+                if (IsBuildOutputPath(root, file)) continue;
+                yield return file;
+            }
+            string[] subdirs;
+            try { subdirs = Directory.GetDirectories(dir); }
+            catch { continue; }
+            foreach (var sub in subdirs)
+            {
+                string name;
+                try { name = Path.GetFileName(sub); }
+                catch { continue; }
+                if (PluginBuilder.IsIgnoredPathSegment(name)) continue;
+                stack.Push(sub);
+            }
+        }
     }
 
     /// <summary>
