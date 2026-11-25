@@ -22,6 +22,7 @@ Webclient release notes live in `webclient/CHANGELOG.md`.
 - Scaffolds propagate the launching engine root into child projects and hosts, including when the parent host is copied or relocated.
 - Live plugin reloading is replaced with a typed restart flow: the collectible loader, assembly scans, and live object patching are removed, and `reload` (in-game verb, CLI, and admin route) now rebuilds stale game-host projects and reports `Restart required` when code changed, `Reload not needed` when up to date, or a failed-build abort with live code untouched. Tick re-registration is tracked per ticker with no closure inspection.
 - World services now load only during startup: disabled or failed node, map, and time services stay absent, and later lookups fail without opening the database.
+- WebSocket sends and closes start directly instead of hopping through the threadpool, and disconnect has an async path that awaits the bounded close handshake. Telnet off-loop writes drain through one bounded FIFO queue with async real-transport writes instead of one thread per write, preserving order, backpressure, and the synchronous send surface.
 
 ## [0.50.0.0] - 2026-11-20
 

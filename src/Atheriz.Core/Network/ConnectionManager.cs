@@ -272,12 +272,99 @@ public class ConnectionManager
 
     public virtual void Disconnect(BaseConnection connection)
     {
-        string? connId = null;
+        if (!TryRemoveConnection(connection, out var connId, out _))
+            return;
+
+        // SetDisconnected locks internally; no outer connection lock needed.
+        connection.SetDisconnected(true);
+        connection.ClearPendingInput();
+        var session = connection.Session;
+        if (session is not null)
+        {
+            // Fire-and-forget by design: disconnect() executes on the network
+            // event loop and must not block on teardown (pinned by
+            // DisconnectDoesNotBlockOnSlowTeardown: 0.5s teardown, <0.5s return).
+            // Pool saturated but alive: never run teardown inline —
+            // re-schedule with a short delay (same pattern as GameTime
+            // alarms); the delayed task re-queues onto the pool once it
+            // drains. Pool STOPPED: the delay would drop the teardown
+            // silently (Delay never fires on a stopped pool), losing
+            // session/puppet cleanup with only a log line — run it inline
+            // instead . No event-loop throughput is left to protect
+            // on a stopped pool.
+            bool queued = false;
+            try { queued = Atp.AddTask(() => DoSessionDisconnect(session)); }
+            catch (Exception e) { try { Atheriz.Core.AtherizLogger.LogError($"[Network] Session teardown could not be queued during disconnect: {e}"); } catch { Console.Error.WriteLine($"[Network] Session teardown could not be queued during disconnect: {e}"); } }
+            if (!queued)
+            {
+                bool stopped = false;
+                try { stopped = Atp.IsStopped; } catch { }
+                if (stopped) DoSessionDisconnect(session);
+                else
+                {
+                    try { Atp.Delay(0.05, () => DoSessionDisconnect(session)); }
+                    catch (Exception e) { try { Atheriz.Core.AtherizLogger.LogError($"[Network] Session teardown could not be deferred during disconnect: {e}"); } catch { Console.Error.WriteLine($"[Network] Session teardown could not be deferred during disconnect: {e}"); } }
+                }
+            }
+        }
+        try { connection.Close(); }
+        catch (Exception e) { try { Atheriz.Core.AtherizLogger.LogError($"[Network] Connection cleanup failed: {e}"); } catch { Console.Error.WriteLine($"[Network] Connection cleanup failed: {e}"); } }
+        try { (connection as IDisposable)?.Dispose(); } catch (Exception logEx) { AtherizLogger.LogDebug("Suppressed ConnectionManager.Disconnect: " + logEx.Message, "ConnectionManager"); }
+        try { Atheriz.Core.AtherizLogger.LogInformation($"[Network] Connection closed: {connId} (total: {ConnectionCount})"); } catch { Console.Error.WriteLine($"[Network] Connection closed: {connId} (total: {ConnectionCount})"); }
+    }
+
+    /// <summary>
+    /// Asynchronous disconnect: same removal and fire-and-forget session
+    /// teardown as <see cref="Disconnect"/>, but awaits the protocol close
+    /// (bounded handshake/queue drain) and async dispose. Lifecycle callers
+    /// that can await (WebSocket/telnet pumps) prefer this so slow peers do
+    /// not park a thread; the session teardown itself stays queued and never
+    /// blocks the return.
+    /// </summary>
+    public virtual async Task DisconnectAsync(BaseConnection connection)
+    {
+        if (!TryRemoveConnection(connection, out var connId, out _))
+            return;
+
+        connection.SetDisconnected(true);
+        connection.ClearPendingInput();
+        var session = connection.Session;
+        if (session is not null)
+        {
+            // Same fire-and-forget contract as Disconnect: the teardown is
+            // queued, never awaited here.
+            bool queued = false;
+            try { queued = Atp.AddTask(() => DoSessionDisconnect(session)); }
+            catch (Exception e) { try { Atheriz.Core.AtherizLogger.LogError($"[Network] Session teardown could not be queued during disconnect: {e}"); } catch { Console.Error.WriteLine($"[Network] Session teardown could not be queued during disconnect: {e}"); } }
+            if (!queued)
+            {
+                bool stopped = false;
+                try { stopped = Atp.IsStopped; } catch { }
+                if (stopped) DoSessionDisconnect(session);
+                else
+                {
+                    try { Atp.Delay(0.05, () => DoSessionDisconnect(session)); }
+                    catch (Exception e) { try { Atheriz.Core.AtherizLogger.LogError($"[Network] Session teardown could not be deferred during disconnect: {e}"); } catch { Console.Error.WriteLine($"[Network] Session teardown could not be deferred during disconnect: {e}"); } }
+                }
+            }
+        }
+        try { await connection.CloseAsync().ConfigureAwait(false); }
+        catch (Exception e) { try { Atheriz.Core.AtherizLogger.LogError($"[Network] Connection cleanup failed: {e}"); } catch { Console.Error.WriteLine($"[Network] Connection cleanup failed: {e}"); } }
+        try { await connection.DisposeAsync().ConfigureAwait(false); } catch (Exception logEx) { AtherizLogger.LogDebug("Suppressed ConnectionManager.DisconnectAsync: " + logEx.Message, "ConnectionManager"); }
+        try { Atheriz.Core.AtherizLogger.LogInformation($"[Network] Connection closed: {connId} (total: {ConnectionCount})"); } catch { Console.Error.WriteLine($"[Network] Connection closed: {connId} (total: {ConnectionCount})"); }
+    }
+
+    // Shared removal: unregisters the connection id, fixes per-IP counts, and
+    // sweeps orphan ids pointing at the same object. Returns false when the
+    // connection was never registered (nothing to disconnect).
+    private bool TryRemoveConnection(BaseConnection connection, out string? connId, out string host)
+    {
         // Host snapshot belongs inside the manager lock: RegisteredHost is
         // rewritten by RegisterConnection under the same lock, so reading it
         // outside can pair this disconnect's counter decrement with the next
         // connection's host.
-        string host = "?";
+        host = "?";
+        connId = null;
         lock (_lock)
         {
             host = HostOf(connection);
@@ -320,45 +407,7 @@ public class ConnectionManager
                 }
             }
         }
-
-        if (string.IsNullOrEmpty(connId)) return;
-
-        // SetDisconnected locks internally; no outer connection lock needed.
-        connection.SetDisconnected(true);
-        connection.ClearPendingInput();
-        var session = connection.Session;
-        if (session is not null)
-        {
-            // Fire-and-forget by design: disconnect() executes on the network
-            // event loop and must not block on teardown (pinned by
-            // DisconnectDoesNotBlockOnSlowTeardown: 0.5s teardown, <0.5s return).
-            // Pool saturated but alive: never run teardown inline —
-            // re-schedule with a short delay (same pattern as GameTime
-            // alarms); the delayed task re-queues onto the pool once it
-            // drains. Pool STOPPED: the delay would drop the teardown
-            // silently (Delay never fires on a stopped pool), losing
-            // session/puppet cleanup with only a log line — run it inline
-            // instead . No event-loop throughput is left to protect
-            // on a stopped pool.
-            bool queued = false;
-            try { queued = Atp.AddTask(() => DoSessionDisconnect(session)); }
-            catch (Exception e) { try { Atheriz.Core.AtherizLogger.LogError($"[Network] Session teardown could not be queued during disconnect: {e}"); } catch { Console.Error.WriteLine($"[Network] Session teardown could not be queued during disconnect: {e}"); } }
-            if (!queued)
-            {
-                bool stopped = false;
-                try { stopped = Atp.IsStopped; } catch { }
-                if (stopped) DoSessionDisconnect(session);
-                else
-                {
-                    try { Atp.Delay(0.05, () => DoSessionDisconnect(session)); }
-                    catch (Exception e) { try { Atheriz.Core.AtherizLogger.LogError($"[Network] Session teardown could not be deferred during disconnect: {e}"); } catch { Console.Error.WriteLine($"[Network] Session teardown could not be deferred during disconnect: {e}"); } }
-                }
-            }
-        }
-        try { connection.Close(); }
-        catch (Exception e) { try { Atheriz.Core.AtherizLogger.LogError($"[Network] Connection cleanup failed: {e}"); } catch { Console.Error.WriteLine($"[Network] Connection cleanup failed: {e}"); } }
-        try { (connection as IDisposable)?.Dispose(); } catch (Exception logEx) { AtherizLogger.LogDebug("Suppressed ConnectionManager.Disconnect: " + logEx.Message, "ConnectionManager"); }
-        try { Atheriz.Core.AtherizLogger.LogInformation($"[Network] Connection closed: {connId} (total: {ConnectionCount})"); } catch { Console.Error.WriteLine($"[Network] Connection closed: {connId} (total: {ConnectionCount})"); }
+        return !string.IsNullOrEmpty(connId);
     }
 
     private void DoSessionDisconnect(Session session)

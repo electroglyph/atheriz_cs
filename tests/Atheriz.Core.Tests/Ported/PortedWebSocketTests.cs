@@ -100,6 +100,7 @@ public class PortedWebSocketTests
         public MockMgr() : base(pool: new Atheriz.Core.Concurrency.AsyncThreadPool(maxThreads:2, queueLimit:100), settings: new AtherizSettings()) { }
         public override bool RegisterConnection(string connId, BaseConnection connection) { RegisterCalls++; return RegisterReturn; }
         public override void Disconnect(BaseConnection connection) { DisconnectCalls++; }
+        public override Task DisconnectAsync(BaseConnection connection) { DisconnectCalls++; return Task.CompletedTask; }
         public override void HandleCommand(BaseConnection connection, string rawMessage) { HandleCalls++; }
         public override string GenerateConnectionId() => "conn_mock";
     }

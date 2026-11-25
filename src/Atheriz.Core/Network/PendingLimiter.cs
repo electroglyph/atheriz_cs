@@ -134,7 +134,7 @@ public sealed class PendingLimiter(int maxBytes, int? maxCount = null)
     /// <summary>
     /// Single release for a failed send-attach: the reservation from
     /// <see cref="TryReserve(int)"/> is either tracked to <paramref name="task"/>
-    /// (release via the entry) or untracked because <c>Task.Run</c>/<see cref="Track"/>
+    /// (release via the entry) or untracked because send creation/<see cref="Track"/>
     /// threw first (sync release). Exactly one decrement happens — the old
     /// <c>ReleaseSync + re-attached TaskDone</c> sequence subtracted twice.
     /// Over-release is ignored with a warning (counters preserved).

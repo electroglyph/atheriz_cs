@@ -32,12 +32,12 @@ public sealed class ConnectionDisposeAsyncTests
 
     private sealed class GateWebSocket : WebSocket
     {
-        private readonly ManualResetEventSlim _gate = new(false);
+        private readonly TaskCompletionSource<bool> _gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly ManualResetEventSlim _entered = new(false);
         private int _sends;
         public bool Entered => _entered.IsSet;
         public int SendCount => Volatile.Read(ref _sends);
-        public void Open() => _gate.Set();
+        public void Open() => _gate.TrySetResult(true);
         public override WebSocketCloseStatus? CloseStatus => null;
         public override string? CloseStatusDescription => null;
         public override WebSocketState State => WebSocketState.Open;
@@ -50,12 +50,21 @@ public sealed class ConnectionDisposeAsyncTests
             Task.CompletedTask;
         public override Task<WebSocketReceiveResult> ReceiveAsync(ArraySegment<byte> b, CancellationToken c) =>
             Task.FromResult(new WebSocketReceiveResult(0, WebSocketMessageType.Text, true));
-        public override Task SendAsync(ArraySegment<byte> buffer, WebSocketMessageType type, bool endOfMessage, CancellationToken ct)
+        public override async Task SendAsync(ArraySegment<byte> buffer, WebSocketMessageType type, bool endOfMessage, CancellationToken ct)
         {
             _entered.Set();
-            _gate.Wait(TimeSpan.FromSeconds(10));
+            // Truly asynchronous gate (a real WebSocket.SendAsync never
+            // blocks its caller): honors the send timeout token so a wedged
+            // peer still aborts past the deadline.
+            var gateTask = _gate.Task;
+            var cancelTask = Task.Delay(Timeout.InfiniteTimeSpan, ct);
+            var done = await Task.WhenAny(gateTask, cancelTask).ConfigureAwait(false);
+            if (!ReferenceEquals(done, gateTask))
+            {
+                ct.ThrowIfCancellationRequested();
+                await gateTask.ConfigureAwait(false);
+            }
             Interlocked.Increment(ref _sends);
-            return Task.CompletedTask;
         }
     }
 

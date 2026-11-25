@@ -625,6 +625,7 @@ public class PortedConnectionTestsPart2
         public override bool RegisterConnection(string id, BaseConnection c) { RegisterCalls++; return RegisterReturn; }
         public override void HandleCommand(BaseConnection c, string raw) { HandleCalls++; }
         public override void Disconnect(BaseConnection c) { DisconnectCalls++; }
+        public override Task DisconnectAsync(BaseConnection c) { DisconnectCalls++; return Task.CompletedTask; }
     }
     private sealed class MockMgrForEndpoint2 : ConnectionManager
     {

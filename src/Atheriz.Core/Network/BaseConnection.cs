@@ -453,4 +453,15 @@ public abstract class BaseConnection : Atheriz.Core.Commands.IMessageTarget, Ath
 
 // must be implemented by child classes
     public abstract void Close();
+
+    /// <summary>
+    /// Asynchronous close: awaits protocol close output (bounded handshake
+    /// drain) instead of scheduling it. Defaults to the synchronous close;
+    /// transports with an async close path override to avoid thread hops.
+    /// </summary>
+    public virtual Task CloseAsync()
+    {
+        Close();
+        return Task.CompletedTask;
+    }
 }

@@ -18,7 +18,7 @@ public sealed class WebSocketConnection : BaseConnection
     // senders with no other barrier.
     private volatile bool _closing;
     private int _disposeManaged;
-    // Sends parked between Task.Run and Track: the disposer must not
+    // Sends parked between creation and Track: the disposer must not
     // snapshot the task list inside this gap and miss them.
     private int _startingSends;
 
@@ -80,7 +80,7 @@ public sealed class WebSocketConnection : BaseConnection
 
     // Socket/semaphore teardown shared by both dispose paths (idempotent:
     // async and sync dispose may race, and Dispose may run twice).
-    // Waits out sends parked between Task.Run and Track: snapshotting
+    // Waits out sends parked between creation and Track: snapshotting
     // the task list inside that gap misses the send entirely. The gap is
     // nanoseconds, so this spins briefly and proceeds past the bound.
     private void DrainStartingSends()
@@ -169,14 +169,17 @@ public sealed class WebSocketConnection : BaseConnection
             return;
         }
         Task? task = null;
-        // Count the Run→Track gap so disposers never snapshot inside it.
+        // Count the creation→Track gap so disposers never snapshot inside it.
         Interlocked.Increment(ref _startingSends);
         try
         {
-            // reserve -> schedule -> Track in one
+            // reserve -> start -> Track in one
             // guarded span: if Track itself throws, the reservation is released
             // and the task observed (the old split leaked the limiter slot).
-            task = Task.Run(() => LockedSendAsync(bytes));
+            // Direct invocation (no Task.Run): LockedSendAsync is already
+            // asynchronous and serialized behind _sendLock, so parking a
+            // threadpool thread per send only adds scheduling delay.
+            task = LockedSendAsync(bytes);
             _limiter.Track(task, nb);
             // the completion callback rides the owning try — if the
             // attach itself throws, the catch below releases the reservation
@@ -185,7 +188,7 @@ public sealed class WebSocketConnection : BaseConnection
         catch (Exception e)
         {
             // Single release — the reservation is either tracked to task
-            // or untracked (Task.Run/Track threw first). The old ReleaseSync
+            // or untracked (creation/Track threw first). The old ReleaseSync
             // + re-attached TaskDone subtracted twice, and Release's clamp
             // then wiped unrelated legitimate debt. No re-attach: nothing
             // will complete this task through the limiter again.
@@ -234,10 +237,28 @@ public sealed class WebSocketConnection : BaseConnection
         if (!_limiter.TryMarkClosing()) return;
         try
         {
-// scheduled via Task.Run.
+            // Direct start (no Task.Run): CloseWebSocketAsync is already
+            // asynchronous, so scheduling it only adds a threadpool hop.
             // Observe the task: an unobserved close fault must reach the log, not the finalizer.
-            _closeTask = Task.Run(() => CloseWebSocketAsync());
+            _closeTask = CloseWebSocketAsync();
             _ = _closeTask.ContinueWith(t => TaskDone(t), TaskScheduler.Default);
+        }
+        catch (Exception e) { Atheriz.Core.AtherizLogger.LogError($"[WebSocket] Error closing connection: {e}"); }
+    }
+
+    /// <summary>
+    /// Asynchronous close: marks closing once, then awaits the bounded drain
+    /// and close handshake instead of scheduling them. Mirrors <see cref="Close"/>
+    /// (idempotent via the limiter flag) for async disconnect paths.
+    /// </summary>
+    public override async Task CloseAsync()
+    {
+        _closing = true;
+        if (!_limiter.TryMarkClosing()) return;
+        try
+        {
+            _closeTask = CloseWebSocketAsync();
+            await _closeTask.ConfigureAwait(false);
         }
         catch (Exception e) { Atheriz.Core.AtherizLogger.LogError($"[WebSocket] Error closing connection: {e}"); }
     }

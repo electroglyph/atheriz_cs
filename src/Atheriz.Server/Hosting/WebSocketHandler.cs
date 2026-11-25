@@ -142,7 +142,9 @@ public static class WebSocketHandler
         {
             // disconnect on the REGISTERING manager instance, not a
             // fresh GlobalInstance read (which may have been swapped since).
-            manager.Disconnect(connection);
+            // Async: awaits the bounded close handshake instead of parking a
+            // thread, while the session teardown stays queued fire-and-forget.
+            await manager.DisconnectAsync(connection).ConfigureAwait(false);
         }
     }
 }

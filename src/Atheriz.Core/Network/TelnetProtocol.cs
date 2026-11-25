@@ -29,6 +29,14 @@ public class TelnetConnection : BaseConnection
     // drain). Every arm registers; every drain-completion releases all.
     private readonly Lock _drainLock = new();
     private readonly List<TaskCompletionSource<bool>> _drainWaiters = new();
+    // Bounded async outbound queue for off-loop writes: a single pump drains
+    // FIFO, so concurrent broadcasts keep their order instead of racing in
+    // separate tasks, and at most one writer parks on a wedged peer (not one
+    // per message). Loop-thread sends stay inline for parity (see SendCommand).
+    private enum WriteKind { Text, Iac, IacText, Close }
+    private readonly record struct WriteOp(WriteKind Kind, string Text, byte Cmd, byte Opt, int Nb);
+    private readonly ConcurrentQueue<WriteOp> _outbound = new();
+    private int _pumpRunning;
     private int _disposeManaged;
     // Bound covers the longest write/TLS timeouts above (2-5s) with headroom.
     private static readonly TimeSpan DisposeJoinTimeout = TimeSpan.FromSeconds(10);
@@ -66,7 +74,7 @@ public class TelnetConnection : BaseConnection
         if (disposing)
         {
             // Join in-flight offloaded writes (bounded) before disposing the writer.
-            // Re-checks _inflight past the event: a ScheduleWrite arming
+            // Re-checks _inflight past the event: a queue arming
             // after the event snapshot would otherwise run past teardown.
             var deadline = DateTimeOffset.UtcNow + DisposeJoinTimeout;
             while (Volatile.Read(ref _inflight) != 0 && DateTimeOffset.UtcNow < deadline)
@@ -82,7 +90,7 @@ public class TelnetConnection : BaseConnection
     {
         // Async join: awaits the drain signal instead of parking the caller.
         // A timeout proceeds past the bound, mirroring the sync Wait above.
-        // Registers alongside ScheduleWrite's arms, so a write armed
+        // Registers alongside the queue's arms, so a write armed
         // after this call still releases this waiter on completion.
         Task waitTask;
         lock (_drainLock)
@@ -205,43 +213,111 @@ public class TelnetConnection : BaseConnection
         return false;
     }
 
-    // Offload a worker-thread write to the pool (Stream.Write blocks up to
-    // seconds; loop-thread sends stay inline for Python parity — see SendCommand).
+    // Enqueue a worker-thread write on the bounded outbound queue (see
+    // _outbound): the single pump drains FIFO, so concurrent broadcasts keep
+    // their order and at most one writer parks on a wedged peer. Loop-thread
+    // sends stay inline for Python parity — see SendCommand.
     // _inflight lets Dispose wait for pending writes (bounded) before disposing.
-    private void ScheduleWrite(Action write, int nb)
+    private void EnqueueOffloop(WriteOp op)
     {
-        // Refuse writes past teardown: a ScheduleWrite landing after
-        // DisposeManaged would run against a disposed writer.
-        if (IsClosing || Volatile.Read(ref _disposeManaged) != 0) { if (nb != 0) _limiter.ReleaseSync(nb); return; }
-        // Shed past the parked-task bound: each scheduled write parks
-        // its task up to WriteTimeout on a wedged peer, so N wedged peers x
-        // fan-out would park unbounded threads (the limiter bounds bytes,
-        // not tasks). Past the bound the message is dropped for this peer —
-        // a healthy peer drains in ms and never reaches it; a wedged one is
-        // closed by the limiter/buffer checks anyway.
-        if (Volatile.Read(ref _inflight) >= MaxScheduledWrites)
+        int nb = op.Nb;
+        // The close marker bypasses both gates below: it is what establishes
+        // closing (TryMarkClosing already ran once in Close/CloseAsync), and
+        // the old off-loop close likewise ran unconditionally so close bytes
+        // stay ordered behind prior writes instead of racing teardown.
+        bool isClose = op.Kind == WriteKind.Close;
+        if (!isClose && (IsClosing || Volatile.Read(ref _disposeManaged) != 0)) { if (nb != 0) _limiter.ReleaseSync(nb); return; }
+        // Shed past the parked-write bound: the pump parks at most one task
+        // up to WriteTimeout on a wedged peer, but the queue itself must stay
+        // bounded (the limiter bounds bytes, not queued operations). Past the
+        // bound the message is dropped for this peer — a healthy peer drains
+        // in ms and never reaches it; a wedged one is closed by the
+        // limiter/buffer checks anyway. The close marker is exempt (see above).
+        if (!isClose && Volatile.Read(ref _inflight) >= MaxScheduledWrites)
         {
             if (nb != 0) _limiter.ReleaseSync(nb);
-            Atheriz.Core.AtherizLogger.LogDebug($"Suppressed TelnetProtocol.ScheduleWrite: shed write for {ClientHost} ({MaxScheduledWrites} parked)", "TelnetProtocol");
+            Atheriz.Core.AtherizLogger.LogDebug($"Suppressed TelnetProtocol.EnqueueOffloop: shed write for {ClientHost} ({MaxScheduledWrites} parked)", "TelnetProtocol");
             return;
         }
         // Arm before counting: a Dispose snapshotting between the
         // increment and the arm would otherwise miss this write entirely.
         ArmDrained();
         Interlocked.Increment(ref _inflight);
+        _outbound.Enqueue(op);
+        StartPump();
+    }
+
+    private void StartPump()
+    {
+        if (Interlocked.CompareExchange(ref _pumpRunning, 1, 0) != 0) return;
         try
         {
-            Task.Run(() => { try { write(); } finally { if (Interlocked.Decrement(ref _inflight) == 0) SignalDrained(); } })
-                .ContinueWith(t => { AtherizLogger.LogError($"[Telnet] offloaded write task faulted for {ClientHost}", t.Exception!); },
-                    TaskContinuationOptions.OnlyOnFaulted);
+            _ = Task.Run(PumpAsync).ContinueWith(t => { if (t.IsFaulted && t.Exception is not null) AtherizLogger.LogError($"[Telnet] outbound pump faulted for {ClientHost}", t.Exception!); }, TaskScheduler.Default);
         }
         catch (Exception e)
         {
-            if (Interlocked.Decrement(ref _inflight) == 0) SignalDrained();
-            if (nb != 0) _limiter.ReleaseSync(nb);
-            AtherizLogger.LogError($"[Telnet] failed to schedule write for {ClientHost}: {e}");
+            Volatile.Write(ref _pumpRunning, 0);
+            AtherizLogger.LogError($"[Telnet] failed to start outbound pump for {ClientHost}: {e}");
             Close();
         }
+    }
+
+    // Single FIFO drain: dequeues one operation at a time and awaits it, so
+    // broadcasts from many threads go out in enqueue order. Exits when the
+    // queue empties (re-armed by the next enqueue); each operation releases
+    // its limiter reservation and the drain signal on completion.
+    private async Task PumpAsync()
+    {
+        try
+        {
+            while (true)
+            {
+                if (!_outbound.TryDequeue(out var op))
+                {
+                    Volatile.Write(ref _pumpRunning, 0);
+                    if (_outbound.IsEmpty) return;
+                    if (Interlocked.CompareExchange(ref _pumpRunning, 1, 0) != 0) return;
+                    continue;
+                }
+                try
+                {
+                    await ExecuteOpAsync(op).ConfigureAwait(false);
+                }
+                catch (Exception e)
+                {
+                    AtherizLogger.LogError($"[Telnet] outbound pump write failed for {ClientHost}: {e}");
+                }
+                finally
+                {
+                    if (Interlocked.Decrement(ref _inflight) == 0) SignalDrained();
+                }
+            }
+        }
+        catch (Exception e)
+        {
+            Volatile.Write(ref _pumpRunning, 0);
+            AtherizLogger.LogError($"[Telnet] outbound pump failed for {ClientHost}: {e}");
+        }
+    }
+
+    private Task ExecuteOpAsync(WriteOp op)
+    {
+        return op.Kind switch
+        {
+            WriteKind.Text => OffloopWriteAsync(op.Text, op.Nb),
+            WriteKind.Iac => OffloopIacAsync(op.Cmd, op.Opt, op.Nb),
+            WriteKind.IacText => OffloopIacTextAsync(op.Cmd, op.Opt, op.Text, op.Nb),
+            _ => RunCloseOp(),
+        };
+    }
+
+    private Task RunCloseOp()
+    {
+        // Session close is synchronous and fast (no 5s write bound applies);
+        // the pump only orders it behind prior queued writes.
+        try { WriterClose(); }
+        catch (Exception e) { Atheriz.Core.AtherizLogger.LogError($"[Telnet] close failed for {ClientHost}: {e}"); }
+        return Task.CompletedTask;
     }
 
     // Shared before/after buffer-check + catch + single-release cycle for
@@ -295,6 +371,76 @@ Atheriz.Core.AtherizLogger.LogError($"[Telnet] write failed for {ClientHost}: {e
         ExecuteBufferedWrite(nb, () => WriterIacText(teloptCmd, teloptOpt, text));
     }
 
+    // Async pump counterparts of the sync off-loop writes above: same
+    // before/after buffer-check + catch + single-release cycle, but the real
+    // TelnetCsWriter path awaits WriteAsync/IacAsync instead of blocking on
+    // GetAwaiter().GetResult(). Plain ITelnetWriter doubles (tests, mocks)
+    // stay synchronous — they never parked a thread to begin with.
+    private async Task OffloopWriteAsync(string text, int nb)
+    {
+        text = TelnetText(text);
+        try
+        {
+            if (CheckWriteBufferExceeded()) return;
+            if (Writer is TelnetCsWriter tcw)
+                await tcw.WriteAsync(text).ConfigureAwait(false);
+            else
+                WriterWrite(text);
+            CheckWriteBufferExceeded(" after write");
+        }
+        catch (ObjectDisposedException) { } // post-dispose write race: writer already gone
+        catch (Exception e)
+        {
+            Atheriz.Core.AtherizLogger.LogError($"[Telnet] write failed for {ClientHost}: {e}");
+            Close();
+        }
+        finally
+        {
+            _limiter.ReleaseSync(nb);
+        }
+    }
+
+    private async Task OffloopIacAsync(byte teloptCmd, byte teloptOpt, int nb = 0)
+    {
+        try
+        {
+            if (Writer is TelnetCsWriter tcw)
+                await tcw.IacAsync(teloptCmd, teloptOpt).ConfigureAwait(false);
+            else
+                WriterIac(teloptCmd, teloptOpt);
+        }
+        catch (ObjectDisposedException) { } // post-dispose write race: writer already gone
+        catch (Exception e) { Atheriz.Core.AtherizLogger.LogError($"[Telnet] iac failed for {ClientHost}: {e}"); Close(); }
+        finally
+        {
+            if (nb != 0) _limiter.ReleaseSync(nb);
+        }
+    }
+
+    private async Task OffloopIacTextAsync(byte teloptCmd, byte teloptOpt, string text, int nb)
+    {
+        text = TelnetText(text);
+        try
+        {
+            if (CheckWriteBufferExceeded()) return;
+            if (Writer is TelnetCsWriter tcw)
+                await tcw.IacWithTextAsync(teloptCmd, teloptOpt, text).ConfigureAwait(false);
+            else
+                WriterIacText(teloptCmd, teloptOpt, text);
+            CheckWriteBufferExceeded(" after write");
+        }
+        catch (ObjectDisposedException) { } // post-dispose write race: writer already gone
+        catch (Exception e)
+        {
+            Atheriz.Core.AtherizLogger.LogError($"[Telnet] write failed for {ClientHost}: {e}");
+            Close();
+        }
+        finally
+        {
+            _limiter.ReleaseSync(nb);
+        }
+    }
+
     public int PendingBytes => _limiter.PendingBytes;
     public bool IsClosing => _limiter.IsClosing || _closing;
     // Expose limiter for testing / inspection (kept internal)
@@ -327,9 +473,10 @@ Atheriz.Core.AtherizLogger.LogError($"[Telnet] write failed for {ClientHost}: {e
             // Python parity: asyncio transport.write commits to the loop buffer
             // synchronously, so loop-thread sends deliver inline (pinned by
             // PortedTelnetTests TextCommandWrites/PromptCommandWrites). Only
-            // worker-thread broadcasts are offloaded via ScheduleWrite.
+            // worker-thread broadcasts are queued on the bounded outbound
+            // queue and drained FIFO by the pump.
             if (IsOnLoopThread()) OffloopWrite(text, nb);
-            else ScheduleWrite(() => OffloopWrite(text, nb), nb);
+            else EnqueueOffloop(new WriteOp(WriteKind.Text, text, 0, 0, nb));
         }
         else if (cmd == "prompt_masked")
         {
@@ -351,7 +498,7 @@ Atheriz.Core.AtherizLogger.LogError($"[Telnet] write failed for {ClientHost}: {e
             // Loop-thread parity: inline delivery (see text/prompt above); the
             // buffer check above keeps the pre-close path IAC-free. IAC bytes
             // are control, not reserved. The IAC and prompt go out as one
-            // fused writer call (and one scheduled unit off-loop) so another
+            // fused writer call (and one queued unit off-loop) so another
             // thread's bytes cannot slip between them.
             if (IsOnLoopThread())
             {
@@ -360,15 +507,15 @@ Atheriz.Core.AtherizLogger.LogError($"[Telnet] write failed for {ClientHost}: {e
             }
             else
             {
-                if (string.IsNullOrEmpty(text)) ScheduleWrite(() => OffloopIac(WILL, ECHO), 0);
-                else ScheduleWrite(() => OffloopIacText(WILL, ECHO, text, nb), nb);
+                if (string.IsNullOrEmpty(text)) EnqueueOffloop(new WriteOp(WriteKind.Iac, "", WILL, ECHO, 0));
+                else EnqueueOffloop(new WriteOp(WriteKind.IacText, text, WILL, ECHO, nb));
             }
             // OffloopWrite releases via its finally; prompt_masked without text reserves nothing.
         }
         else if (cmd == "echo_on")
         {
             if (IsOnLoopThread()) OffloopIac(WONT, ECHO);
-            else ScheduleWrite(() => OffloopIac(WONT, ECHO), 0);
+            else EnqueueOffloop(new WriteOp(WriteKind.Iac, "", WONT, ECHO, 0));
         }
     }
 
@@ -381,22 +528,43 @@ Atheriz.Core.AtherizLogger.LogError($"[Telnet] write failed for {ClientHost}: {e
             if (IsOnLoopThread()) WriterClose();
             else
             {
-                // Track the off-loop close like a write: neither the
+                // Order the off-loop close behind queued writes: neither the
                 // drain event nor the async waiter covers it otherwise, so
                 // close bytes race teardown.
-                ArmDrained();
-                Interlocked.Increment(ref _inflight);
-                try
-                {
-                    var _t = Task.Run((Action)WriterClose);
-                    _ = _t.ContinueWith(t => { try { if (Interlocked.Decrement(ref _inflight) == 0) SignalDrained(); } catch { } if (t.IsFaulted && t.Exception is not null) Atheriz.Core.AtherizLogger.LogError($"[Telnet] Close fault: {t.Exception}"); }, TaskScheduler.Default);
-                }
-                catch
-                {
-                    try { if (Interlocked.Decrement(ref _inflight) == 0) SignalDrained(); } catch { }
-                    throw;
-                }
+                EnqueueOffloop(new WriteOp(WriteKind.Close, "", 0, 0, 0));
             }
+        }
+        catch (Exception e) { Atheriz.Core.AtherizLogger.LogError($"[Telnet] Error closing connection: {e}"); }
+    }
+
+    /// <summary>
+    /// Asynchronous close: marks closing once, orders the close behind queued
+    /// writes, then awaits the bounded drain instead of returning while the
+    /// pump still owns bytes. Mirrors <see cref="Close"/> (idempotent via the
+    /// limiter flag) for async disconnect paths.
+    /// </summary>
+    public override async Task CloseAsync()
+    {
+        _closing = true;
+        if (!_limiter.TryMarkClosing()) return;
+        try
+        {
+            if (IsOnLoopThread())
+            {
+                WriterClose();
+                return;
+            }
+            EnqueueOffloop(new WriteOp(WriteKind.Close, "", 0, 0, 0));
+            Task waitTask;
+            lock (_drainLock)
+            {
+                if (Volatile.Read(ref _inflight) == 0) return;
+                var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                _drainWaiters.Add(tcs);
+                waitTask = tcs.Task;
+            }
+            try { await waitTask.WaitAsync(DisposeJoinTimeout).ConfigureAwait(false); }
+            catch (TimeoutException) { }
         }
         catch (Exception e) { Atheriz.Core.AtherizLogger.LogError($"[Telnet] Error closing connection: {e}"); }
     }
@@ -733,6 +901,6 @@ public static class TelnetProtocol
             Atheriz.Core.AtherizLogger.LogDebug($"[Telnet] recv '{logLine}' from {connId} host={host}");
             manager.Dispatch(connection, "text", [line], []); } }
         catch (OperationCanceledException) { } catch (Exception e) { Atheriz.Core.AtherizLogger.LogError($"[Telnet] Error in shell for {connId}: {e}"); }
-        finally { manager.Disconnect(connection); try { connection.Dispose(); } catch (Exception logEx) { AtherizLogger.LogDebug("Suppressed TelnetProtocol.HandleSessionAsync: " + logEx.Message, "TelnetProtocol"); } }
+        finally { await manager.DisconnectAsync(connection).ConfigureAwait(false); try { await connection.DisposeAsync().ConfigureAwait(false); } catch (Exception logEx) { AtherizLogger.LogDebug("Suppressed TelnetProtocol.HandleSessionAsync: " + logEx.Message, "TelnetProtocol"); } }
     }
 }
