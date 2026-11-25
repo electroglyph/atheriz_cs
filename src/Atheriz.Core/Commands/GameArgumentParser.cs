@@ -384,7 +384,8 @@ public sealed class GameArgumentParser
         // swallow --help once a positional has started).
         // init defaults
         var result = new ParsedArgs();
-        foreach (var d in SnapshotDefs())
+        var defs = SnapshotDefs();
+        foreach (var d in defs)
         {
             if (d.DefaultValue is not null) result.Set(d.Dest, d.DefaultValue);
             else if (d.Action == ArgAction.StoreTrue) result.Set(d.Dest, false);
@@ -489,9 +490,7 @@ public sealed class GameArgumentParser
                         if (opt.Action == ArgAction.Append)
                         {
                             var cur = result.GetObjList(opt.Dest);
-                            object convApp = ConvertTypedValue(opt.Type, tok, val);
-                            CheckChoices(opt.Choices, tok, val);
-                            cur.Add(convApp);
+                            cur.Add(conv);
                             result.Set(opt.Dest, cur);
                         }
                         else result.Set(opt.Dest, conv);
@@ -600,7 +599,7 @@ public sealed class GameArgumentParser
         }
         // check required optionals: presence on the command line is required
         // (bool defaults make a null-check undetectable for store_true).
-        foreach (var od in SnapshotDefs().Where(d => d.Required && d.Names.Any(n => n.StartsWith("-", StringComparison.Ordinal))))
+        foreach (var od in defs.Where(d => d.Required && d.Names.Any(n => n.StartsWith("-", StringComparison.Ordinal))))
         {
             if (!seen.Contains(od.Dest)) throw new CommandError($"the following arguments are required: {string.Join("/", od.Names)}");
         }

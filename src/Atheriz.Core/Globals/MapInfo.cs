@@ -103,6 +103,66 @@ public class MapInfo
 
     // --- grid helpers ---
 
+    /// <summary>Number of pre-render cells, read without copying the grid.</summary>
+    public int PreGridCount
+    {
+        get { _lock.EnterReadLock(); try { return _preGrid.Count; } finally { _lock.ExitReadLock(); } }
+    }
+
+    /// <summary>Reads one pre-render cell under the map lock.</summary>
+    public bool TryGetPreCell((int X, int Y) coord, out string value)
+    {
+        _lock.EnterReadLock();
+        try
+        {
+            if (_preGrid.TryGetValue(coord, out var found))
+            {
+                value = found;
+                return true;
+            }
+        }
+        finally { _lock.ExitReadLock(); }
+        value = "";
+        return false;
+    }
+
+    /// <summary>Checks for a post-render cell without copying the grid.</summary>
+    public bool HasPostCell((int X, int Y) coord)
+    {
+        _lock.EnterReadLock();
+        try { return _postGrid.ContainsKey(coord); }
+        finally { _lock.ExitReadLock(); }
+    }
+
+    internal (string? North, string? South, string? East, string? West) GetNeighborValues((int X, int Y) coord)
+    {
+        _lock.EnterReadLock();
+        try
+        {
+            _preGrid.TryGetValue((coord.X, coord.Y + 1), out var north);
+            _preGrid.TryGetValue((coord.X, coord.Y - 1), out var south);
+            _preGrid.TryGetValue((coord.X + 1, coord.Y), out var east);
+            _preGrid.TryGetValue((coord.X - 1, coord.Y), out var west);
+            return (north, south, east, west);
+        }
+        finally { _lock.ExitReadLock(); }
+    }
+
+    /// <summary>Finds a legend entry by label and coordinate without copying the legend.</summary>
+    public LegendEntry? FindLegendEntry(string label, (int X, int Y) coord)
+    {
+        _lock.EnterReadLock();
+        try
+        {
+            foreach (var entry in _legendEntries)
+                if (entry.Coord is var cell && cell.HasValue && cell.Value == coord
+                    && string.Equals(entry.Desc, label, StringComparison.Ordinal))
+                    return entry;
+            return null;
+        }
+        finally { _lock.ExitReadLock(); }
+    }
+
     public void PlaceWalls((int X, int Y) coord, string ch)
     {
         using (WriteScope())
@@ -481,17 +541,21 @@ public class MapInfo
         double fpsLimit = Suppress(() => { int limit = Settings.MapFpsLimit; return limit > 0 ? 1.0 / limit : 0; }, 0.0, "MapFpsLimit");
         double now = global::Atheriz.Core.Utils.GameClock.MonotonicSeconds();
 
-        foreach (var l in listeners)
+        for (int listenerIndex = 0; listenerIndex < listeners.Count; listenerIndex++)
         {
+            var l = listeners[listenerIndex];
             if (!Suppress(() => l.MapEnabled, true, "MapEnabled")) continue;
             var last = Suppress<double?>(() => l.LastMapTime, null, "LastMapTime");
             bool hasLast = last.HasValue && last.Value != 0;
             if (hasLast && !force && fpsLimit > 0 && (now - last!.Value) <= fpsLimit) continue;
             // Listeners absent from the object entries share one filtered
-            // list (read-only downstream); the per-listener grid copy stays:
-            // AtPreMapRender mutations must not leak across listeners.
+            // list (read-only downstream). The final listener consumes the
+            // private render snapshot directly; earlier listeners still get
+            // copies so AtPreMapRender mutations cannot leak.
             var entries = EntriesForShared(objEntries, staticEntries, l.Id, ref sharedEntries);
-            var gridCopy = new Dictionary<(int X, int Y), string>(gridSnapshot);
+            var gridCopy = listenerIndex == listeners.Count - 1
+                ? gridSnapshot
+                : new Dictionary<(int X, int Y), string>(gridSnapshot);
             gridCopy = Suppress(() => l.AtPreMapRender(gridCopy), gridCopy, "AtPreMapRender");
             var (mapStr, minX, maxY) = RenderGrid(gridCopy);
             Suppress(() => { l.AtMapUpdate(mapStr, entries, minX, maxY, showLegend, Name); }, "AtMapUpdate");

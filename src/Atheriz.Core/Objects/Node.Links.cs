@@ -58,7 +58,7 @@ public partial class Node
     public override string ToString() => $"Node: {Coord}";
 
     public override List<GameObject> Search(string query, bool recursive = true, GameObject? looker = null)
-        => ContentUtils.Search(this, query, id => ObjectRegistry.Get(id).FirstOrDefault(), recursive, looker ?? this);
+        => ContentUtils.Search(this, query, static id => ObjectRegistry.GetSingle(id), recursive, looker ?? this);
 
     public List<NodeLink> GetLinks()
     {

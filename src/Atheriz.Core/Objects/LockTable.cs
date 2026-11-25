@@ -21,15 +21,17 @@ internal sealed class LockTable
 
     public void Clear() => _entries.Clear();
 
+    private static readonly IReadOnlyList<LockEntry> NoEntries = [];
+
     // Snapshot core for Access: absent and empty both mean "allow".
-    public bool TrySnapshot(string lockName, out List<LockEntry> snapshot)
+    public bool TrySnapshot(string lockName, out IReadOnlyList<LockEntry> snapshot)
     {
         if (!_entries.TryGetValue(lockName, out var lst) || lst.Count == 0)
         {
-            snapshot = [];
+            snapshot = NoEntries;
             return false;
         }
-        snapshot = new(lst);
+        snapshot = new List<LockEntry>(lst);
         return true;
     }
 

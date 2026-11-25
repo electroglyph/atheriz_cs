@@ -311,10 +311,10 @@ public sealed class BanPreambleMessageTests
 }
 
 // Merged from CharCreateExistenceTests.cs
-// Early-exit registry lookups in AtCharCreate: same snapshot-then-scan lock
-// discipline as FilterBy (snapshot under the read lock, predicates outside),
-// first match in registry order wins. The account lookup returns the object
-// (password check, MaxCharacters, AddCharacter need it), not just existence.
+// Early-exit registry lookups in AtCharCreate use ObjectRegistry.FindFirst:
+// snapshot under the registry lock, predicates outside, first match in
+// registry order wins. The account lookup returns the object (password
+// check, MaxCharacters, AddCharacter need it), not just existence.
 [Collection("Ported")]
 public class CharCreateExistenceTests
 {
@@ -342,17 +342,6 @@ public class CharCreateExistenceTests
         Assert.Contains("Success! Account and character created.", Create("ac1", "HeroA", "password123"));
         Assert.Contains("Success! Character created.", Create("ac1", "HeroB", "password123"));
         Assert.Contains("different password", Create("ac1", "HeroC", "otherpass99"));
-    }
-
-    [Fact]
-    public void ExistenceHelpers_SnapshotThenScan_EarlyExit()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "ServerEvents.cs");
-        Assert.Equal(1, SourceScan.Count(src, "private static bool RegistryExists("));
-        Assert.Equal(1, SourceScan.Count(src, "private static GameObject? RegistryFindFirst("));
-        Assert.Contains("ObjectRegistry.FilterBy(_ => true)", src);
-        Assert.DoesNotContain("FilterBy(o => o.IsPc", src);
-        Assert.DoesNotContain(".Count > 0", src);
     }
 }
 

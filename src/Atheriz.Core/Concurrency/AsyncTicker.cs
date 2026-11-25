@@ -193,17 +193,20 @@ public sealed class AsyncTicker
         // which the caller emits after releasing the lock.
         private List<string> EvictStalePendingLocked()
         {
+            List<Delegate>? staleKeys = null;
             List<string> stale = [];
             if (_pending.Count == 0) return stale;
             double limit = PendingHoldTimeout.TotalSeconds;
             if (!(limit > 0)) return stale;
             double now = Atheriz.Core.Utils.GameClock.MonotonicSeconds();
-            foreach (var kv in _pending.ToList())
+            foreach (var kv in _pending)
             {
                 if (now - kv.Value < limit) continue;
-                _pending.Remove(kv.Key);
+                (staleKeys ??= []).Add(kv.Key);
                 stale.Add(kv.Key.Method.Name);
             }
+            if (staleKeys is not null)
+                foreach (var key in staleKeys) _pending.Remove(key);
             return stale;
         }
 

@@ -145,7 +145,7 @@ public abstract class Command
     // Shlex helper — mirrors Python's shlex.split( posix=True ) with escaping for Windows backslashes
     internal static List<string> SplitArgs(string argsString)
     {
-        var (head, _, _, balanced) = Tokenize(argsString);
+        var (head, _, _, balanced) = Tokenize(argsString, trackOffsets: false);
         if (!balanced) throw new ArgumentException("Unbalanced quote");
         return head;
     }
@@ -166,7 +166,7 @@ public abstract class Command
         // headCount 0 selects no head tokens: the whole text is the tail.
         // Without this, ends[headCount - 1] below indexes ends[-1].
         if (headCount == 0) return ([], text);
-        var (values, ends, origin, balanced) = Tokenize(text);
+        var (values, ends, origin, balanced) = Tokenize(text, trackOffsets: true);
         if (!balanced)
         {
             // Legacy fallback: whitespace head + old quote-scan tail.
@@ -177,7 +177,7 @@ public abstract class Command
         string tail = "";
         if (values.Count > headCount)
         {
-            int origEnd = ends[headCount - 1] < origin.Count ? origin[ends[headCount - 1]] : text.Length;
+            int origEnd = ends![headCount - 1] < origin!.Count ? origin[ends[headCount - 1]] : text.Length;
             // The mapped offset lands on the delimiter run after the head
             // token (escaped/head spans end at the separator); skip only the
             // following separator run, like the old scan did.
@@ -193,26 +193,27 @@ public abstract class Command
     // escaped-to-original origin map for verbatim tail slicing). The walk
     // mirrors the old SplitArgs body exactly; `balanced` reports whether any
     // quote was left open.
-    private static (List<string> Values, List<int> Ends, List<int> Origin, bool Balanced) Tokenize(string text)
+    private static (List<string> Values, List<int>? Ends, List<int>? Origin, bool Balanced) Tokenize(string text, bool trackOffsets)
     {
         // Pre-pass with origin map: replicate Python
         // re.sub(r'\\(?![\"\'\\])', r'\\\\', s) while remembering which
         // original offset each escaped char came from (doubled chars map to
         // the backslash's offset). Tail slicing runs on original offsets;
         // head values run on escaped text, exactly like SplitArgs always did.
+        // SplitArgs needs values only, so it skips both offset collections.
         var escaped = new System.Text.StringBuilder(text.Length + 8);
-        var origin = new List<int>(text.Length + 8);
+        List<int>? origin = trackOffsets ? new List<int>(text.Length + 8) : null;
         for (int o = 0; o < text.Length; o++)
         {
             char c = text[o];
-            if (c != '\\') { escaped.Append(c); origin.Add(o); continue; }
+            if (c != '\\') { escaped.Append(c); origin?.Add(o); continue; }
             char next = o + 1 < text.Length ? text[o + 1] : '\0';
-            escaped.Append('\\'); origin.Add(o);
-            if (next is not ('"' or '\'' or '\\')) { escaped.Append('\\'); origin.Add(o); }
+            escaped.Append('\\'); origin?.Add(o);
+            if (next is not ('"' or '\'' or '\\')) { escaped.Append('\\'); origin?.Add(o); }
         }
         string e = escaped.ToString();
         List<string> values = [];
-        List<int> ends = [];
+        List<int>? ends = trackOffsets ? [] : null;
         var cur = new System.Text.StringBuilder();
         bool inSingle = false, inDouble = false, escapedNext = false;
         for (int i = 0; i < e.Length; i++)
@@ -229,14 +230,14 @@ public abstract class Command
             if (c == '"' && !inSingle) { inDouble = !inDouble; continue; }
             if (!inSingle && !inDouble && char.IsWhiteSpace(c))
             {
-                if (cur.Length > 0) { values.Add(cur.ToString()); ends.Add(i); cur.Clear(); }
+                if (cur.Length > 0) { values.Add(cur.ToString()); ends?.Add(i); cur.Clear(); }
                 continue;
             }
             cur.Append(c);
         }
         if (escapedNext) cur.Append('\\');
         bool balanced = !inSingle && !inDouble;
-        if (balanced && cur.Length > 0) { values.Add(cur.ToString()); ends.Add(e.Length); }
+        if (balanced && cur.Length > 0) { values.Add(cur.ToString()); ends?.Add(e.Length); }
         return (values, ends, origin, balanced);
     }
 

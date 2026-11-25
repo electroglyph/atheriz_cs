@@ -112,11 +112,19 @@ public partial class GameObject : IMessageTarget, ISessionProvider
         try { return fn(); }
         finally { _lock.ExitWriteLock(); }
     }
-    private void SetFlag(Func<bool> getter, Action<bool> setter, bool value) => Write(() => { if (getter() != value) { setter(value); _flags.IsModified = true; } });
-    // Guarded-set core for the check-set-dirty setters below: assigns and marks
-    // modified only when the value actually changes. Takes the write lock itself
-    // because a ref field cannot be captured by the Write(Action) lambda.
-    private void SetIfChanged<T>(ref T field, T value)
+    private T Read<T>(ref T field)
+    {
+        _lock.EnterReadLock();
+        try { return field; }
+        finally { _lock.ExitReadLock(); }
+    }
+    private void Set<T>(ref T field, T value)
+    {
+        _lock.EnterWriteLock();
+        try { field = value; }
+        finally { _lock.ExitWriteLock(); }
+    }
+    private void SetModified<T>(ref T field, T value)
     {
         _lock.EnterWriteLock();
         try
@@ -129,6 +137,8 @@ public partial class GameObject : IMessageTarget, ISessionProvider
         }
         finally { _lock.ExitWriteLock(); }
     }
+    // Guarded-set core for the check-set-dirty setters below: assigns and marks
+    // modified only when the value actually changes.
 
     // --- scoped lock helpers (private lock with scoped read/write helpers) ---
     public IDisposable ReadScope()
@@ -147,39 +157,103 @@ public partial class GameObject : IMessageTarget, ISessionProvider
     // instance already sitting in a HashSet/Dictionary stays findable under
     // its construction-time hash. Fresh load-path re-keying goes through
     // SetIdRaw (which does move the snapshot, before first hashing).
-    public int Id { get => Read(() => _id); set => SetIfChanged(ref _id, value); }
-    public virtual string Name { get => Read(() => _name); set => SetIfChanged(ref _name, value); }
-    public string Desc { get => Read(() => _desc); set => SetIfChanged(ref _desc, value); }
-    public string DisplayName { get => Read(() => _displayName); set => SetIfChanged(ref _displayName, value); }
-    public virtual string Symbol { get => Read(() => _symbol); set => SetIfChanged(ref _symbol, value); }
-    public string MoveVerb { get => Read(() => _moveVerb); set => Write(() => { _moveVerb = value; _flags.IsModified = true; }); }
-    public Privilege PrivilegeLevel { get => Read(() => _privilege); set => SetIfChanged(ref _privilege, value); }
-    public bool IsPc { get => Read(() => _flags.IsPc); set => SetFlag(() => _flags.IsPc, v => _flags.IsPc = v, value); }
-    public bool IsNpc { get => Read(() => _flags.IsNpc); set => SetFlag(() => _flags.IsNpc, v => _flags.IsNpc = v, value); }
-    public bool IsItem { get => Read(() => _flags.IsItem); set => SetFlag(() => _flags.IsItem, v => _flags.IsItem = v, value); }
-    public bool IsMapable { get => Read(() => _flags.IsMapable); set => Write(() => { _flags.IsMapable = value; _flags.IsModified = true; }); }
-    public bool IsContainer { get => Read(() => _flags.IsContainer); set => SetFlag(() => _flags.IsContainer, v => _flags.IsContainer = v, value); }
-    public bool IsScript { get => Read(() => _flags.IsScript); set => SetFlag(() => _flags.IsScript, v => _flags.IsScript = v, value); }
-    public virtual bool IsTickable { get => Read(() => _flags.IsTickable); set => SetFlag(() => _flags.IsTickable, v => _flags.IsTickable = v, value); }
-    public bool IsAccount { get => Read(() => _flags.IsAccount); set => SetFlag(() => _flags.IsAccount, v => _flags.IsAccount = v, value); }
-    public bool IsChannel { get => Read(() => _flags.IsChannel); set => SetFlag(() => _flags.IsChannel, v => _flags.IsChannel = v, value); }
-    public bool IsNode { get => Read(() => _flags.IsNode); set => SetFlag(() => _flags.IsNode, v => _flags.IsNode = v, value); }
-    public bool IsModified { get => Read(() => _flags.IsModified); set => Write(() => _flags.IsModified = value); }
-    public virtual bool IsDeleted { get => Read(() => _flags.IsDeleted); set => SetFlag(() => _flags.IsDeleted, v => _flags.IsDeleted = v, value); }
+    public int Id { get => Read(ref _id); set => SetModified(ref _id, value); }
+    public virtual string Name { get => Read(ref _name); set => SetModified(ref _name, value); }
+    public string Desc { get => Read(ref _desc); set => SetModified(ref _desc, value); }
+    public string DisplayName { get => Read(ref _displayName); set => SetModified(ref _displayName, value); }
+    public virtual string Symbol { get => Read(ref _symbol); set => SetModified(ref _symbol, value); }
+    public string MoveVerb { get => Read(ref _moveVerb); set => Write(() => { _moveVerb = value; _flags.IsModified = true; }); }
+    public Privilege PrivilegeLevel { get => Read(ref _privilege); set => SetModified(ref _privilege, value); }
+    public bool IsPc
+    {
+        get { _lock.EnterReadLock(); try { return _flags.IsPc; } finally { _lock.ExitReadLock(); } }
+        set { _lock.EnterWriteLock(); try { if (_flags.IsPc != value) { _flags.IsPc = value; _flags.IsModified = true; } } finally { _lock.ExitWriteLock(); } }
+    }
+    public bool IsNpc
+    {
+        get { _lock.EnterReadLock(); try { return _flags.IsNpc; } finally { _lock.ExitReadLock(); } }
+        set { _lock.EnterWriteLock(); try { if (_flags.IsNpc != value) { _flags.IsNpc = value; _flags.IsModified = true; } } finally { _lock.ExitWriteLock(); } }
+    }
+    public bool IsItem
+    {
+        get { _lock.EnterReadLock(); try { return _flags.IsItem; } finally { _lock.ExitReadLock(); } }
+        set { _lock.EnterWriteLock(); try { if (_flags.IsItem != value) { _flags.IsItem = value; _flags.IsModified = true; } } finally { _lock.ExitWriteLock(); } }
+    }
+    public bool IsMapable
+    {
+        get { _lock.EnterReadLock(); try { return _flags.IsMapable; } finally { _lock.ExitReadLock(); } }
+        set => Write(() => { _flags.IsMapable = value; _flags.IsModified = true; });
+    }
+    public bool IsContainer
+    {
+        get { _lock.EnterReadLock(); try { return _flags.IsContainer; } finally { _lock.ExitReadLock(); } }
+        set { _lock.EnterWriteLock(); try { if (_flags.IsContainer != value) { _flags.IsContainer = value; _flags.IsModified = true; } } finally { _lock.ExitWriteLock(); } }
+    }
+    public bool IsScript
+    {
+        get { _lock.EnterReadLock(); try { return _flags.IsScript; } finally { _lock.ExitReadLock(); } }
+        set { _lock.EnterWriteLock(); try { if (_flags.IsScript != value) { _flags.IsScript = value; _flags.IsModified = true; } } finally { _lock.ExitWriteLock(); } }
+    }
+    public virtual bool IsTickable
+    {
+        get { _lock.EnterReadLock(); try { return _flags.IsTickable; } finally { _lock.ExitReadLock(); } }
+        set { _lock.EnterWriteLock(); try { if (_flags.IsTickable != value) { _flags.IsTickable = value; _flags.IsModified = true; } } finally { _lock.ExitWriteLock(); } }
+    }
+    public bool IsAccount
+    {
+        get { _lock.EnterReadLock(); try { return _flags.IsAccount; } finally { _lock.ExitReadLock(); } }
+        set { _lock.EnterWriteLock(); try { if (_flags.IsAccount != value) { _flags.IsAccount = value; _flags.IsModified = true; } } finally { _lock.ExitWriteLock(); } }
+    }
+    public bool IsChannel
+    {
+        get { _lock.EnterReadLock(); try { return _flags.IsChannel; } finally { _lock.ExitReadLock(); } }
+        set { _lock.EnterWriteLock(); try { if (_flags.IsChannel != value) { _flags.IsChannel = value; _flags.IsModified = true; } } finally { _lock.ExitWriteLock(); } }
+    }
+    public bool IsNode
+    {
+        get { _lock.EnterReadLock(); try { return _flags.IsNode; } finally { _lock.ExitReadLock(); } }
+        set { _lock.EnterWriteLock(); try { if (_flags.IsNode != value) { _flags.IsNode = value; _flags.IsModified = true; } } finally { _lock.ExitWriteLock(); } }
+    }
+    public bool IsModified
+    {
+        get { _lock.EnterReadLock(); try { return _flags.IsModified; } finally { _lock.ExitReadLock(); } }
+        set => Write(() => _flags.IsModified = value);
+    }
+    public virtual bool IsDeleted
+    {
+        get { _lock.EnterReadLock(); try { return _flags.IsDeleted; } finally { _lock.ExitReadLock(); } }
+        set { _lock.EnterWriteLock(); try { if (_flags.IsDeleted != value) { _flags.IsDeleted = value; _flags.IsModified = true; } } finally { _lock.ExitWriteLock(); } }
+    }
 
-    public bool IsConnected { get => Read(() => _flags.IsConnected); set => SetFlag(() => _flags.IsConnected, v => _flags.IsConnected = v, value); }
-    public bool IsTemporary { get => Read(() => _flags.IsTemporary); set => SetFlag(() => _flags.IsTemporary, v => _flags.IsTemporary = v, value); }
-    public bool IsBanned { get => Read(() => _flags.IsBanned); set => SetFlag(() => _flags.IsBanned, v => _flags.IsBanned = v, value); }
-    public bool CanHear { get => Read(() => _flags.CanHear); set => SetFlag(() => _flags.CanHear, v => _flags.CanHear = v, value); }
-    public bool Quelled { get => Read(() => _quelled); set => Write(() => { _quelled = value; _flags.IsModified = true; }); }
-    public bool MapEnabled { get => Read(() => _mapEnabled); set => Write(() => { _mapEnabled = value; _flags.IsModified = true; }); }
+    public bool IsConnected
+    {
+        get { _lock.EnterReadLock(); try { return _flags.IsConnected; } finally { _lock.ExitReadLock(); } }
+        set { _lock.EnterWriteLock(); try { if (_flags.IsConnected != value) { _flags.IsConnected = value; _flags.IsModified = true; } } finally { _lock.ExitWriteLock(); } }
+    }
+    public bool IsTemporary
+    {
+        get { _lock.EnterReadLock(); try { return _flags.IsTemporary; } finally { _lock.ExitReadLock(); } }
+        set { _lock.EnterWriteLock(); try { if (_flags.IsTemporary != value) { _flags.IsTemporary = value; _flags.IsModified = true; } } finally { _lock.ExitWriteLock(); } }
+    }
+    public bool IsBanned
+    {
+        get { _lock.EnterReadLock(); try { return _flags.IsBanned; } finally { _lock.ExitReadLock(); } }
+        set { _lock.EnterWriteLock(); try { if (_flags.IsBanned != value) { _flags.IsBanned = value; _flags.IsModified = true; } } finally { _lock.ExitWriteLock(); } }
+    }
+    public bool CanHear
+    {
+        get { _lock.EnterReadLock(); try { return _flags.CanHear; } finally { _lock.ExitReadLock(); } }
+        set { _lock.EnterWriteLock(); try { if (_flags.CanHear != value) { _flags.CanHear = value; _flags.IsModified = true; } } finally { _lock.ExitWriteLock(); } }
+    }
+    public bool Quelled { get => Read(ref _quelled); set => Write(() => { _quelled = value; _flags.IsModified = true; }); }
+    public bool MapEnabled { get => Read(ref _mapEnabled); set => Write(() => { _mapEnabled = value; _flags.IsModified = true; }); }
     // Atomic read-modify-write for the map toggle: two concurrent toggles
     // must not both read the same value and write it back.
     // Returns the new value.
     public bool ToggleMapEnabled() => Write(() => { _mapEnabled = !_mapEnabled; _flags.IsModified = true; return _mapEnabled; });
-    public double? LastMapTime { get => Read(() => _lastMapTime); set => Write(() => _lastMapTime = value); }
-    public string Gender { get => Read(() => _gender); set => SetIfChanged(ref _gender, value); }
-    public virtual double TickSeconds { get => Read(() => _tickSeconds); set => Write(() => { _tickSeconds = value; _flags.IsModified = true; }); }
+    public double? LastMapTime { get => Read(ref _lastMapTime); set => Write(() => _lastMapTime = value); }
+    public string Gender { get => Read(ref _gender); set => SetModified(ref _gender, value); }
+    public virtual double TickSeconds { get => Read(ref _tickSeconds); set => Write(() => { _tickSeconds = value; _flags.IsModified = true; }); }
 
     public virtual Dictionary<(int X, int Y), string> AtPreMapRender(Dictionary<(int X, int Y), string> grid)
     {
@@ -268,10 +342,10 @@ public partial class GameObject : IMessageTarget, ISessionProvider
     }
     public virtual void AtDesc(GameObject? looker = null) => Hookable(HookName.AtDesc, () => 0, looker);
     public virtual string AtPreSay(string message) => Hookable(HookName.AtPreSay, () => message, message);
-    public LocationRef Location { get => Read(() => _location); set => Write(() => { _location = value; _flags.IsModified = true; }); }
-    public LocationRef Home { get => Read(() => _home); set => Write(() => { _home = value; _flags.IsModified = true; }); }
+    public LocationRef Location { get => Read(ref _location); set => Write(() => { _location = value; _flags.IsModified = true; }); }
+    public LocationRef Home { get => Read(ref _home); set => Write(() => { _home = value; _flags.IsModified = true; }); }
     private Session? _session;
-    public Session? Session { get => Read(() => _session); set => Write(() => _session = value); }
+    public Session? Session { get => Read(ref _session); set => Set(ref _session, value); }
     public double SecondsPlayed
     {
         get => Read(() =>
@@ -287,21 +361,37 @@ public partial class GameObject : IMessageTarget, ISessionProvider
         });
         set => Write(() => _secondsPlayed = value);
     }
-    internal double RawSecondsPlayed { get => Read(() => _secondsPlayed); set => Write(() => _secondsPlayed = value); }
+    internal double RawSecondsPlayed { get => Read(ref _secondsPlayed); set => Set(ref _secondsPlayed, value); }
     // Atomic add for disconnect accounting: the old get-plus-set split
     // two holds and lost updates under concurrent disconnects.
     public void AddSecondsPlayed(double delta) => Write(() => _secondsPlayed += delta);
-    public bool NoFollow { get => Read(() => _noFollow); set => Write(() => { _noFollow = value; _flags.IsModified = true; }); }
-    public int? Following { get => Read(() => _following); set => Write(() => { _following = value; _flags.IsModified = true; }); }
+    public bool NoFollow { get => Read(ref _noFollow); set => Write(() => { _noFollow = value; _flags.IsModified = true; }); }
+    public int? Following { get => Read(ref _following); set => Write(() => { _following = value; _flags.IsModified = true; }); }
     // No-lock write for callers that already hold this object's write lock
     // under an ordered multi-acquire (FollowCommand's Id-ordered pair).
     internal void SetFollowingRawNoLock(int? v) { _following = v; _flags.IsModified = true; }
-    public int? GroupChannel { get => Read(() => _groupChannel); set => Write(() => { _groupChannel = value; _flags.IsModified = true; }); }
-    public CmdSet? InternalCmdSet { get => Read(() => _internalCmdSet); set => Write(() => _internalCmdSet = value); }
-    public CmdSet? ExternalCmdSet { get => Read(() => _externalCmdSet); set => Write(() => _externalCmdSet = value); }
+    public int? GroupChannel { get => Read(ref _groupChannel); set => Write(() => { _groupChannel = value; _flags.IsModified = true; }); }
+    public CmdSet? InternalCmdSet { get => Read(ref _internalCmdSet); set => Set(ref _internalCmdSet, value); }
+    public CmdSet? ExternalCmdSet { get => Read(ref _externalCmdSet); set => Set(ref _externalCmdSet, value); }
 
-    public bool IsSuperUser => Read(() => _privilege >= Privilege.Admin && !_quelled);
-    public bool IsBuilder => Read(() => _privilege >= Privilege.Builder && !_quelled);
+    public bool IsSuperUser
+    {
+        get
+        {
+            _lock.EnterReadLock();
+            try { return _privilege >= Privilege.Admin && !_quelled; }
+            finally { _lock.ExitReadLock(); }
+        }
+    }
+    public bool IsBuilder
+    {
+        get
+        {
+            _lock.EnterReadLock();
+            try { return _privilege >= Privilege.Builder && !_quelled; }
+            finally { _lock.ExitReadLock(); }
+        }
+    }
 
     // snapshots for collections
     public List<string> Aliases
@@ -343,7 +433,7 @@ public partial class GameObject : IMessageTarget, ISessionProvider
     // the hash, so mutating Id after hash-container insertion keeps the
     // member findable. Same-Id instances arranged before first hashing
     // (Create/load/duplicate patterns) hash equal as before.
-    public override int GetHashCode() => Read(() => _hashCache);
+    public override int GetHashCode() => Read(ref _hashCache);
 
     // ==/!= use the same Id value-equality as Equals (nodes.py:85-93),
     // so same-Id reload instances compare equal instead of falling back to
@@ -560,11 +650,13 @@ public partial class GameObject : IMessageTarget, ISessionProvider
         if (Id != -1 && accessingObj.Id == Id && (lockName == "delete" || lockName == "get"))
             return false;
         if (accessingObj.IsSuperUser) return true;
-        List<LockEntry> snapshot;
-        using (ReadScope())
+        IReadOnlyList<LockEntry> snapshot;
+        _lock.EnterReadLock();
+        try
         {
             if (!_lockTable.TrySnapshot(lockName, out snapshot)) return true;
         }
+        finally { _lock.ExitReadLock(); }
         foreach (var entry in snapshot)
         {
             bool ok;
@@ -689,7 +781,7 @@ public partial class GameObject : IMessageTarget, ISessionProvider
 
 // delegate to ContentUtils.Search with ObjectRegistry resolver
     public virtual List<GameObject> Search(string query, bool recursive = true, GameObject? looker = null)
-        => ContentUtils.Search(this, query, id => Globals.ObjectRegistry.Get(id).FirstOrDefault(), recursive, looker ?? this);
+        => ContentUtils.Search(this, query, static id => Globals.ObjectRegistry.GetSingle(id), recursive, looker ?? this);
 
     /// <summary>
     /// Reconnects location/home already via LocationRef, re-registers tick, reinstalls script hooks, calls at_init.

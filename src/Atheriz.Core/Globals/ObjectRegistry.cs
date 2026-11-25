@@ -1,3 +1,4 @@
+using System.Buffers;
 using Atheriz.Core.Persistence;
 using Atheriz.Core.Persistence.Dto;
 using Atheriz.Core.Persistence.Entities;
@@ -97,9 +98,53 @@ public static class ObjectRegistry
     // --- core registry ---
     public static List<GameObject> FilterBy(Func<GameObject, bool> predicate)
     {
-        List<GameObject> snap;
-        lock (AllLock) { snap = AllObjects.Values.ToList(); }
-        return snap.Where(predicate).ToList();
+        ArgumentNullException.ThrowIfNull(predicate);
+        GameObject[] snapshot;
+        int count;
+        lock (AllLock)
+        {
+            count = AllObjects.Count;
+            snapshot = ArrayPool<GameObject>.Shared.Rent(count);
+            AllObjects.Values.CopyTo(snapshot, 0);
+        }
+        try
+        {
+            List<GameObject> matches = [];
+            for (int i = 0; i < count; i++)
+                if (predicate(snapshot[i])) matches.Add(snapshot[i]);
+            return matches;
+        }
+        finally
+        {
+            ArrayPool<GameObject>.Shared.Return(snapshot, clearArray: true);
+        }
+    }
+
+    /// <summary>
+    /// Returns the first registry-order object accepted by <paramref name="predicate"/>.
+    /// The predicate runs outside the registry lock, over a private snapshot.
+    /// </summary>
+    public static GameObject? FindFirst(Func<GameObject, bool> predicate)
+    {
+        ArgumentNullException.ThrowIfNull(predicate);
+        GameObject[] snapshot;
+        int count;
+        lock (AllLock)
+        {
+            count = AllObjects.Count;
+            snapshot = ArrayPool<GameObject>.Shared.Rent(count);
+            AllObjects.Values.CopyTo(snapshot, 0);
+        }
+        try
+        {
+            for (int i = 0; i < count; i++)
+                if (predicate(snapshot[i])) return snapshot[i];
+            return null;
+        }
+        finally
+        {
+            ArrayPool<GameObject>.Shared.Return(snapshot, clearArray: true);
+        }
     }
 
     // coord→node resolution. Prefers the O(1) NodeHandler area/grid/(x,y)
@@ -114,11 +159,7 @@ public static class ObjectRegistry
             if (indexed is not null) return indexed;
         }
         catch (Exception logEx) { AtherizLogger.LogDebug($"Suppressed ObjectRegistry.FindNodeByCoord index lookup: {logEx.Message}", "ObjectRegistry"); }
-        List<GameObject> snap;
-        lock (AllLock) { snap = AllObjects.Values.ToList(); }
-        foreach (var o in snap)
-            if (o is Node n && n.Coord.Equals(coord)) return n;
-        return null;
+        return FindFirst(o => o is Node n && n.Coord.Equals(coord)) as Node;
     }
 
     public static List<GameObject> GetByTag(object tag, bool all = false)

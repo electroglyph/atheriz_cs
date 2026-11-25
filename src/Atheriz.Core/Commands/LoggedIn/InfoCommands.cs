@@ -95,7 +95,7 @@ public sealed class DrawCommand : Command
             ["legend"] = new List<JsonElement>(),
             ["playerSymbol"] = plain
         };
-        if (mi.PreGrid.Count > 0)
+        if (mi.PreGridCount > 0)
         {
             mi.PreRender();
         }

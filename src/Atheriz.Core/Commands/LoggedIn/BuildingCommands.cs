@@ -126,15 +126,11 @@ public sealed class BuildCommand : BuilderCommand
     internal static (bool N, bool S, bool E, bool W) GetRoomDirsShared(MapInfo mi, (int X, int Y) coord)
     {
         var settings = AtherizSettings.Global;
-        bool nn = false, ss = false, ee = false, ww = false;
-        // Single snapshot under the info read lock (a second access
-        // would re-enter the NoRecursion lock).
-        var pre = mi.PreGrid;
-        if (pre.TryGetValue((coord.X, coord.Y + 1), out var v) && v == settings.RoomPlaceholder) nn = true;
-        if (pre.TryGetValue((coord.X, coord.Y - 1), out v) && v == settings.RoomPlaceholder) ss = true;
-        if (pre.TryGetValue((coord.X + 1, coord.Y), out v) && v == settings.RoomPlaceholder) ee = true;
-        if (pre.TryGetValue((coord.X - 1, coord.Y), out v) && v == settings.RoomPlaceholder) ww = true;
-        return (nn, ss, ee, ww);
+        var neighbors = mi.GetNeighborValues(coord);
+        return (neighbors.North == settings.RoomPlaceholder,
+            neighbors.South == settings.RoomPlaceholder,
+            neighbors.East == settings.RoomPlaceholder,
+            neighbors.West == settings.RoomPlaceholder);
     }
 
     internal static void EnsureLinksShared(NodeHandler nh, Node node, bool nn, bool ss, bool ee, bool ww)
@@ -581,14 +577,13 @@ public sealed class DigCommand : BuilderCommand
     {
         ArgumentNullException.ThrowIfNull(mi);
         var sset = AtherizSettings.Global;
-        var pre = mi.PreGrid;
-        if (pre.TryGetValue(cell, out var raw))
+        if (mi.TryGetPreCell(cell, out var raw))
         {
             var core = GameUtils.StripAnsi(raw);
             if (core.Length == 0) return false;
             return ClassifyDigCell(core, sset) != "other";
         }
-        return mi.PostGrid.ContainsKey(cell);
+        return mi.HasPostCell(cell);
     }
 
     // Wall placeholder (with any color wrapper) to stamp for the new
@@ -712,7 +707,7 @@ public sealed class DigCommand : BuilderCommand
         ArgumentNullException.ThrowIfNull(mi);
         ArgumentNullException.ThrowIfNull(glyphs);
         if (glyphs.Length == 0) throw new ArgumentException("Glyph set must not be empty.", nameof(glyphs));
-        var existing = mi.LegendEntries.FirstOrDefault(e => e.Desc == label && e.Coord is var cc && cc.HasValue && cc.Value == cell);
+        var existing = mi.FindLegendEntry(label, cell);
         if (existing is not null) return existing.Symbol ?? "";
         var (prefix, suffix) = DetectWallWrapper(mi);
         string symbol = string.Concat(prefix, glyphs[Random.Shared.Next(glyphs.Length)], suffix);

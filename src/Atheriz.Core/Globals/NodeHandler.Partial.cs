@@ -299,11 +299,12 @@ public partial class NodeHandler
     // a relocated entry landing on an occupied destination is dropped loudly,
     // never silently clobbered. Plain generics, no reflection; the warning
     // text and log scope stay per-caller so both messages are byte-identical.
-    private static void TryInsertFirstWins<TKey, TVal>(Dictionary<TKey, TVal> dst, TKey key, TVal value, string warnMsg, string logScope)
+    private static bool TryInsertFirstWins<TKey, TVal>(Dictionary<TKey, TVal> dst, TKey key, TVal value, string warnMsg, string logScope)
         where TKey : notnull
     {
-        if (!dst.TryAdd(key, value))
-            try { AtherizLogger.LogWarning(warnMsg); } catch (Exception logEx) { AtherizLogger.LogDebug($"Suppressed NodeHandler.{logScope}: {logEx.Message}", "NodeHandler"); }
+        if (dst.TryAdd(key, value)) return true;
+        try { AtherizLogger.LogWarning(warnMsg); } catch (Exception logEx) { AtherizLogger.LogDebug($"Suppressed NodeHandler.{logScope}: {logEx.Message}", "NodeHandler"); }
+        return false;
     }
     public void RemapDoors(Dictionary<Coord, Coord> oldToNewFull, Dictionary<(int,int),(int,int)> remap)
     {
@@ -390,14 +391,20 @@ public partial class NodeHandler
         try
         {
             // Snapshot the caller dict: it may be mutated concurrently, and
-            // half a remap must never persist .
+            // half a remap must never persist.
             var moves = oldToNewFull.ToList();
+            if (moves.Count == 0) return;
+
             // Stale-from drop: ApplyMoves re-adds cross-area edges with fresh
-            // From coords right after this call; without dest-keyed overwrite
-            // the old (from,to) generation would survive alongside .
-            foreach (var (oldFrom, _) in moves)
+            // From coords right after this call. One scan replaces one full
+            // transition scan per moved source.
+            var movedSources = new HashSet<Coord>(moves.Select(m => m.Key));
+            List<(Coord From, Coord To)>? staleFrom = null;
+            foreach (var key in _transitions.Keys)
+                if (movedSources.Contains(key.From)) (staleFrom ??= []).Add(key);
+            if (staleFrom is not null)
             {
-                foreach (var key in _transitions.Keys.Where(k => k.From.Equals(oldFrom)).ToList())
+                foreach (var key in staleFrom)
                 {
                     _transitions.Remove(key);
                     _removedTrans.Add(key);
@@ -405,24 +412,46 @@ public partial class NodeHandler
                     _transGen++;
                 }
             }
+
+            // Index the surviving edges by destination once. Relocated edges
+            // join a later bucket only when that destination still has a move
+            // to process, preserving chained remaps in caller order.
+            var byDestination = new Dictionary<Coord, List<KeyValuePair<(Coord From, Coord To), Transition>>>();
+            foreach (var kv in _transitions)
+            {
+                if (!byDestination.TryGetValue(kv.Key.To, out var bucket))
+                    byDestination[kv.Key.To] = bucket = [];
+                bucket.Add(kv);
+            }
+            var remainingDestinations = new HashSet<Coord>(moves.Select(m => m.Key));
             foreach (var (oldFull, newFull) in moves)
             {
-                foreach (var key in _transitions.Keys.Where(k => k.To.Equals(oldFull)).ToList())
+                remainingDestinations.Remove(oldFull);
+                if (!byDestination.TryGetValue(oldFull, out var pending)) continue;
+                byDestination.Remove(oldFull);
+                foreach (var kv in pending)
                 {
-                    var trans = _transitions[key];
+                    var key = kv.Key;
+                    var trans = kv.Value;
                     _transitions.Remove(key);
                     trans.Lock.EnterWriteLock();
                     try { trans.ToCoord = newFull; } finally { trans.Lock.ExitWriteLock(); }
                     var newKey = (trans.FromCoord, newFull);
                     // Never silently clobber a pre-existing destination edge:
                     // first-wins, the dropped relocation is logged loudly.
-                    TryInsertFirstWins(_transitions, newKey, trans,
+                    bool inserted = TryInsertFirstWins(_transitions, newKey, trans,
                         $"RemapTransitions: dropping relocated edge to {newFull} (destination already has one).",
                         "RemapTransitions");
                     _modified2 = true;
                     _transGen++;
                     // Old-coord row must die in the DB (see RemapDoors).
                     _removedTrans.Add(key);
+                    if (inserted && remainingDestinations.Contains(newFull))
+                    {
+                        if (!byDestination.TryGetValue(newFull, out var later))
+                            byDestination[newFull] = later = [];
+                        later.Add(new KeyValuePair<(Coord From, Coord To), Transition>(newKey, trans));
+                    }
                 }
             }
         }

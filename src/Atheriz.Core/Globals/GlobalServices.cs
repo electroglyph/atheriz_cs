@@ -178,16 +178,11 @@ public static class GlobalServices
         {
             if (IsLiveServerChannel(_serverChannel)) return _serverChannel;
             _serverChannel = null;
-            var c = ObjectRegistry.FilterBy(o =>
-                o.IsChannel && (o.Name is not null && o.Name.ToLowerInvariant() == "server") && !o.IsDeleted);
-            if (c.Count > 0)
-            {
-                _serverChannel = c[0];
-            }
-            else
+            _serverChannel = ObjectRegistry.FindFirst(o =>
+                o.IsChannel && !o.IsDeleted && (o.Name is not null && o.Name.ToLowerInvariant() == "server"));
+            if (_serverChannel is null)
             {
                 AtherizLogger.LogWarning("Server channel not found.");
-                _serverChannel = null;
             }
             return _serverChannel;
         }

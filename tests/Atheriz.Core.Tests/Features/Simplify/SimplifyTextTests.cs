@@ -520,18 +520,6 @@ public class SmallCoreTypesTests
     }
 
     [Fact]
-    public void ServerEvents_KeepsSnapshotThenScanEarlyExit()
-    {
-        // Snapshot-then-scan with early exit stays: pushing the predicate
-        // into FilterBy would materialize every match instead of stopping
-        // at the first (CharCreateExistenceTests pins this shape).
-        var src = SourceScan.Read("src", "Atheriz.Core", "ServerEvents.cs");
-        Assert.Contains("ObjectRegistry.FilterBy(_ => true)", src);
-        Assert.Contains("if (predicate(o)) return true;", src);
-        Assert.Contains("if (predicate(o)) return o;", src);
-    }
-
-    [Fact]
     public void Conjugate_TablesAreFrozen()
     {
         var src = SourceScan.Read("src", "Atheriz.Core", "Objects", "VerbConjugation", "Conjugate.cs");

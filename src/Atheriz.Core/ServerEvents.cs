@@ -34,20 +34,10 @@ public static class ServerEvents
     // Kept as snapshot-then-scan (not FilterBy(predicate)): the scan
     // early-exits on first match instead of materializing every match.
     private static bool RegistryExists(Func<GameObject, bool> predicate)
-    {
-        var snapshot = ObjectRegistry.FilterBy(_ => true);
-        foreach (var o in snapshot)
-            if (predicate(o)) return true;
-        return false;
-    }
+        => ObjectRegistry.FindFirst(predicate) is not null;
 
     private static GameObject? RegistryFindFirst(Func<GameObject, bool> predicate)
-    {
-        var snapshot = ObjectRegistry.FilterBy(_ => true);
-        foreach (var o in snapshot)
-            if (predicate(o)) return o;
-        return null;
-    }
+        => ObjectRegistry.FindFirst(predicate);
 
     // The optional output mirrors Python's redirect_stdout capture in the
     // /_internal/create_account endpoint: null keeps Console output (CLI/tests).
@@ -61,6 +51,7 @@ public static class ServerEvents
         err = Commands.UnloggedIn.Validation.ValidateCharacterName(charName);
         if (err is not null) { Out(err); return; }
         var existsLc = charName.ToLowerInvariant();
+        var accountNameLc = accountName.ToLowerInvariant();
         // Lock narrowing: the creation lock guards ONLY check-then-insert (registry
         // mutations + race rollback). MoveTo messaging, SaveObjects persistence, console
         // output of the success path, and the hook call all run AFTER the lock releases.
@@ -75,12 +66,12 @@ public static class ServerEvents
         // ~100ms of CPU; holding the global lock across it serializes every
         // concurrent signup (~N x cost). The in-lock path re-checks the hash
         // generation and only re-hashes on rotation (rare).
-        Account? preAcc = RegistryFindFirst(o => o.IsAccount && (o.Name ?? "").ToLowerInvariant() == accountName.ToLowerInvariant() && o is Account) as Account;
+        Account? preAcc = RegistryFindFirst(o => o.IsAccount && o is Account && (o.Name ?? "").ToLowerInvariant() == accountNameLc) as Account;
         string? preHash = preAcc?.PasswordHash;
         bool prePwOk = preAcc is not null && preAcc.CheckPassword(password);
         // C# tests use real Nodes without handler indexing (no mocks), so also consult the live registry.
         Node? home = GlobalServices.GetNodeHandler().GetNode(settings.DefaultHome);
-        home ??= ObjectRegistry.FilterBy(o => o is Node n && n.Coord.Equals(settings.DefaultHome)).FirstOrDefault() as Node;
+        home ??= ObjectRegistry.FindFirst(o => o is Node n && n.Coord.Equals(settings.DefaultHome)) as Node;
         if (home is null)
         {
             Out($"Default home {settings.DefaultHome} not found; aborting char create");
@@ -106,7 +97,7 @@ public static class ServerEvents
         // AddCharacter below need the object, not just existence). The `is
         // Account` clause preserves the old foreach-skip: a non-Account match
         // never wins, and with no Account match creation falls through below.
-        var existing = RegistryFindFirst(o => o.IsAccount && (o.Name ?? "").ToLowerInvariant() == accountName.ToLowerInvariant() && o is Account);
+        var existing = RegistryFindFirst(o => o.IsAccount && o is Account && (o.Name ?? "").ToLowerInvariant() == accountNameLc);
         if (existing is Account acc)
         {
             // Reuse either result when the stored hash generation is unchanged.

@@ -361,11 +361,13 @@ public class Door
     {
         if (caller is null) return false;
         if (caller.IsSuperUser) return true;
-        List<LockEntry> snap;
-        using (ReadScope())
+        IReadOnlyList<LockEntry> snap;
+        _lock.EnterReadLock();
+        try
         {
             if (!_lockTable.TrySnapshot(lockName, out snap)) return true;
         }
+        finally { _lock.ExitReadLock(); }
         foreach (var entry in snap)
         {
             bool ok;
