@@ -64,6 +64,28 @@ public sealed partial class TypedHookRegistrationTests
     }
 
     [Fact]
+    public void GeneratedScriptHook_NullableEnumOptionalArgument_UsesDeclaredDefaultWhenOmitted()
+    {
+        var child = new GameObject();
+        var script = new NullableEnumOptionalHookScript();
+        script.InstallHooks(child);
+
+        Assert.Equal(7, child.Hookable<int>("at_nullable_enum_optional", () => 7));
+        Assert.Equal(OptionalHookEnum.Selected, script.Seen);
+    }
+
+    [Fact]
+    public void GeneratedScriptHook_NullableEnumOptionalArgument_AcceptsExplicitValue()
+    {
+        var child = new GameObject();
+        var script = new NullableEnumOptionalHookScript();
+        script.InstallHooks(child);
+
+        Assert.Equal(7, child.Hookable<int>("at_nullable_enum_optional", () => 7, OptionalHookEnum.None));
+        Assert.Equal(OptionalHookEnum.None, script.Seen);
+    }
+
+    [Fact]
     public void RemoveHooks_PascalCaseEngineHook_DetachesInstalledHook()
     {
         var child = new GameObject();
@@ -148,6 +170,20 @@ internal sealed partial class OptionalHookScript : Script
 {
     public string? Seen;
     [Before] public void at_optional(string? value = "fallback") => Seen = value;
+}
+
+internal enum OptionalHookEnum
+{
+    None = 0,
+    Selected = 7,
+}
+
+internal sealed partial class NullableEnumOptionalHookScript : Script
+{
+    public OptionalHookEnum? Seen { get; private set; }
+
+    [Before]
+    public void at_nullable_enum_optional(OptionalHookEnum? value = OptionalHookEnum.Selected) => Seen = value;
 }
 
 internal sealed partial class PascalHookScript : Script

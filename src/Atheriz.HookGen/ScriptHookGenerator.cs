@@ -182,15 +182,21 @@ public sealed class ScriptHookGenerator : IIncrementalGenerator
     {
         if (!parameter.IsOptional) return "null";
         object? value = parameter.ExplicitDefaultValue;
+        ITypeSymbol type = parameter.Type;
+        ITypeSymbol valueType = type is INamedTypeSymbol
+        {
+            OriginalDefinition.SpecialType: SpecialType.System_Nullable_T,
+            TypeArguments.Length: 1,
+        } nullable ? nullable.TypeArguments[0] : type;
         if (value is null)
-            return parameter.Type.IsReferenceType
-                || parameter.Type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
+            return type.IsReferenceType
+                || type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
                 ? "null"
-                : $"default({parameter.Type.ToDisplayString(TypeFormat)})";
+                : $"default({type.ToDisplayString(TypeFormat)})";
         string literal = FormatLiteral(value)
-            ?? $"default({parameter.Type.ToDisplayString(TypeFormat)})";
-        if (parameter.Type.TypeKind == TypeKind.Enum)
-            return $"({parameter.Type.ToDisplayString(TypeFormat)}){literal}";
+            ?? $"default({type.ToDisplayString(TypeFormat)})";
+        if (valueType.TypeKind == TypeKind.Enum)
+            return $"({type.ToDisplayString(TypeFormat)}){literal}";
         return literal;
     }
 
