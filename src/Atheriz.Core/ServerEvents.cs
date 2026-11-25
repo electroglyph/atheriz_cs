@@ -109,11 +109,13 @@ public static class ServerEvents
         var existing = RegistryFindFirst(o => o.IsAccount && (o.Name ?? "").ToLowerInvariant() == accountName.ToLowerInvariant() && o is Account);
         if (existing is Account acc)
         {
-            // Fast path: the password was verified pre-lock against
-            // this same hash generation — no second PBKDF2 under the lock.
-            // A rotation landing in between falls back to an in-lock verify.
-            bool pwOk = prePwOk && preHash is not null && acc.PasswordHash == preHash;
-            if (!pwOk && !acc.CheckPassword(password))
+            // Reuse either result when the stored hash generation is unchanged.
+            // Only a password rotation during the pre-check requires another
+            // PBKDF2, and that rare path still verifies under the lock.
+            bool pwOk = preHash is not null && acc.PasswordHash == preHash
+                ? prePwOk
+                : acc.CheckPassword(password);
+            if (!pwOk)
             {
                 failMsg = $"Account '{accountName}' already exists with a different password...";
                 return;

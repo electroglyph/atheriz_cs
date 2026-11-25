@@ -4,6 +4,12 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [Unreleased] - 2026-11-25
+
+### Engine
+
+- Character creation reuses pre-lock password verification for rejected passwords instead of hashing them again under the serialized creation lock.
+
 ## [0.50.0.0] - 2026-11-20
 
 - `dig` up/down now copies the wall style of the destination level. A

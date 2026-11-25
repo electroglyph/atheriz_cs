@@ -147,35 +147,48 @@ public sealed class ThreadSafetyRegression3Tests
         finally { NodeHandler.SetCurrent(null); }
     }
 
-    // Concurrent wrong-password signups parallelize past PBKDF2.
+    // A failed password check is as reusable as a successful one while the
+    // stored hash is unchanged. Compare wrong-password attempts with the
+    // same attempts stopped by the character cap: both hash once, and only
+    // the broken path performs a second PBKDF2 under the creation lock.
     [Fact]
-    public async Task AtCharCreate_ConcurrentWrongPassword_Parallelizes()
+    public async Task AtCharCreate_ConcurrentWrongPassword_DoesNotRehashUnderCreationLock()
     {
         using var env = GlobalTestEnv.Enter();
-        var home = new Node(AtherizSettings.Global.DefaultHome);
-        try { ObjectRegistry.AddObject(home); } catch { }
-        var setupOut = new StringWriter();
-        ServerEvents.AtCharCreate("f6acc", "F6Owner", "password123", setupOut);
-        var sw = new StringWriter();
-        var sw2 = new Stopwatch();
-        sw2.Start();
-        ServerEvents.AtCharCreate("f6acc", "F6Solo", "wrongpass123", sw);
-        sw2.Stop();
-        double unit = Math.Max(sw2.Elapsed.TotalMilliseconds, 1);
-        using var barrier = new Barrier(8);
-        var tasks = Enumerable.Range(0, 8).Select(i => Task.Run(() =>
+        var settings = new AtherizSettings { MaxCharacters = 1 };
+        var home = new Node(settings.DefaultHome);
+        ObjectRegistry.AddObject(home);
+        var account = Account.Create("f6acc", "password123");
+        var owner = GameObject.Create("F6Owner", isPc: true);
+        ObjectRegistry.AddObject(owner);
+        account.AddCharacter(owner);
+        // Resolve the ambient node handler before measuring either path.
+        _ = GlobalServices.GetNodeHandler();
+        ServerEvents.AtCharCreate("f6acc", "F6WarmWrong", "wrongpass123", TextWriter.Null, settings);
+        ServerEvents.AtCharCreate("f6acc", "F6WarmRight", "password123", TextWriter.Null, settings);
+
+        async Task<(double Milliseconds, string[] Messages)> MeasureConcurrent(string password, string prefix)
         {
-            var name = $"F6User{(char)('A' + i)}";
-            barrier.SignalAndWait();
-            ServerEvents.AtCharCreate("f6acc", name, "wrongpass123", TextWriter.Null);
-        })).ToArray();
-        var wall = Stopwatch.StartNew();
-        await Task.WhenAll(tasks).WaitAsync(TimeSpan.FromSeconds(120));
-        wall.Stop();
-        // Pre-fix the 8 creates serialize at ~N x PBKDF2 (measured 8.1x);
-        // post-fix the hashes run concurrently. 5x keeps margin under load.
-        Assert.True(wall.Elapsed.TotalMilliseconds < 5 * unit,
-            $"wall {wall.Elapsed.TotalMilliseconds:F0}ms vs unit {unit:F0}ms");
+            using var barrier = new Barrier(8);
+            var output = new StringWriter[8];
+            var tasks = Enumerable.Range(0, 8).Select(i => Task.Run(() =>
+            {
+                output[i] = new StringWriter();
+                barrier.SignalAndWait();
+                ServerEvents.AtCharCreate("f6acc", $"{prefix}{i}", password, output[i], settings);
+            })).ToArray();
+            var wall = Stopwatch.StartNew();
+            await Task.WhenAll(tasks).WaitAsync(TimeSpan.FromSeconds(120));
+            wall.Stop();
+            return (wall.Elapsed.TotalMilliseconds, output.Select(w => w.ToString()).ToArray());
+        }
+
+        var correct = await MeasureConcurrent("password123", "F6Cap");
+        var wrong = await MeasureConcurrent("wrongpass123", "F6Wrong");
+        Assert.All(correct.Messages, message => Assert.Contains("already has", message));
+        Assert.All(wrong.Messages, message => Assert.Contains("different password", message));
+        Assert.True(wrong.Milliseconds < 1.5 * correct.Milliseconds,
+            $"wrong-password wall {wrong.Milliseconds:F0}ms vs capped-password wall {correct.Milliseconds:F0}ms");
     }
 
     // A deleted object renders nothing.
