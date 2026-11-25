@@ -177,7 +177,10 @@ public class PortedServerIntegrationTests
             var tokenFile = Path.Combine(gameFolder, "secret", "admin.token");
             Assert.True(File.Exists(tokenFile), "admin.token missing");
             var token = File.ReadAllText(tokenFile).Trim();
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+            // 90 s client budget: the first check in a fresh folder builds
+            // the game host before answering, and the route's own watchdog
+            // answers at 60 s — either way the client must outlive the work.
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(90) };
             var req = new HttpRequestMessage(HttpMethod.Post, $"http://localhost:{port}/_internal/hot_reload");
             req.Headers.Add("X-Admin-Token", token);
             var resp = await http.SendAsync(req);
