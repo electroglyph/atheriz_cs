@@ -1,8 +1,10 @@
 // Expression parser for `$func(arg, kwarg=val)` substitutions in game text,
 // plus director-stance `{key}` formatting (see FuncParserHelpers.SafeFormatMap).
+using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using Atheriz.Core;
 using Atheriz.Core.Objects.VerbConjugation;
 
@@ -19,7 +21,7 @@ namespace Atheriz.Core.Objects;
 /// own callable table; the static <c>Parse</c> is the shared entry used by
 /// <c>GameObject.Msg</c>.
 /// </summary>
-public class FuncParser
+public partial class FuncParser
 {
     public const char StartChar = '$';
     public const char EscapeChar = '\\';
@@ -68,6 +70,16 @@ public class FuncParser
     // static Parse path snapshots under this lock, with a bounded retry for
     // legacy direct writes landing mid-copy.
     private static readonly Lock CallableLock = new();
+    // Shared empty defaults: the static path and empty instance tables reuse
+    // one immutable map instead of allocating an empty dictionary per message.
+    private static readonly FrozenDictionary<string, object?> SharedEmptyDefaults =
+        FrozenDictionary<string, object?>.Empty;
+    // Cached actor snapshot: rebuilt only when the live table differs, so
+    // repeat `$` messages share one read-only copy instead of copying the
+    // table every time. The cached copy is never mutated after publication.
+    private static Dictionary<string, ParserCallable>? _actorSnapshotCache;
+    [GeneratedRegex(@"\{(\w+)\}")]
+    private static partial Regex DirectorKeyRegex();
     // Cooperative custom-$func registration: locked, so pool-thread
     // parses never observe a half-mutated table.
     public static void AddFuncParserCallable(string name, ParserCallable fn)
@@ -96,7 +108,28 @@ public class FuncParser
         {
             try
             {
-                lock (CallableLock) return new Dictionary<string, ParserCallable>(ActorStanceCallables, StringComparer.Ordinal);
+                lock (CallableLock)
+                {
+                    var live = ActorStanceCallables;
+                    var cached = _actorSnapshotCache;
+                    if (cached is not null && cached.Count == live.Count)
+                    {
+                        bool equal = true;
+                        foreach (var kv in live)
+                        {
+                            if (!cached.TryGetValue(kv.Key, out var cv) || !ReferenceEquals(cv, kv.Value))
+                            {
+                                equal = false;
+                                break;
+                            }
+                        }
+                        if (equal)
+                            return cached;
+                    }
+                    var fresh = new Dictionary<string, ParserCallable>(live, StringComparer.Ordinal);
+                    _actorSnapshotCache = fresh;
+                    return fresh;
+                }
             }
             catch (InvalidOperationException) when (attempt < 64) { continue; }
         }
@@ -107,7 +140,7 @@ public class FuncParser
     private readonly char _startChar;
     private readonly char _escapeChar;
     private readonly int _maxNesting;
-    private readonly Dictionary<string, object?> _defaultKwargs;
+    private readonly IReadOnlyDictionary<string, object?> _defaultKwargs;
 
     static FuncParser()
     {
@@ -367,7 +400,10 @@ public class FuncParser
         _startChar = startChar;
         _escapeChar = escapeChar;
         _maxNesting = maxNesting;
-        _defaultKwargs = defaultKwargs is not null ? new Dictionary<string, object?>(defaultKwargs, StringComparer.Ordinal) : new Dictionary<string, object?>(StringComparer.Ordinal);
+        if (defaultKwargs is null || defaultKwargs.Count == 0)
+            _defaultKwargs = SharedEmptyDefaults;
+        else
+            _defaultKwargs = new Dictionary<string, object?>(defaultKwargs, StringComparer.Ordinal);
     }
 
     // Empty table: every `$...` echoes back unparsed.
@@ -392,22 +428,27 @@ public class FuncParser
             if(raiseErrors) throw new ParsingError($"Unknown parsed function '{pf}' (available: {string.Join(", ", callables.Keys.Select(k=>"'"+k+"'"))})");
             return pf.ToString();
         }
-        var argsStr = pf.Args.Select(o=> o?.ToString() ?? "").ToArray();
+        int argCount = pf.Args.Count;
+        var argsStr = new string[argCount];
+        for (int i = 0; i < argCount; i++)
+            argsStr[i] = pf.Args[i]?.ToString() ?? "";
         // Precedence: defaults, then parsed kwargs, then reserved, then funcparser/raise_errors.
-        var merged = new Dictionary<string, object?>(StringComparer.Ordinal);
-        foreach(var kv in defaultKwargs) merged[kv.Key]=kv.Value;
-        foreach(var kv in pf.Kwargs) merged[kv.Key]=kv.Value;
+        // A single string-kwargs map is built directly; the context resolves
+        // the same precedence without a second object-valued merge.
+        int reservedCount = reservedKwargs?.Count ?? 0;
+        var kwargsStr = new Dictionary<string, string>(defaultKwargs.Count + pf.Kwargs.Count + reservedCount + 2, StringComparer.Ordinal);
+        foreach(var kv in defaultKwargs) kwargsStr[kv.Key]=kv.Value?.ToString() ?? "";
+        foreach(var kv in pf.Kwargs) kwargsStr[kv.Key]=kv.Value?.ToString() ?? "";
         // Reserved entries are folded in last so they take precedence.
-        if(reservedKwargs is not null) foreach(var kv in reservedKwargs) merged[kv.Key]=kv.Value;
-        merged["funcparser"]=owner;
-        merged["raise_errors"]=raiseErrors;
-        // Context objects come from the merged kwargs.
+        if(reservedKwargs is not null) foreach(var kv in reservedKwargs) kwargsStr[kv.Key]=kv.Value?.ToString() ?? "";
+        kwargsStr["funcparser"]=owner?.ToString() ?? "";
+        kwargsStr["raise_errors"]=raiseErrors.ToString();
+        // Context objects come from the same precedence chain.
         var ctx = new ParserContext{ RaiseErrors=raiseErrors };
-        if(merged.TryGetValue("caller", out var co) && co is GameObject gco) ctx.Caller=gco;
-        if(merged.TryGetValue("receiver", out var ro) && ro is GameObject gro) ctx.Receiver=gro;
-        if(merged.TryGetValue("mapping", out var mo) && mo is IDictionary<string, object?> md) ctx.Mapping=md;
+        if(TryResolveContextValue("caller", defaultKwargs, pf.Kwargs, reservedKwargs, out var co) && co is GameObject gco) ctx.Caller=gco;
+        if(TryResolveContextValue("receiver", defaultKwargs, pf.Kwargs, reservedKwargs, out var ro) && ro is GameObject gro) ctx.Receiver=gro;
+        if(TryResolveContextValue("mapping", defaultKwargs, pf.Kwargs, reservedKwargs, out var mo) && mo is IDictionary<string, object?> md) ctx.Mapping=md;
         // Callables take string kwargs; live objects travel via the context.
-        var kwargsStr = merged.ToDictionary(kv=>kv.Key, kv=> kv.Value?.ToString() ?? "", StringComparer.Ordinal);
         try
         {
             var ret = func(argsStr, kwargsStr, ctx, pf);
@@ -424,6 +465,18 @@ public class FuncParser
             if(raiseErrors) throw;
             return pf.ToString();
         }
+    }
+
+    private static bool TryResolveContextValue(string key, IReadOnlyDictionary<string, object?> defaults, Dictionary<string, object?> parsed, IDictionary<string, object?>? reserved, out object? value)
+    {
+        if (reserved is not null && reserved.TryGetValue(key, out value))
+            return true;
+        if (parsed.TryGetValue(key, out value))
+            return true;
+        if (defaults.TryGetValue(key, out value))
+            return true;
+        value = null;
+        return false;
     }
 
     // Full parse: renders to a string, or hands back the raw call result when returnStr is false.
@@ -444,10 +497,14 @@ public class FuncParser
     // Convenience overload packing caller/receiver/mapping into reserved kwargs.
     public object? Parse(string? text, GameObject? caller, GameObject? receiver, IDictionary<string, object?>? mapping, bool raiseErrors = false, bool escape = false, bool strip = false, bool returnStr = true)
     {
-        var reserved = new Dictionary<string, object?>(StringComparer.Ordinal);
-        if(caller is not null) reserved["caller"]=caller;
-        if(receiver is not null) reserved["receiver"]=receiver;
-        if(mapping is not null) reserved["mapping"]=mapping;
+        Dictionary<string, object?>? reserved = null;
+        if (caller is not null || receiver is not null || mapping is not null)
+        {
+            reserved = new Dictionary<string, object?>(StringComparer.Ordinal);
+            if(caller is not null) reserved["caller"]=caller;
+            if(receiver is not null) reserved["receiver"]=receiver;
+            if(mapping is not null) reserved["mapping"]=mapping;
+        }
         var res = Parse(text, raiseErrors, escape, strip, returnStr, reserved);
         return res;
     }
@@ -471,25 +528,44 @@ public class FuncParser
         if(hasFunc){
             // Actor-stance `$` pass over a snapshot of the shared static
             // table: game code registering a custom $func mid-parse
-            // must not tear the reader.
-            var reserved = new Dictionary<string, object?>(StringComparer.Ordinal);
-            if(actor is not null) reserved["caller"]=actor;
-            if(receiver is not null) reserved["receiver"]=receiver;
-            if(mapping is not null) reserved["mapping"]=mapping;
-            var obj = ParseInternal(text, raiseErrors, escape, strip, true, reserved, SnapshotActorStanceCallables(), StartChar, EscapeChar, MaxNesting, new Dictionary<string, object?>(StringComparer.Ordinal));
+            // must not tear the reader. The snapshot is shared until the
+            // table changes, and empty defaults are a single immutable map.
+            Dictionary<string, object?>? reserved = null;
+            if(actor is not null || receiver is not null || mapping is not null)
+            {
+                reserved = new Dictionary<string, object?>(StringComparer.Ordinal);
+                if(actor is not null) reserved["caller"]=actor;
+                if(receiver is not null) reserved["receiver"]=receiver;
+                if(mapping is not null) reserved["mapping"]=mapping;
+            }
+            var obj = ParseInternal(text, raiseErrors, escape, strip, true, reserved, SnapshotActorStanceCallables(), StartChar, EscapeChar, MaxNesting, SharedEmptyDefaults);
             afterFunc = obj?.ToString() ?? "";
         }
         if (hasDirector && mapping is not null)
         {
-            var displayMap = new Dictionary<string, object?>(StringComparer.Ordinal);
-            foreach (var kv in mapping) displayMap[kv.Key] = kv.Value is GameObject go ? (receiver is not null ? go.GetDisplayName(receiver) : go.Name) : kv.Value?.ToString() ?? "";
-            var safe = new FuncParserHelpers.SafeFormatMap(displayMap);
-            afterFunc = safe.Format(afterFunc);
+            afterFunc = FormatDirector(afterFunc, mapping, receiver);
         }
         return afterFunc;
     }
     public static string Parse(string? text, IDictionary<string, object?>? mapping, bool raiseErrors = false)
         => Parse(text, null, null, mapping, raiseErrors);
+
+    // Director-stance `{key}` substitution without copying the whole mapping:
+    // each referenced key converts on demand, matching the previous
+    // display-map semantics (GameObject to display name, null to "", missing
+    // to the literal `{key}`).
+    private static string FormatDirector(string template, IDictionary<string, object?> mapping, GameObject? receiver)
+    {
+        return DirectorKeyRegex().Replace(template, m =>
+        {
+            var key = m.Groups[1].Value;
+            if (!mapping.TryGetValue(key, out var v))
+                return m.Value;
+            if (v is GameObject go)
+                return receiver is not null ? go.GetDisplayName(receiver) : go.Name;
+            return v?.ToString() ?? "";
+        });
+    }
 
     // Common engine behind the instance and static entries. Owner is the
     // instance the call came through (null on the static path, which has no
