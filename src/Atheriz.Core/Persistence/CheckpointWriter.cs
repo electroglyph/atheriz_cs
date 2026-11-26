@@ -34,7 +34,6 @@ public static class CheckpointWriter
     {
         ArgumentNullException.ThrowIfNull(settings);
         string savePath = AtherizDbContextFactory.ResolveSavePath(settings);
-        CheckpointJournal.MarkDirty(savePath);
         List<SectionFailure> failures = [];
         var sw = Stopwatch.StartNew();
         // The gate is held for the whole checkpoint: the inner saves re-enter
@@ -42,9 +41,12 @@ public static class CheckpointWriter
         // this a concurrent tick could interleave mid-checkpoint. Bounded
         // take: on timeout the checkpoint still runs without the atomic
         // transaction (degraded mode; the journal still reports failures).
+        // The dirty mark follows the bounded take so it re-enters instead of
+        // hanging past the timeout on an unbounded journal mark.
         bool atomic = DbWriteGate.TryEnter(TimeSpan.FromSeconds(30));
         if (!atomic)
             AtherizLogger.LogWarning($"checkpoint {caller}: gate busy; saving without atomic transaction (journal still detects).");
+        CheckpointJournal.MarkDirty(savePath);
         try
         {
             using var db = AtherizDbContextFactory.CreateForSettings(settings);

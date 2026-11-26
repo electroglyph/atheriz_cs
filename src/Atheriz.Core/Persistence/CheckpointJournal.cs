@@ -30,7 +30,8 @@ public static class CheckpointJournal
     public static bool IsDirty(string? savePath = null)
     {
         savePath ??= ResolveDefaultPath();
-        DbWriteGate.Enter();
+        if (!DbWriteGate.TryEnter(TimeSpan.FromSeconds(30)))
+            throw new TimeoutException("DbWriteGate held for over 30s; refusing to hang the dirty check.");
         try
         {
             using var db = AtherizDbContextFactory.Create(savePath);
@@ -43,10 +44,14 @@ public static class CheckpointJournal
 
     private static void Mark(string savePath, string state)
     {
-        // Gated: the mark is part of the checkpoint write it brackets, and an
-        // un-gated EnsureCreated+upsert here used to race concurrent saves
-        // into SQLITE_BUSY. Re-entrant when called under an outer save gate.
-        DbWriteGate.Enter();
+        // Bounded take: the checkpoint writer holds this gate for the whole
+        // checkpoint, so an unbounded Enter here would hang past the writer's
+        // own bounded TryEnter. Fail loud after 30s instead.
+        if (!DbWriteGate.TryEnter(TimeSpan.FromSeconds(30)))
+        {
+            try { Console.Error.WriteLine($"checkpoint journal {state}-mark failed: DbWriteGate held for over 30s; refusing to hang the save."); } catch (Exception) { }
+            return;
+        }
         try
         {
             using var db = AtherizDbContextFactory.Create(savePath);
@@ -54,7 +59,7 @@ public static class CheckpointJournal
             Upsert(db, state);
         }
         catch (Exception ex) { try { Console.Error.WriteLine($"checkpoint journal {state}-mark failed: {ex.Message}"); } catch (Exception) { } }
-        finally { DbWriteGate.Exit(); }
+        finally { try { DbWriteGate.Exit(); } catch (Exception) { } }
     }
 
     private static void Upsert(AtherizDbContext db, string state)
