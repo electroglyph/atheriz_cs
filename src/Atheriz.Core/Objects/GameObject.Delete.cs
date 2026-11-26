@@ -428,6 +428,26 @@ public partial class GameObject
         catch (Exception logEx) { AtherizLogger.LogDebug($"Suppressed GameObject.TeardownDeleted: {logEx.Message}", "GameObject"); }
         try
         {
+            // Map presence is tracked outside the registry (MapHandler keeps
+            // separate listener/mapable dicts), so the registry delete above
+            // does not clear it: a deleted id would stay rendered. Sweep every
+            // live map; a missing handler or map simply skips.
+            var mh = Globals.GlobalServices.TryGetMapHandler();
+            if (mh is not null)
+            {
+                List<Globals.MapInfo> infos;
+                try { infos = new List<Globals.MapInfo>(mh.Snapshot().Values); }
+                catch (Exception logEx) { AtherizLogger.LogDebug($"Suppressed GameObject.TeardownDeleted: {logEx.Message}", "GameObject"); infos = []; }
+                foreach (var mi in infos)
+                {
+                    try { mi.RemoveListener(obj); } catch (Exception logEx) { AtherizLogger.LogDebug($"Suppressed GameObject.TeardownDeleted: {logEx.Message}", "GameObject"); }
+                    try { mi.RemoveMapable(obj); } catch (Exception logEx) { AtherizLogger.LogDebug($"Suppressed GameObject.TeardownDeleted: {logEx.Message}", "GameObject"); }
+                }
+            }
+        }
+        catch (Exception logEx) { AtherizLogger.LogDebug($"Suppressed GameObject.TeardownDeleted: {logEx.Message}", "GameObject"); }
+        try
+        {
             // Captured before AtDisconnect: the hook nulls obj.Session, so
             // the puppet unwind below must use this handle, not re-read it.
             var sess = obj.Session;
