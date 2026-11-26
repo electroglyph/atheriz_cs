@@ -4,12 +4,6 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
-## [Unreleased]
-
-### Server
-
-- Startup banners now print dialable loopback links (`127.0.0.1`, `[::1]`) instead of the bind-any addresses `0.0.0.0`/`::`, and both URLs are emitted as OSC 8 hyperlinks so the `ws://…/ws` line is clickable in supporting terminals like the `http://…` line already was.
-
 ## [0.51.0.0] - 2026-11-26
 
 ### Engine
@@ -52,6 +46,7 @@ Webclient release notes live in `webclient/CHANGELOG.md`.
 - Server-log streams use a bounded per-viewer queue that drops the oldest buffered lines, so a slow viewer cannot grow memory without bound.
 - Deploying the webclient validates the template and all required build outputs before cleaning, so a failed deploy leaves the working site in place.
 - Generated game projects escape filesystem paths in project references, so engine checkouts containing `&`, `<`, `>`, quotes, or apostrophes still scaffold valid project XML.
+- Startup banners print dialable loopback links (`127.0.0.1`, `[::1]`) instead of the bind-any addresses `0.0.0.0`/`::`, and both URLs are emitted as OSC 8 hyperlinks so the `ws://…/ws` line is clickable in supporting terminals like the `http://…` line already was.
 
 ### Docs
 
