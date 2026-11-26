@@ -261,6 +261,52 @@ public class Session : Atheriz.Core.Commands.ISessionProvider, Atheriz.Core.Comm
                 try
                 {
                     var locRef = puppet.Location;
+                    // Evacuate contents before the puppet id goes away: without
+                    // this a non-temporary item keeps a location naming the
+                    // removed guest id. Temporary children delete with the
+                    // guest; everything else moves to the former room.
+                    try
+                    {
+                        var childIds = puppet.ContentsSnapshot;
+                        if (childIds.Count > 0)
+                        {
+                            GameObject? destination = null;
+                            if (locRef is Atheriz.Core.Persistence.Dto.LocationRef.ObjectLocation ol2)
+                            {
+                                try { destination = Globals.ObjectRegistry.GetSingle(ol2.ObjectId); }
+                                catch (Exception logEx) { AtherizLogger.LogDebug($"Suppressed Session.AtDisconnect: {logEx.Message}", "Session"); }
+                            }
+                            else if (locRef is Atheriz.Core.Persistence.Dto.LocationRef.CoordLocation cl2)
+                            {
+                                try { destination = Globals.ObjectRegistry.FindNodeByCoord(cl2.Coord); }
+                                catch (Exception logEx) { AtherizLogger.LogDebug($"Suppressed Session.AtDisconnect: {logEx.Message}", "Session"); }
+                            }
+                            foreach (var cid in childIds)
+                            {
+                                GameObject? child;
+                                try { child = Globals.ObjectRegistry.GetSingle(cid); }
+                                catch (Exception logEx) { AtherizLogger.LogDebug($"Suppressed Session.AtDisconnect: {logEx.Message}", "Session"); continue; }
+                                if (child is null) continue;
+                                try
+                                {
+                                    if (child.IsTemporary)
+                                    {
+                                        child.Delete(null, true);
+                                    }
+                                    else if (destination is not null)
+                                    {
+                                        child.MoveTo(destination, force: true, announce: false);
+                                    }
+                                    else
+                                    {
+                                        child.MoveToLocation(Atheriz.Core.Persistence.Dto.LocationRef.NullLocation.Instance, force: true, announce: false);
+                                    }
+                                }
+                                catch (Exception logEx) { AtherizLogger.LogDebug($"Suppressed Session.AtDisconnect: {logEx.Message}", "Session"); }
+                            }
+                        }
+                    }
+                    catch (Exception logEx) { AtherizLogger.LogDebug($"Suppressed Session.AtDisconnect: {logEx.Message}", "Session"); }
                     if (locRef is Atheriz.Core.Persistence.Dto.LocationRef.ObjectLocation ol)
                     {
                         var single = Globals.ObjectRegistry.GetSingle(ol.ObjectId);
