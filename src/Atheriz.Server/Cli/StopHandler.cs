@@ -2,6 +2,11 @@ using Microsoft.Extensions.Configuration;
 
 namespace Atheriz.Server.Cli;
 
+// Outcome of a stop attempt. AuthRejected (a live server refused the
+// graceful request) must abort callers — never escalate a refused request
+// into signals or a restart kill.
+public readonly record struct StopOutcome(int ExitCode, bool AuthRejected);
+
 public static class StopHandler
 {
     internal static AtherizSettings EffectiveSettingsValue => EffectiveSettings;
@@ -158,6 +163,9 @@ public static class StopHandler
     }
 
     public static async Task<int> StopAsync(int? portOverride, bool force = false)
+        => (await StopDetailedAsync(portOverride, force).ConfigureAwait(false)).ExitCode;
+
+    internal static async Task<StopOutcome> StopDetailedAsync(int? portOverride, bool force = false)
     {
         // One settings generation: port/secret/savedir never mix.
         var effective = EffectiveSettings;        var port = portOverride ?? effective.WebserverPort;
@@ -168,10 +176,10 @@ public static class StopHandler
             case ShutdownRequestResult.Accepted:
                 Console.WriteLine("Graceful shutdown request accepted; the server will stop itself.");
                 await ServerExitWait.WaitForServerExitAsync(effective).ConfigureAwait(false);
-                return 0;
+                return new StopOutcome(0, AuthRejected: false);
             case ShutdownRequestResult.AuthRejected:
                 // A live server refused us: abort here, never escalate into signals.
-                return 1;
+                return new StopOutcome(1, AuthRejected: true);
             default: break;
         }
         var savePath = effective.SavePath;
@@ -185,15 +193,15 @@ public static class StopHandler
                 if (!force)
                 {
                     Console.WriteLine($"Port {port} is listening but no pid file names its owner; refusing to terminate an unverified process. Re-run with -f/--force to kill the listener anyway.");
-                    return 1;
+                    return new StopOutcome(1, AuthRejected: false);
                 }
-                return await KillPortListenersAsync(port).ConfigureAwait(false);
+                return new StopOutcome(await KillPortListenersAsync(port).ConfigureAwait(false), AuthRejected: false);
             }
             Console.WriteLine("No server process found.");
-            return 1;
+            return new StopOutcome(1, AuthRejected: false);
         }
         int? pid = PidFile.TryReadPid(pidFilePath);
-        if (pid is null) { Console.WriteLine("Invalid PID file content."); return 1; }
-        return await KillVerifiedPidAsync(pid.Value, port, pidFilePath, force).ConfigureAwait(false);
+        if (pid is null) { Console.WriteLine("Invalid PID file content."); return new StopOutcome(1, AuthRejected: false); }
+        return new StopOutcome(await KillVerifiedPidAsync(pid.Value, port, pidFilePath, force).ConfigureAwait(false), AuthRejected: false);
     }
 }

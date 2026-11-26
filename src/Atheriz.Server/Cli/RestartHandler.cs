@@ -13,7 +13,8 @@ public static class RestartHandler
         int? telnetPort,
         bool foreground = true,
         Func<AtherizSettings, CancellationToken, Task<BuildCoordinator.BuildAllResult>>? buildAll = null,
-        IGameBootstrap? bootstrap = null)
+        IGameBootstrap? bootstrap = null,
+        Func<int?, Task<StopOutcome>>? stopAsync = null)
     {
         // Build-first, before stopping anything: restart exists to pull in
         // engine changes, and a failed build must leave the old server
@@ -27,7 +28,15 @@ public static class RestartHandler
             return 1;
         }
         var sw = Stopwatch.StartNew();
-        _ = await StopHandler.StopAsync(port).ConfigureAwait(false);
+        var stop = stopAsync ?? (port => StopHandler.StopDetailedAsync(port));
+        var stopResult = await stop(port).ConfigureAwait(false);
+        if (stopResult.AuthRejected)
+        {
+            // The live server refused the shutdown request: abort here, never
+            // wait on and SIGKILL a server we were not authorized to stop.
+            Console.WriteLine("Restart aborted: the running server refused the shutdown request; not touching the live server.");
+            return 1;
+        }
         // The stop above ran against cached settings; re-read so the waits
         // below see post-stop configuration, not a stale cache.
         StopHandler.InvalidateEffectiveSettings();
