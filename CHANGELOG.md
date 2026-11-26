@@ -24,6 +24,12 @@ Webclient release notes live in `webclient/CHANGELOG.md`.
 - World services now load only during startup: disabled or failed node, map, and time services stay absent, and later lookups fail without opening the database.
 - WebSocket sends and closes start directly instead of hopping through the threadpool, and disconnect has an async path that awaits the bounded close handshake. Telnet off-loop writes drain through one bounded FIFO queue with async real-transport writes instead of one thread per write, preserving order, backpressure, and the synchronous send surface.
 - Build staleness checks skip `bin`, `obj`, test, `test-output`, and nested-project trees before descending, so generated and test files are never enumerated while stale and up-to-date decisions stay the same.
+- Temporary guest disconnect moves inventory to the former room (temporary items delete with the guest) instead of leaving items pointing at the removed guest.
+- Refused character deletion keeps ownership and reports the abort instead of dropping the character while still reporting success.
+- Node saves preserve tick, hearing, home, attenuation, lock, and extra state across restarts.
+- Room exits no longer fire from another room; a stale installed exit refuses instead of teleporting.
+- Zero and negative tick intervals clamp to one second so a bad interval cannot spin the ticker.
+- Checkpoint journal marks and dirty checks use the bounded write gate so a held gate fails after 30 seconds instead of hanging past the checkpoint timeout.
 
 ## [0.50.0.0] - 2026-11-20
 
