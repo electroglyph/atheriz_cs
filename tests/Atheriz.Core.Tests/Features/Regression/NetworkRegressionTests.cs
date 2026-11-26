@@ -131,7 +131,7 @@ public class NetworkRegressionTests
     public void PluginStaleness_Recurses()
     {
         var src = SourceScan.Read("src", "Atheriz.Core", "Plugins", "PluginBuilder.cs");
-        Assert.Contains("EnumerateGameSources(dir, projectDirectories)", src);
+        Assert.Contains("EnumerateGameSources(dir, projectDirectories,", src);
         var region = SourceScan.Region(src, "internal static IEnumerable<string> EnumerateGameSources");
         Assert.Contains("GetDirectories", region);
         Assert.Contains("GetFiles(dir, \"*.cs\", TopOnlyFiles)", region);

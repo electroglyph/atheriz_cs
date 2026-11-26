@@ -129,11 +129,14 @@ public static class PluginBuilder
     // Pruned game-source enumeration: ignored and nested-project trees are
     // skipped before descent so their files are never touched. Remaining files
     // still pass IsNonGameSource so established stale/up-to-date decisions
-    // and reason strings are unchanged.
+    // and reason strings are unchanged. Directory errors are still skipped,
+    // but reported through onScanError when provided so staleness checks can
+    // fail closed instead of treating an unreadable tree as up to date.
     internal static IEnumerable<string> EnumerateGameSources(
         string gameDir,
         IReadOnlySet<string> projectDirectories,
-        Action<string>? onDirectoryVisited = null)
+        Action<string>? onDirectoryVisited = null,
+        Action<Exception>? onScanError = null)
     {
         var root = Path.GetFullPath(gameDir);
         var stack = new Stack<string>();
@@ -150,11 +153,11 @@ public static class PluginBuilder
                     var rel = Path.GetRelativePath(root, dir);
                     if (rel.Split(['/', '\\']).Any(IsIgnoredPathSegment)) continue;
                 }
-                catch { continue; }
+                catch (Exception ex) { onScanError?.Invoke(ex); continue; }
             }
             string[] files;
             try { files = Directory.GetFiles(dir, "*.cs", TopOnlyFiles); }
-            catch { continue; }
+            catch (Exception ex) { onScanError?.Invoke(ex); continue; }
             foreach (var file in files)
             {
                 if (IsNonGameSource(root, file, projectDirectories)) continue;
@@ -162,12 +165,12 @@ public static class PluginBuilder
             }
             string[] subdirs;
             try { subdirs = Directory.GetDirectories(dir); }
-            catch { continue; }
+            catch (Exception ex) { onScanError?.Invoke(ex); continue; }
             foreach (var sub in subdirs)
             {
                 string name;
                 try { name = Path.GetFileName(sub); }
-                catch { continue; }
+                catch (Exception ex) { onScanError?.Invoke(ex); continue; }
                 if (IsIgnoredPathSegment(name)) continue;
                 if (projectDirectories.Contains(sub)) continue;
                 stack.Push(sub);
@@ -387,7 +390,8 @@ public static class PluginBuilder
             // Ignored and nested-project trees are pruned before descent so
             // generated and test outputs are never enumerated.
             var projectDirectories = NestedProjectDirectories(dir);
-            foreach (var cs in EnumerateGameSources(dir, projectDirectories))
+            Exception? scanError = null;
+            foreach (var cs in EnumerateGameSources(dir, projectDirectories, null, ex => { if (scanError is null) scanError = ex; }))
             {
                 if (File.GetLastWriteTimeUtc(cs) > dllTime)
                 {
@@ -395,8 +399,23 @@ public static class PluginBuilder
                     return true;
                 }
             }
+            if (scanError is not null)
+            {
+                // Fail closed: part of the tree could not be inspected, so the
+                // dll cannot be proven current. Report a needed build instead
+                // of silently keeping possibly stale binaries.
+                reason = $"could not inspect sources under {dir}: {scanError.Message}";
+                return true;
+            }
         }
-        catch { }
+        catch (Exception ex)
+        {
+            // Fail closed: an unreadable tree cannot prove the dll is
+            // current, so report that a build is needed instead of
+            // silently keeping stale binaries.
+            reason = $"could not inspect sources under {dir}: {ex.Message}";
+            return true;
+        }
         reason = "";
         return false;
     }
