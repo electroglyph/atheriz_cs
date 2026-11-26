@@ -128,6 +128,6 @@ public sealed class CreateAccountCommand : Command
             }
             catch (Exception ex) { CreationCooldownHelper.Clear(caller, "account"); caller.Msg(ex.Message); }
         }
-        catch (OperationCanceledException) { return; }
+        catch (OperationCanceledException) { CreationCooldownHelper.Clear(caller, "account"); return; }
     }
 }

@@ -108,6 +108,6 @@ public sealed class GuestCommand : Command
             if (!CharacterPuppetSetup.AttachAndHome(caller, character)) return;
             caller.Msg($"Guest {name} created.");
         }
-        catch (OperationCanceledException) { return; }
+        catch (OperationCanceledException) { CreationCooldownHelper.Clear(caller, "guest"); return; }
     }
 }

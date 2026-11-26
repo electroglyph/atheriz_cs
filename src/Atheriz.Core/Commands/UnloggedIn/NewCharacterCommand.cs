@@ -136,6 +136,6 @@ public sealed class NewCharacterCommand : Command
             if (!CharacterPuppetSetup.AttachAndHome(caller, character)) return;
             caller.Msg($"Character {name} created and puppeted.");
         }
-        catch (OperationCanceledException) { return; }
+        catch (OperationCanceledException) { CreationCooldownHelper.Clear(caller, "character"); return; }
     }
 }
