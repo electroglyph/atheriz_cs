@@ -83,13 +83,15 @@ internal sealed record NodeAreaDto
                 if (pol == Atheriz.Core.Objects.LockPolicies.LockPolicy.Custom) continue;
                 if (Atheriz.Core.Objects.LockPolicies.TryResolve(pol, node, out var pred) && pred is not null)
                 {
-                    try { node.AddLock(ld.Name, pred, pol); } catch { }
+                    try { node.AddLock(ld.Name, pred, pol); }
+                    catch (Exception ex) { Atheriz.Core.AtherizLogger.LogDebug($"Suppressed NodeAreaDto lock restore '{ld.Name}': {ex.Message}", "NodeAreaDto"); }
                 }
             }
         }
         foreach (var kv in nd.Extra ?? new Dictionary<string, JsonElement>())
         {
-            try { node.SetExtraJson(kv.Key, kv.Value); } catch { }
+            try { node.SetExtraJson(kv.Key, kv.Value); }
+            catch (Exception ex) { Atheriz.Core.AtherizLogger.LogDebug($"Suppressed NodeAreaDto extra restore '{kv.Key}': {ex.Message}", "NodeAreaDto"); }
         }
         node.IsModified = false;
     }
