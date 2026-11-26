@@ -14,6 +14,22 @@ public static class ServerLogEndpoints
     // ChannelHistoryLimit anyway, so this is a ceiling, not a promise.
     public const int MaxSnapshotLines = 100;
 
+    // Per-viewer backpressure bound: a slow SSE viewer must not grow its
+    // queue without bound while global logging keeps enqueueing (a public
+    // anonymous viewer could otherwise OOM the process). Overflow drops the
+    // oldest buffered lines — the viewer still gets the newest — and covers
+    // several snapshots' worth of catch-up plus a live burst.
+    public const int MaxViewerQueue = 512;
+
+    public static Channel<(long Seq, long Timestamp, string Text)> CreateViewerQueue()
+        => Channel.CreateBounded<(long Seq, long Timestamp, string Text)>(
+            new BoundedChannelOptions(MaxViewerQueue)
+            {
+                FullMode = BoundedChannelFullMode.DropOldest,
+                SingleReader = true,
+                SingleWriter = false,
+            });
+
     public static string SnapshotBody(Atheriz.Core.Objects.Channel channel)
     {
         var sb = new System.Text.StringBuilder();
@@ -76,8 +92,17 @@ public static class ServerLogEndpoints
     public static async Task WriteFrameAsync(HttpResponse response, long seq, long timestamp, string text, CancellationToken ct)
     {
         await response.WriteAsync($"id: {seq}\n", ct);
-        foreach (var line in text.Split('\n'))
-            await response.WriteAsync($"data: {timestamp} {line}\n", ct);
+        // Single-line frames (the common case) skip the Split allocation;
+        // multi-line payloads keep the exact per-line bytes.
+        if (text.IndexOf('\n') < 0)
+        {
+            await response.WriteAsync($"data: {timestamp} {text}\n", ct);
+        }
+        else
+        {
+            foreach (var line in text.Split('\n'))
+                await response.WriteAsync($"data: {timestamp} {line}\n", ct);
+        }
         await response.WriteAsync("\n", ct);
         await response.Body.FlushAsync(ct);
     }
@@ -104,7 +129,7 @@ public static class ServerLogEndpoints
         string client = ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown";
         try { Atheriz.Core.AtherizLogger.LogInformation($"Server log stream opened for {client} (resume {lastId})."); }
         catch { }
-        var queue = Channel.CreateUnbounded<(long Seq, long Timestamp, string Text)>();
+        var queue = CreateViewerQueue();
         void Handler(long seq, long timestamp, string text) => queue.Writer.TryWrite((seq, timestamp, text));
         channel.MessagePosted += Handler;
         try
