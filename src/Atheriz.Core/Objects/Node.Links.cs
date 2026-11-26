@@ -86,8 +86,11 @@ public partial class Node
     // Look-command noun/link fallback (moved out of LookCommand.Run intact):
     // noun text first, then the linked node's appearance. Null when neither
     // matches (a found link with no node falls through to "no match" at the
-    // call site, as before). The view gate stays at the call site — gate
-    // before resolve, never after.
+    // call site, as before). The source-room view gate stays at the call
+    // site; the destination view gate lives here, where the linked node is
+    // known: a denied destination resolves to no match instead of leaking
+    // its description. Nouns are source-room text, so the call-site gate
+    // covers them.
     internal string? TryResolveLookTarget(string name, GameObject looker)
     {
         var noun = GetNoun(name);
@@ -95,7 +98,9 @@ public partial class Node
         var link = FindLink(name);
         if (link is null) return null;
         var ln = NodeHandler.GetCurrent()?.GetNode(link.Coord);
-        return ln?.ReturnAppearance(looker);
+        if (ln is null) return null;
+        if (!ln.Access(looker, "view")) return null;
+        return ln.ReturnAppearance(looker);
     }
     public NodeArea? Area => NodeHandler.GetCurrent()?.GetArea(Coord.Area);
     public NodeGrid? Grid
