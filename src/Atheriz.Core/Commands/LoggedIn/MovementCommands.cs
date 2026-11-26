@@ -319,6 +319,21 @@ public sealed class LoggedInExitCommand : Command
             AtherizLogger.LogError($"invalid Exit command. id = {CallerId}, destination = {Destination}, location = {Location}, name = {ExitName}");
             return;
         }
+        // Stale-exit guard: the installed exit belongs to its source room.
+        // A move that landed after installation must not teleport through an
+        // exit from another room. Compare the caller's current room against
+        // the captured source before touching doors or moving.
+        try
+        {
+            GameObject? room = c.ResolveLocationObject();
+            while (room is not null && !room.IsNode)
+            {
+                try { room = room.ResolveLocationObject(); }
+                catch { break; }
+            }
+            if (room is not Node current || !current.Coord.Equals(Location.Value)) return;
+        }
+        catch { return; }
         var dest = nh.GetNode(Destination.Value);
         if (dest is null)
         {
