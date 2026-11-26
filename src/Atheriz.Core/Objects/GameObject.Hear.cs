@@ -28,7 +28,14 @@ public partial class GameObject
     private (bool ok, GameObject emitter, string desc, string msg, double loudness, bool isSay) RunPreHook(HookName hook, GameObject emitter, string soundDesc, string soundMsg, double loudness, bool isSay)
     {
         try { return Hookable<(bool, GameObject, string, string, double, bool)>(hook, () => (true, emitter, soundDesc, soundMsg, loudness, isSay), emitter, soundDesc, soundMsg, loudness, isSay); }
-        catch { return (true, emitter, soundDesc, soundMsg, loudness, isSay); }
+        catch (Exception ex)
+        {
+            // Fail-open like before (sound still plays), but loudly: a
+            // throwing pre-hook must not hide behind a silent success.
+            // AtherizLogger never throws out of here (internal guards).
+            AtherizLogger.LogWarning($"GameObject pre-hook {hook} threw; proceeding with unmodified sound: {ex.Message}", "GameObject");
+            return (true, emitter, soundDesc, soundMsg, loudness, isSay);
+        }
     }
 
     public virtual (bool ok, GameObject emitter, string desc, string msg, double loudness, bool isSay) AtPreHear(GameObject emitter, string soundDesc, string soundMsg, double loudness, bool isSay)
