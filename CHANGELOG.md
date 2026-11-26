@@ -57,6 +57,11 @@ Webclient release notes live in `webclient/CHANGELOG.md`.
   cert failure, token reuse across crashes, shutdown timeout bounds,
   channel syntax, login selection, persistence restore semantics, and
   historical labels for superseded plans.
+- Test suite condensed without losing coverage: about 476 redundant xUnit
+  tests removed (constant/mirror assertions, stale source-shape pins,
+  duplicated setup, no-op and fake-only tests) against about 142 new
+  behavioral regression pins, a net reduction of 334; webclient specs cut
+  by about three dozen cases.
 
 ## [0.50.0.0] - 2026-11-20
 
