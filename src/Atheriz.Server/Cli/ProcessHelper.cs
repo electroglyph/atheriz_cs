@@ -2,15 +2,15 @@ namespace Atheriz.Server.Cli;
 
 public static class ProcessHelper
 {
-    // Signal first, escalate only when the process survives.
-    // Process.Kill() sends SIGTERM on Unix (graceful first step) and
+    // Forceful kill first; callers that need a graceful stop use the
+    // HTTP shutdown path. Process.Kill() is SIGKILL on Unix and
     // terminates on Windows.
     public static void RequestTerminate(Process proc)
     {
         try { if (!proc.HasExited) proc.Kill(entireProcessTree: false); } catch { }
     }
 
-    // Quiet terminate escalation: SIGTERM, bounded wait, SIGKILL on survival,
+    // Quiet forced kill: Kill, bounded wait, Kill again on survival,
     // bounded wait. No progress output; callers print their own lines.
     public static async Task TerminateAsync(Process proc, TimeSpan? grace = null)
     {
