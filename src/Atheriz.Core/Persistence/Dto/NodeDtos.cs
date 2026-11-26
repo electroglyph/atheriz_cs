@@ -17,6 +17,15 @@ internal sealed record NodeDto
     public HashSet<int> Scripts { get; set; } = new();
     public string? ObjectType { get; set; }
     public int ObjectTypeVersion { get; set; } = 1;
+    public bool IsTickable { get; set; }
+    public double TickSeconds { get; set; } = 1.0;
+    public bool CanHear { get; set; }
+    public LocationRef Home { get; set; } = LocationRef.NullLocation.Instance;
+    public double OpenAttenuation { get; set; } = 10.0;
+    public double EnclosedAttenuation { get; set; } = 20.0;
+    public double AmbientSoundLevel { get; set; } = 5.0;
+    public List<LockDefDto> Locks { get; set; } = [];
+    public Dictionary<string, JsonElement> Extra { get; set; } = new();
 
     // Centralized null backfill mirroring GameObjectDtoSerializer.Migrate: an
     // explicit JSON null overwrites the property initializers above, and old
@@ -33,5 +42,9 @@ internal sealed record NodeDto
         Nouns ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         Scripts ??= [];
         if (ObjectTypeVersion <= 0) ObjectTypeVersion = 1;
+        if (TickSeconds <= 0) TickSeconds = 1.0;
+        Home ??= LocationRef.NullLocation.Instance;
+        Locks ??= [];
+        Extra ??= new();
     }
 }

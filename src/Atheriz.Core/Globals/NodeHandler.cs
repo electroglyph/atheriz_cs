@@ -565,6 +565,24 @@ public partial class NodeHandler
                                 }
                             }
                             catch { scriptsSnap = []; }
+                            bool tickableSnap = n.IsTickable;
+                            double tickSecondsSnap = n.TickSeconds;
+                            bool canHearSnap = n.CanHear;
+                            LocationRef homeSnap = n.Home;
+                            double openSnap = n.OpenAttenuation;
+                            double enclosedSnap = n.EnclosedAttenuation;
+                            double ambientSnap = n.AmbientSoundLevel;
+                            List<LockDefDto> locksSnap;
+                            try
+                            {
+                                locksSnap = n.GetLockEntriesSnapshot()
+                                    .Select(kv => new LockDefDto { Name = kv.Key, Policies = kv.Value.Select(e => e.Policy).ToList() })
+                                    .ToList();
+                            }
+                            catch { locksSnap = []; }
+                            Dictionary<string, JsonElement> extraSnap;
+                            try { extraSnap = n.GetExtraSnapshot(); }
+                            catch { extraSnap = new(); }
                             dto = new NodeDto
                             {
                                 Coord = n.Coord,
@@ -580,6 +598,15 @@ public partial class NodeHandler
                                 Scripts = scriptsSnap,
                                 ObjectType = objType,
                                 ObjectTypeVersion = objTypeVersion,
+                                IsTickable = tickableSnap,
+                                TickSeconds = tickSecondsSnap,
+                                CanHear = canHearSnap,
+                                Home = homeSnap,
+                                OpenAttenuation = openSnap,
+                                EnclosedAttenuation = enclosedSnap,
+                                AmbientSoundLevel = ambientSnap,
+                                Locks = locksSnap,
+                                Extra = extraSnap,
                             };
                             if (wasNode) { n.IsModified = false; localNodes.Add(n); }
                         }

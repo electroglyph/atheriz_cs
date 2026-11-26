@@ -68,6 +68,29 @@ internal sealed record NodeAreaDto
         // Restore scripts into the shared base scripts set (typed; was _nodeScripts/_scripts reflection)
         if (nd.Scripts.Count > 0)
             node.RestoreScriptIds(nd.Scripts);
+        node.TickSeconds = nd.TickSeconds;
+        node.IsTickable = nd.IsTickable;
+        node.CanHear = nd.CanHear;
+        node.Home = nd.Home ?? LocationRef.NullLocation.Instance;
+        node.OpenAttenuation = nd.OpenAttenuation;
+        node.EnclosedAttenuation = nd.EnclosedAttenuation;
+        node.AmbientSoundLevel = nd.AmbientSoundLevel;
+        foreach (var ld in nd.Locks ?? [])
+        {
+            if (ld is null || string.IsNullOrEmpty(ld.Name)) continue;
+            foreach (var pol in ld.Policies ?? [])
+            {
+                if (pol == Atheriz.Core.Objects.LockPolicies.LockPolicy.Custom) continue;
+                if (Atheriz.Core.Objects.LockPolicies.TryResolve(pol, node, out var pred) && pred is not null)
+                {
+                    try { node.AddLock(ld.Name, pred, pol); } catch { }
+                }
+            }
+        }
+        foreach (var kv in nd.Extra ?? new Dictionary<string, JsonElement>())
+        {
+            try { node.SetExtraJson(kv.Key, kv.Value); } catch { }
+        }
         node.IsModified = false;
     }
 }
