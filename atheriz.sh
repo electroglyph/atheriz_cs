@@ -14,7 +14,7 @@ PUBLISH_DIR="$PROJECT_ROOT/publish"
 PUBLISH_DLL="$PUBLISH_DIR/Atheriz.Server.dll"
 
 if ! command -v dotnet >/dev/null 2>&1; then
-  echo "error: dotnet SDK 10.0.100+ required (see global.json, dotnet --version)" >&2
+  echo "error: dotnet SDK 11.0.100+ required (see global.json, dotnet --version)" >&2
   exit 1
 fi
 

@@ -6,7 +6,7 @@
 
 Builders open the editor from inside the game with the `mapedit`
 command. The server answers `Opening AtheriZ Draw in a new tab.` and
-opens `/atheriz_draw` in a new tab carrying a one-time grant (a server
+opens the drawing editor in a new tab (canonical client path `/static/atheriz_draw/`; the server also serves `/atheriz_draw`) carrying a one-time grant (a server
 key plus the map payload: area, z, grid, rooms, legend, and player
 symbol, plus saved editor settings). The browser copy of the grant
 expires after 60 seconds, so an idle tab opened a minute later starts a
@@ -155,8 +155,7 @@ cobble on every player's `map`. Name entries for players (`cobble`,
 Goal: draw Town Square cobbles, export the drawing to the game map, and
 see it on `map` in the terminal client.
 
-1. Confirm the game enables maps and legends (the `MapEnabled` /
-   `LegendEnabled` settings, → [World and maps](04-world-maps.md)): a
+1. Confirm the game enables maps (`MapEnabled` gates client listener/frame registration, → [World and maps](04-world-maps.md); `LegendEnabled` has no engine gate): a
    drawing saved into a game with maps off has nowhere to render. Pick
    the target area now, not after the artwork is done — an export aimed
    at the wrong area writes good cells to the wrong place, which reads

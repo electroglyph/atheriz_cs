@@ -308,8 +308,10 @@ so two concurrent signups serialize instead of double-claiming. The
 ordered shape of one signup:
 
 1. Resolve the home room (no lock; handler reads are lock-safe).
-2. Verify the password hash (no lock; hashing cost stays off the
-   serialized path, with only a hash rotation re-hashing inside).
+2. Verify the password hash. Existing-account verification runs outside the
+   lock (hashing cost stays off the serialized path, with only a hash
+   rotation re-hashing inside); a brand-new account's PBKDF2 runs inside
+   `Account.Create` while the lock is held.
 3. Take the creation lock: re-check the name, insert the account and the
    character, release.
 4. After release: print the success output, fire the creation hooks.
@@ -325,7 +327,8 @@ covered in [Custom code and reload](11-custom-code-plugins.md).)
 ## 9. Boot order: services, startup, autosave, lifecycle
 
 ```bash
-GlobalServices → StartStop.DoStartup → InitialSetup → Autosave → banner
+GlobalServices → StartStop.DoStartup → Autosave → banner
+seed only: InitialSetup (first boot / reset)
 reload check: PluginReloader (build-first, restart-required when changed)
 shutdown: ServerLifecycle.DoShutdown → StartStop.DoShutdown → save
 ```
@@ -334,9 +337,12 @@ shutdown: ServerLifecycle.DoShutdown → StartStop.DoShutdown → save
   locator behind the engine singletons: pool, ticker, handlers, settings.
   Call sites read through it; nothing constructs a second pool or ticker.
 - `StartStop.DoStartup` (`src/Atheriz.Core/Globals/StartStop.cs:36`)
-  runs engine startup and registers each loaded object's `AtTick`
-  through typed dispatch — every tickable is a `GameObject` (`Node`
-  overrides `AtTick`), and tick faults are caught and logged per object
+  runs engine startup: the ticker is created before rows convert so
+  loaded objects enroll their `AtTick` during relation resolution
+  (`ResolveRelations` via `TryGetTicker`) — `InitialSetup` runs only
+  for seeding (first boot / `reset`), not for ordinary boot. Every
+  tickable is a `GameObject` (`Node` overrides `AtTick`), and tick
+  faults are caught and logged per object
   (`StartStop.cs:376-382`), so one bad tick never kills the ticker.
   `StartStop.DoShutdown` (`:187`) reverses it. The `Started` flag guards
   re-entry.

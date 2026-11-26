@@ -90,16 +90,24 @@ public static partial class StaticFileConfig
             AtherizLogger.LogWarning($"Warning: Static directory not found: {Path.Combine(app.Environment.ContentRootPath, "wwwroot")}");
         }
 
+        // Landing page is a template, never a static file: the Python
+        // original serves web/templates/index.html via Jinja here, with
+        // the game folder's web/templates overriding the shipped one.
+        // (A stale Draw build once sat at wwwroot/index.html and this
+        // branch served it at / — `deploy game` never writes a root
+        // index.html, and the staged static dir has none either.)
+        var startupTemplateCandidate = AssetPathResolver.ResolveTemplates(app.Environment.ContentRootPath, AppContext.BaseDirectory);
+
         app.MapGet("/", (HttpContext ctx) =>
         {
             SetNoCache(ctx.Response);
-            // Landing page is a template, never a static file: the Python
-            // original serves web/templates/index.html via Jinja here, with
-            // the game folder's web/templates overriding the shipped one.
-            // (A stale Draw build once sat at wwwroot/index.html and this
-            // branch served it at / — `deploy game` never writes a root
-            // index.html, and the staged static dir has none either.)
-            var templateCandidate = AssetPathResolver.ResolveTemplates(app.Environment.ContentRootPath, AppContext.BaseDirectory);
+            // Template dir is resolved once at startup: per-request probing
+            // costs several Directory.Exists calls on every landing hit.
+            // A null startup result is retried per request so a later deploy
+            // that creates the dir is still picked up; a found dir is reused
+            // (deletion still falls back below via File.Exists).
+            var templateCandidate = startupTemplateCandidate
+                ?? AssetPathResolver.ResolveTemplates(app.Environment.ContentRootPath, AppContext.BaseDirectory);
             var idx = templateCandidate is not null ? Path.Combine(templateCandidate, "index.html") : null;
             if (idx is not null && File.Exists(idx)) return Results.File(idx, contentType: "text/html");
             return Results.Content($"<h1>{settings.ServerName}</h1><p><a href=\"/webclient/index.html\">Play</a></p>", "text/html");

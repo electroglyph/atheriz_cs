@@ -120,9 +120,12 @@ describe('draw launch command', () => {
         expect(readDrawGrant()).toEqual({ key: 'k', payload: { area: 'a' } });
         localStorage.setItem('atheriz_draw_grant', 'not json');
         expect(readDrawGrant()).toBeNull();
+        // rejected grants are cleared instead of lingering
+        expect(localStorage.getItem('atheriz_draw_grant')).toBeNull();
         localStorage.setItem('atheriz_draw_grant', JSON.stringify({ key: 'k', payload: [] }));
         localStorage.setItem('atheriz_draw_grant_ts', String(Date.now()));
         expect(readDrawGrant()).toBeNull();
+        expect(localStorage.getItem('atheriz_draw_grant')).toBeNull();
         localStorage.setItem('atheriz_draw_grant', JSON.stringify({ payload: { area: 'a' } }));
         localStorage.setItem('atheriz_draw_grant_ts', String(Date.now()));
         expect(readDrawGrant()).toBeNull();

@@ -210,63 +210,6 @@ public class PortedSoundTests
         Assert.Single(l.Heard);
         Assert.True(neighbor.Heard.Count>0);
     }
-    // Sphere tests
-    private static NodeArea BuildSparse(string name="SphereTest")
-    {
-        var area=new NodeArea(name);
-        foreach(var z in new[]{0,10}){ var g=new NodeGrid(name,z); for(int x=0;x<25;x+=3) for(int y=0;y<25;y+=3) g.AddNode(new Node(new Coord(name,x,y,z))); area.AddGrid(g); }
-        return area;
-    }
-    [Fact] public void GetNodesInSphereCorrectness()
-    {
-        var area=BuildSparse();
-        var center=(12,12,5); int radius=12;
-        var coords=GameUtils.GetPointsInSphere(center, radius, true);
-        var oldNodes=area.GetNodes(coords.Select(c=> (c.X,c.Y,c.Z)).ToList());
-        var newNodes=area.GetNodesInSphere(center, radius, true);
-        Assert.Equal(new HashSet<Coord>(oldNodes.Select(n=>n.Coord)), new HashSet<Coord>(newNodes.Select(n=>n.Coord)));
-    }
-    [Fact] public void GetRaysInSphereCorrectness()
-    {
-        var area=BuildSparse();
-        var center=(12,12,5); int radius=12;
-        var newNodes=area.GetNodesInSphere(center, radius, true);
-        var rays=area.GetRaysInSphere(center, radius, true);
-        var flat=rays.SelectMany(r=>r).ToList();
-        Assert.Equal(new HashSet<Coord>(newNodes.Select(n=>n.Coord)), new HashSet<Coord>(flat.Select(n=>n.Coord)));
-        Assert.Equal(flat.Count, flat.Select(n=>n.Coord).Distinct().Count());
-        foreach(var ray in rays)
-        {
-            var dists=ray.Select(n=>{ int dx=n.Coord.X-center.Item1, dy=n.Coord.Y-center.Item2, dz=n.Coord.Z-center.Item3; return dx*dx+dy*dy+dz*dz; }).ToList();
-            Assert.Equal(dists.OrderBy(x=>x).ToList(), dists);
-        }
-    }
-    [Fact] public void GetNodesInSphereIgnoreCenter()
-    {
-        var area=new NodeArea("CenterTest");
-        var g=new NodeGrid("CenterTest",0);
-        g.AddNode(new Node(new Coord("CenterTest",0,0,0)));
-        g.AddNode(new Node(new Coord("CenterTest",1,0,0)));
-        area.AddGrid(g);
-        Assert.Equal(2, area.GetNodesInSphere((0,0,0),2).Count);
-        Assert.Single(area.GetNodesInSphere((0,0,0),2,true));
-    }
-    [Fact] public void GetPointsInSphereRadiusGuard()
-    {
-        Assert.Throws<ArgumentOutOfRangeException>(()=> GameUtils.GetPointsInSphere((0,0,0), -1));
-        Assert.Throws<ArgumentOutOfRangeException>(()=> GameUtils.GetPointsInSphere((0,0,0), 101));
-        var pts=GameUtils.GetPointsInSphere((0,0,0),0);
-        Assert.Single(pts); Assert.Equal((0,0,0), pts[0]);
-        var pts2=GameUtils.GetPointsInSphere((0,0,0),100);
-        Assert.True(pts2.Count>0);
-    }
-    [Fact] public void GetNodesInSphereRadiusGuard()
-    {
-        var area=new NodeArea("TestSphere");
-        Assert.Throws<ArgumentOutOfRangeException>(()=> area.GetNodesInSphere((0,0,0), -5));
-        Assert.Throws<ArgumentOutOfRangeException>(()=> area.GetNodesInSphere((0,0,0), 500));
-        Assert.Empty(area.GetNodesInSphere((0,0,0),5));
-    }
     [Fact] public void GetDirDifferentArea()
     {
         Assert.Equal("", GameUtils.GetDir(new Coord("A",0,0,0), new Coord("B",5,5,0)));

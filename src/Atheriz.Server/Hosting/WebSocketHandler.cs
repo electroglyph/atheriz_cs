@@ -110,7 +110,7 @@ public static class WebSocketHandler
                         ms.Write(buffer, 0, result.Count);
                     } while (!result.EndOfMessage);
                     if (isClose) break;
-                    if (!tooBig) rawMessage = Encoding.UTF8.GetString(ms.ToArray());
+                    if (!tooBig) rawMessage = DecodeMessage(ms);
                     else rawMessage = "";
                 }
                 if (isClose) break;
@@ -146,5 +146,16 @@ public static class WebSocketHandler
             // thread, while the session teardown stays queued fire-and-forget.
             await manager.DisconnectAsync(connection).ConfigureAwait(false);
         }
+    }
+
+    // Decode an assembled message without the ToArray copy: the streaming
+    // gate already bounded the length, so the buffer slice is small and the
+    // span decode preserves bytes exactly (including multi-byte glyphs).
+    public static string DecodeMessage(MemoryStream ms)
+    {
+        ArgumentNullException.ThrowIfNull(ms);
+        if (ms.TryGetBuffer(out var segment) && segment.Array is not null)
+            return Encoding.UTF8.GetString(new ReadOnlySpan<byte>(segment.Array, segment.Offset, (int)ms.Length));
+        return Encoding.UTF8.GetString(ms.ToArray());
     }
 }

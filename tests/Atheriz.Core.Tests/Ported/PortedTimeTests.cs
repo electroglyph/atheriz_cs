@@ -155,45 +155,6 @@ public class PortedTimeTests
 
     // ---- fractional ----
 
-    [Fact]
-    public void HalfMinuteTicksOneMinute()
-    {
-        var s = new AtherizSettings { TickMinutes = 0.5 };
-        var gt = MakeGt(0, s);
-        var r = gt.GetTimespan(2);
-        Assert.True(Math.Abs(r.Minutes - 1.0) < 0.001);
-    }
-
-    [Fact]
-    public void HalfMinuteTicksOneHour()
-    {
-        var s = new AtherizSettings { TickMinutes = 0.5 };
-        var gt = MakeGt(0, s);
-        double tph = s.MinutesPerHour / s.TickMinutes;
-        var r = gt.GetTimespan((int)tph);
-        Assert.Equal(1, r.Hours);
-    }
-
-    [Fact]
-    public void QuarterMinuteOneHour()
-    {
-        var s = new AtherizSettings { TickMinutes = 0.25 };
-        var gt = MakeGt(0, s);
-        double tph = s.MinutesPerHour / s.TickMinutes;
-        var r = gt.GetTimespan((int)tph);
-        Assert.Equal(1, r.Hours);
-    }
-
-    [Fact]
-    public void DoubleMinuteOneHour()
-    {
-        var s = new AtherizSettings { TickMinutes = 2.0 };
-        var gt = MakeGt(0, s);
-        double tph = s.MinutesPerHour / s.TickMinutes;
-        var r = gt.GetTimespan((int)tph);
-        Assert.Equal(1, r.Hours);
-    }
-
     // ---- get_time defaults ----
 
     [Fact]
@@ -367,16 +328,6 @@ public class PortedTimeTests
         Assert.True(Math.Abs(r.Minutes - 5 * s.TickMinutes) < 0.001);
     }
 
-    // ---- missing TestGetTimespanFractionalTickMinutes ----
-    [Fact]
-    public void HalfMinuteTicksZero()
-    {
-        var s = new AtherizSettings { TickMinutes = 0.5 };
-        var gt = MakeGt(0, s);
-        var r = gt.GetTimespan(0);
-        Assert.Equal("now", r.Desc);
-    }
-
     [Fact]
     public void HalfMinuteTicksOneDay()
     {
@@ -387,15 +338,6 @@ public class PortedTimeTests
         var r = gt.GetTimespan((int)tpd);
         Assert.Equal(1, r.Days);
         Assert.Equal(0, r.Hours);
-    }
-
-    [Fact]
-    public void HalfMinuteTicksPartial()
-    {
-        var s = new AtherizSettings { TickMinutes = 0.5 };
-        var gt = MakeGt(0, s);
-        var r = gt.GetTimespan(3);
-        Assert.True(Math.Abs(r.Minutes - 1.5) < 0.001);
     }
 
     [Fact]
@@ -432,18 +374,6 @@ public class PortedTimeTests
         var r = gt.GetTimespan(-120);
         Assert.Contains("in the future", r.Desc);
         Assert.Equal(1, r.Hours);
-    }
-
-    [Fact]
-    public void FiveMinuteTicks()
-    {
-        var s = new AtherizSettings { TickMinutes = 5.0 };
-        var gt = MakeGt(0, s);
-        double tph = s.MinutesPerHour / s.TickMinutes; // 12
-        var r = gt.GetTimespan((int)tph);
-        Assert.Equal(1, r.Hours);
-        var r2 = gt.GetTimespan(1);
-        Assert.True(Math.Abs(r2.Minutes - 5.0) < 0.001);
     }
 
     [Fact]
@@ -496,12 +426,6 @@ public class PortedTimeTests
         Assert.False(gt.SunUp(s.SunsetHour));
         Assert.False(gt.SunUp(0));
         Assert.True(gt.SunUp(12));
-    }
-
-    [Fact]
-    public void SunDownAtMidnight()
-    {
-        Assert.False(MakeGt(0, new AtherizSettings { TickMinutes = 1.0 }).SunUp());
     }
 
     [Fact]

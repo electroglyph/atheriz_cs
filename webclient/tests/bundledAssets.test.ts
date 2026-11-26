@@ -15,13 +15,3 @@ describe('bundled terminal font is referenced consistently', () => {
     expect(source).toContain('"Fira Custom", Menlo, monospace');
   });
 });
-
-describe('chafa.wasm factory is called without locateFile', () => {
-  it('imageLoader passes no options: chafa-wasm@0.3.3 ignores the locateFile return value and fetches unhashed <bundleDir>/chafa.wasm', () => {
-    const src = readFileSync(join(root, 'src/utils/imageLoader.ts'), 'utf8');
-    // No locateFile property may be passed to the factory (mentioning it in
-    // a comment is fine); only its truthiness is ever read by chafa-wasm.
-    expect(src).not.toMatch(/locateFile\s*:/);
-    expect(src).not.toMatch(/['"]\/chafa\.wasm['"]/);
-  });
-});

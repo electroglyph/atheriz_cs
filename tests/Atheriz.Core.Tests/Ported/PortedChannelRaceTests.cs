@@ -2,6 +2,7 @@
 using Atheriz.Core.Globals;
 using Atheriz.Core.Objects;
 using Atheriz.Core.Commands.LoggedIn;
+using Atheriz.Core.Tests.Features.Regression;
 
 namespace Atheriz.Core.Tests.Ported;
 
@@ -84,7 +85,7 @@ public class PortedChannelRaceTests
     [Fact] public void ChannelDeleteBlocksConcurrentSubscribe()
     {
         using var env = GlobalTestEnv.Enter();
-        var src = File.ReadAllText("/home/anon/atheriz-cs/src/Atheriz.Core/Objects/Channel.cs");
+        var src = SourceScan.Read("src", "Atheriz.Core", "Objects", "Channel.cs");
         // Verify add_listener checks is_deleted inside lock
         int lockIdx = src.IndexOf("lock (_histLock)", StringComparison.Ordinal);
         int checkIdx = src.IndexOf("_channelDeleted", StringComparison.Ordinal);
@@ -101,7 +102,7 @@ public class PortedChannelRaceTests
     [Fact] public void ChannelDeleteLeavesNoListenerInDeletedChannel()
     {
         using var env = GlobalTestEnv.Enter();
-        var src = File.ReadAllText("/home/anon/atheriz-cs/src/Atheriz.Core/Objects/Channel.cs");
+        var src = SourceScan.Read("src", "Atheriz.Core", "Objects", "Channel.cs");
         var deleteStart = src.IndexOf("public override (int Count, List<DeleteOperation> Operations)? Delete", StringComparison.Ordinal);
         Assert.True(deleteStart >= 0);
         string delSrc = src.Substring(deleteStart, Math.Min(1500, src.Length - deleteStart));

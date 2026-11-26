@@ -28,6 +28,26 @@ function makeAppState(): AppState {
 }
 
 describe('undo entries are only recorded for real changes', () => {
+  it('records an undo entry for a real change', () => {
+    const state = new CanvasState(5, 5);
+    const undoStack = new UndoStack();
+    undoStack.setCurrentState(state);
+    const renderer = { setPreview: () => {}, clearPreview: () => {} } as unknown as GridRenderer;
+
+    const ctx: ToolContext = {
+      state,
+      undoStack,
+      renderer,
+      appState: makeAppState(),
+      modifiers: { shiftKey: false, altKey: false, ctrlKey: false },
+    };
+
+    const tool = new BrushTool();
+    tool.onMouseDown(ctx, { x: 1, y: 1 });
+    // Painting a fresh cell is a real change, so it must record one undo step.
+    expect(undoStack.canUndo()).toBe(true);
+  });
+
   it('does not push an undo entry when the canvas is unchanged', () => {
     const state = new CanvasState(3, 3);
     // Pre-fill the target cell so clicking it does not actually change anything.

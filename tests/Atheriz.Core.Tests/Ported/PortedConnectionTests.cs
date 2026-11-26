@@ -24,13 +24,7 @@ public class PortedConnectionTests
         }
         public override void Close() => Closed = true;
     }
-    private sealed class BareConn : BaseConnection
-    {
-        public BareConn(string? sid = null) : base(sid) { }
-        public override void SendCommand(string cmd, List<object?>? args = null, Dictionary<string, object?>? kwargs = null) => throw new NotImplementedException();
-        public override void Close() => throw new NotImplementedException();
-    }
-    private static bool Wait(Func<bool> cond, int timeoutMs = 2000) => PortedHelpers.WaitFor(cond, timeoutMs);
+    // ----- TestMsg -----
 
     // ----- TestInit -----
     [Fact] public void SetsSessionId()
@@ -89,21 +83,8 @@ public class PortedConnectionTests
         Assert.Equal(0, c.FailedLoginAttempts);
     }
 
-    // ----- TestSendCommand / TestClose -----
-    [Fact] public void SendCommandNotImplementedInBase()
-    {
-        using var env = GlobalTestEnv.Enter();
-        var c = new BareConn();
-        Assert.Throws<NotImplementedException>(() => c.SendCommand("text", new List<object?>{"hello"}));
-    }
-    [Fact] public void CloseNotImplementedInBase()
-    {
-        using var env = GlobalTestEnv.Enter();
-        var c = new BareConn();
-        Assert.Throws<NotImplementedException>(() => c.Close());
-    }
-
     // ----- TestMsg -----
+    private static bool Wait(Func<bool> cond, int timeoutMs = 2000) => PortedHelpers.WaitFor(cond, timeoutMs);
     [Fact] public void MsgNoArgsNoKwargsNoop()
     {
         using var env = GlobalTestEnv.Enter();
@@ -178,30 +159,6 @@ public class PortedConnectionTests
         Assert.Equal("text", cmd);
         Assert.EndsWith("\r\n", args[0]?.ToString());
         Assert.Contains("hello", args[0]?.ToString());
-    }
-
-    // ----- TestConnectionFromFakes -----
-    [Fact] public void FakeInheritsBase()
-    {
-        using var env = GlobalTestEnv.Enter();
-        var fc = new TestConnection();
-        Assert.IsAssignableFrom<BaseConnection>(fc);
-    }
-    [Fact] public void FakeRecordsMsgs()
-    {
-        using var env = GlobalTestEnv.Enter();
-        var fc = new TestConnection();
-        fc.Msg("hello");
-        Assert.Single(fc.Sent);
-        Assert.Equal("text", fc.Sent[0].Cmd);
-        Assert.Contains("hello", fc.Sent[0].Args[0]?.ToString());
-    }
-    [Fact] public void FakeClose()
-    {
-        using var env = GlobalTestEnv.Enter();
-        var fc = new TestConnection();
-        fc.Close();
-        Assert.True(fc.Closed);
     }
 
     // ----- TestIntegration -----

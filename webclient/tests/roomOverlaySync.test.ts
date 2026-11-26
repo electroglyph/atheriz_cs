@@ -58,11 +58,6 @@ describe('room overlay sync wiring', () => {
         expect(mainSrc).not.toContain('currentRoomCoords');
     });
 
-    it('no world-key overlay helpers remain', () => {
-        expect(mainSrc).not.toContain('pruneCreateCells');
-        expect(mainSrc).not.toContain('worldToCellKey');
-    });
-
     it('moves_denied rebuilds from the list instead of reverting keys', () => {
         const start = mainSrc.indexOf("event.type === 'moves_denied'");
         const dialog = mainSrc.indexOf('moveDeniedDialog.show(', start);
@@ -97,14 +92,6 @@ describe('room overlay sync wiring', () => {
         expect(helper).toContain('revertAcceptedMoves(rooms, moves)');
         expect(helper.indexOf('revertAcceptedMoves'))
             .toBeLessThan(helper.indexOf('syncRoomCells'));
-    });
-
-    it('no handler updates the overlay keys by hand', () => {
-        // Every room change rebuilds from the list; a hand-written key
-        // swap is what stranded highlights on squares with no room.
-        const incremental =
-            mainSrc.match(/roomCellSet\.(add|delete)\(/g) ?? [];
-        expect(incremental.length).toBe(0);
     });
 });
 

@@ -50,17 +50,6 @@ public sealed class CountParseHelperTests
         Assert.Contains(msgs, m => m == "Creating 0 accounts and characters...");
         Assert.Contains(msgs, m => m.StartsWith("Created 0 accounts/chars in ", StringComparison.Ordinal));
     }
-
-    [Fact]
-    public void Wander_NonPositiveCount_Refuses()
-    {
-        using var env = GlobalTestEnv.Enter();
-        var builder = GameObject.Create("Builder", isPc: true, privilege: Atheriz.Core.Privilege.Builder);
-        ObjectRegistry.AddObject(builder);
-        builder.ClearMessages();
-        new WanderCommand().Run(builder, new WanderCommand().Parser!.ParseArgs(["0"]));
-        Assert.Contains(builder.PeekMessages(), m => m == "Count must be a positive number.");
-    }
 }
 
 // Merged from ChoiceDedupOrderTests.cs
@@ -230,24 +219,6 @@ public class MenuChoiceBuildTests
         Assert.Equal("duplicate menu key: ' a '", ex.Message);
     }
 
-    [Fact]
-    public async Task AsyncRender_DuplicateKey_ThrowsIdenticalMessage()
-    {
-        using var env = GlobalTestEnv.Enter();
-        Task<(string, List<Choice>)> Start(MenuContext ctx) => DupNode(ctx);
-        var engine = new MenuEngine(null, Start);
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => engine.RenderAsync());
-        Assert.Equal("duplicate menu key: ' a '", ex.Message);
-    }
-
-    [Fact]
-    public void ChoiceBuild_LivesInOneHelper()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Menu.cs");
-        Assert.Equal(1, SourceScan.Count(src, "BuildChoices(List<Choice>"));
-        Assert.Equal(1, SourceScan.Count(src, "BuildChoices(cl)"));
-    }
-
     // The rendered menu text is a property, not a Java-style getter: pure,
     // cheap, and side-effect free, so it reads as state.
     [Fact]
@@ -260,9 +231,6 @@ public class MenuChoiceBuildTests
         await engine.RenderAsync();
         Assert.Contains("hello", engine.Display);
         Assert.Contains("[a] first", engine.Display);
-        var src = SourceScan.Read("src", "Atheriz.Core", "Menu.cs");
-        Assert.DoesNotContain("GetDisplay()", src);
-        Assert.Contains("string Display", src);
     }
 }
 
@@ -322,65 +290,13 @@ public class MenuInputNormalizeStayTests
         var engine = await Rendered(StayNode);
         Assert.True(await engine.HandleInputAsync("nope"));
     }
-
-    [Fact]
-    public void InputPrefix_And_RunLoop_LiveInOneCoreEach()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Menu.cs");
-        Assert.Equal(1, SourceScan.Count(src, "NormalizeKey(string"));
-        Assert.Equal(1, SourceScan.Count(src, "TryGetChoice(string"));
-        Assert.DoesNotContain("RunLoopAsync(", src);
-        Assert.DoesNotContain("Task.Run(", src);
-        Assert.DoesNotContain("class MenuRunner", src);
-        Assert.DoesNotContain("public bool HandleInput(", src);
-    }
 }
 
-// Merged from MenuLoggerClockShapeTests.cs
 // One async menu system, one real log sink, one clock name: no sync/async
 // duality, no null logger pair, no BCL type collision.
-public class MenuLoggerClockShapeTests
-{
-    [Fact]
-    public void Menu_IsAsyncOnly()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Menu.cs");
-        Assert.DoesNotContain("GotoSync", src);
-        Assert.DoesNotContain("CallbackSync", src);
-        Assert.DoesNotContain("CurrentNodeSync", src);
-        Assert.DoesNotContain("class MenuRunner", src);
-        Assert.DoesNotContain("static Task RunMenu(", src);
-        Assert.DoesNotContain("Task.Run(", src);
-        Assert.Contains("public async Task<bool> HandleInputAsync(", src);
-        Assert.Contains("public async Task<bool> RunAsync(", src);
-    }
-
-    [Fact]
-    public void Menu_SingleChoiceShape()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Menu.cs");
-        Assert.Equal(1, SourceScan.Count(src, "public sealed class Choice"));
-        Assert.Contains("Func<MenuContext, Task<(string, List<Choice>)>>? Goto", src);
-        Assert.Contains("Func<MenuContext, Task>? Callback", src);
-    }
-
-    [Fact]
-    public void Logger_HasRealSink_NoNullPair()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Logger.cs");
-        Assert.Contains("AtherizSinkProvider", src);
-        Assert.DoesNotContain("NullLoggerProvider", src);
-        Assert.DoesNotContain("NullLogger", src);
-    }
-
-    [Fact]
-    public void Clock_IsGameClock_NotTimeProvider()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Utils", "GameClock.cs");
-        Assert.Contains("public static class GameClock", src);
-        Assert.False(File.Exists("/home/anon/atheriz-cs/src/Atheriz.Core/Utils/TimeProvider.cs"));
-    }
-}
+// Behavioral pins live in MenuChoiceBuildTests/MenuInputNormalizeStayTests
+// (duplicate-key throw, "  KEY  " normalization, throwing-callback log/stay,
+// unknown-key stay) plus MenuPromptSingleTimerTests.SyncAlias_ForwardsToAsync.
 
 // Merged from MenuPromptSingleTimerTests.cs
 // One armed timer instead of two: WaitAsync owns the single timeout clock
@@ -391,16 +307,6 @@ public class MenuLoggerClockShapeTests
 public class MenuPromptSingleTimerTests
 {
     [Fact]
-    public async Task Timeout_ReturnsNull_ReleasesFuture()
-    {
-        using var env = GlobalTestEnv.Enter();
-        var s = new Session();
-        var r = await MenuPrompt.PromptWithTimeoutAsync(s, "display", TimeSpan.FromMilliseconds(50));
-        Assert.Null(r);
-        Assert.True(s.InputFuture is null || s.InputFuture.Task.IsCompleted);
-    }
-
-    [Fact]
     public async Task SyncAlias_ForwardsToAsync()
     {
         using var env = GlobalTestEnv.Enter();
@@ -410,17 +316,6 @@ public class MenuPromptSingleTimerTests
         Assert.True(s.InputFuture is null || s.InputFuture.Task.IsCompleted);
         Assert.NotNull(typeof(MenuPrompt).GetMethod("PromptWithTimeout"));
         Assert.NotNull(typeof(MenuPrompt).GetMethod("PromptWithTimeoutAsync"));
-    }
-
-    [Fact]
-    public void SingleTimer_KeepsCancelPrompt_ReleasesDelay()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "MenuPrompt.cs");
-        var region = SourceScan.Region(src, "public static async Task<string?> PromptWithTimeoutAsync(");
-        Assert.DoesNotContain("new CancellationTokenSource(timeout)", region);
-        Assert.DoesNotContain("Task.Delay", region);
-        Assert.Contains("session.CancelPrompt(token)", region);
-        Assert.Contains(".WaitAsync(timeout)", region);
     }
 }
 

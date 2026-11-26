@@ -64,6 +64,7 @@ public sealed class CreationVerbCoreTests
         Assert.Contains("Guest CoreGuestA created.", SentText(conn));
         Assert.NotNull(conn.Session.Puppet);
         Assert.Equal("CoreGuestA", conn.Session.Puppet!.Name);
+        Assert.Equal("neutral", conn.Session.Puppet!.Gender);
     }
 
     [Fact]

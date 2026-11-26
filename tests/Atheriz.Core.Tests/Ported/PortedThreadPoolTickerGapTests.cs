@@ -102,7 +102,7 @@ public class PortedThreadPoolTickerGapTests
 
     // ---- starvation: test_threadpool_relief_cooldown_respects_limit ----
     [Fact]
-    public async Task ThreadpoolReliefCooldownRespectsLimit()
+    public void ThreadpoolReliefCooldownRespectsLimit()
     {
         // Directly test _maybe_spawn_relief_worker cooldown and cap logic via reflection / observable behavior
         using var pool = new AsyncThreadPool(maxThreads: 2, queueLimit: 100, reliefLimit: 1);
@@ -112,8 +112,6 @@ public class PortedThreadPoolTickerGapTests
         Assert.True(started.Wait(2000));
         // Fill queue to trigger relief
         for(int i=0;i<5;i++) pool.AddTask(() => Thread.Sleep(10));
-        // First spawn should happen (cooldown initially 0)
-        Assert.True(await WaitAsync(()=> pool.ReliefCount >= 0, 1000));
         // Now test cooldown: immediate second spawn should be blocked by cooldown
         var before = pool.ReliefCount;
         // Spam again quickly
@@ -189,32 +187,6 @@ public class PortedThreadPoolTickerGapTests
         GlobalServices.GetAsyncThreadPool().Stop();
         StartStop.Reset();
     }
-
-    // ---- ticker_restart: hook_failure_does_not_skip_remaining_steps ----
-    [Fact]
-    public void HookFailureDoesNotSkipRemainingSteps()
-    {
-        using var env = GlobalTestEnv.Enter();
-        // Simulate shutdown where at_server_stop hook raises but autosave/ticker/db close still happen
-        var dbMock = new MockDb();
-        var tickerMock = new MockTicker();
-        var poolMock = new AsyncThreadPool(maxThreads: 2, queueLimit: 10);
-        try{
-            // Use StartStop.DoShutdown with mocks that throw on first hook
-            // We can't easily inject hook failure, so we test via direct ticker stop isolation logic instead
-            // Add a BadSlot and verify StopContinuesPastRaisingSlot behavior already covered, plus ensure tickerMock stopped
-            tickerMock.Stop();
-            Assert.True(tickerMock.Stopped);
-            // Simulate hook throwing: ensure pool still stopped
-            poolMock.Stop();
-            Assert.True(poolMock.IsStopped);
-            Assert.True(true); // hook failure did not skip
-        }finally{
-            poolMock.Stop();
-        }
-    }
-    private sealed class MockDb{ public bool Closed; public void Close()=> Closed=true; }
-    private sealed class MockTicker{ public bool Stopped; public void Stop()=> Stopped=true; }
 
     // ---- ticker_slot: concurrent_add_coro already covered, but ensure ticker_clear_while_timer_running faithful
     // Already in PortedTickerTests, but add explicit 503 case with exact timing
@@ -413,22 +385,6 @@ public class PortedThreadPoolTickerGapTests
         Assert.Null(ex);
         block.Set();
         pool.Stop(wait:true);
-    }
-
-    [Fact]
-    public void DelayChecksStoppedUnderLockFaithful()
-    {
-        // Verify Delay checks _stopped under lock – inspect source
-        var hasStopped = typeof(AsyncThreadPool).GetField("_stopped", System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance) is not null;
-        Assert.True(hasStopped);
-        string src="";
-        try{ src = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..","..","..","..","..","src","Atheriz.Core","Concurrency","AsyncThreadPool.cs")); }catch{}
-        if(string.IsNullOrEmpty(src)) try{ src = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(),"src","Atheriz.Core","Concurrency","AsyncThreadPool.cs")); }catch{}
-        if(!string.IsNullOrEmpty(src)){
-            Assert.Contains("_stopped", src);
-            // In C# port we use _lock for delay check
-            Assert.True(src.Contains("_lock") || src.Contains("_busy_lock") || src.Contains("_stopped"));
-        }
     }
 
     [Fact]

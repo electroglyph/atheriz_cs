@@ -182,7 +182,7 @@ Scaffolded files:
 |---|---|
 | `<Game>.csproj` | Your game project (`net11.0`). References the engine by upward-search `ProjectReference`; generated folders get a NuGet-fallback variant instead. This is where all game code lives. |
 | `<Game>.Host.csproj`, `HostProgram.cs` | The executable typed host: builds the game library and runs the server with the generated bootstrap. `reload`/`restart`/`reset`/`new` build it first; the server rebuilds it again when stale. |
-| `GameSettings.cs` | `namespace <Game>;` with only differs-from-default values: `public const string ServerName = "<Game>"` and `public const bool WebclientSyncCheck = true` (game-code convention; server branding comes from `appsettings.json`, §4 of [Hosting and configuration](08-hosting-configuration.md)). |
+| `GameSettings.cs` | No namespace, `public static class GameSettings` with only differs-from-default values: `public const string ServerName = "<Game>"` and `public const bool WebclientSyncCheck = true` (game-code convention; server branding comes from `appsettings.json`, §4 of [Hosting and configuration](08-hosting-configuration.md)). |
 | `AssemblyInfo.cs` | Assembly metadata for the game. |
 | `README.md` | Run and rebuild notes for this game folder. |
 | `atheriz.sh` / `atheriz.cmd` | Launcher forwarders with `ATHERIZ_ROOT` override support. |

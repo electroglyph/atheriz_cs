@@ -45,32 +45,6 @@ public class TestConnection : BaseConnection
     public void ClearSent() { lock (_sentLock) _sent.Clear(); }
 }
 
-// Port of atheriz/tests/fakes.py:64 FakeSession
-public sealed class FakeSession
-{
-    public List<(object?[] Args, Dictionary<string, object?> Kwargs)> Msgs { get; } = new(); // Port 93
-    public List<string> Prompts { get; } = new(); // Port 94
-    private readonly Queue<string> _promptResponses;
-    public bool ScreenReader { get; set; }
-    public bool AtDisconnectCalled { get; private set; }
-
-    public FakeSession(IEnumerable<string>? promptResponses = null)
-    {
-        _promptResponses = new Queue<string>(promptResponses ?? Enumerable.Empty<string>());
-    }
-
-    public void Msg(params object?[] args) => Msgs.Add((args, new Dictionary<string, object?>())); // Port 97
-
-    public Task<string> Prompt(string text) // Port 100 async prompt
-    {
-        Prompts.Add(text);
-        var resp = _promptResponses.Count > 0 ? _promptResponses.Dequeue() : "";
-        return Task.FromResult(resp);
-    }
-
-    public void AtDisconnect() => AtDisconnectCalled = true; // Port fake at_disconnect MagicMock
-}
-
 // Port of atheriz/tests/conftest.py:515 capture_atheriz_log + helper
 // Fixed to use lock + AsyncLocal routing to avoid process-global race.
 public sealed class CaptureAtherizLog : IDisposable
@@ -157,23 +131,6 @@ public static class FakesHelper
     {
         var obj = GameObject.Create(name);
         init?.Invoke(obj);
-        return obj;
-    }
-
-    [Obsolete("Use CreateObject(name, init) instead — reflection path is deprecated")]
-    public static GameObject MakeObject(string name = "foo", params (string key, object? val)[] attrs)
-    {
-        var obj = GameObject.Create(name);
-        foreach (var (k, v) in attrs)
-        {
-            var prop = typeof(GameObject).GetProperty(k);
-            if (prop is not null && prop.CanWrite) try { prop.SetValue(obj, v); } catch { }
-            else
-            {
-                var field = typeof(GameObject).GetField($"_{char.ToLowerInvariant(k[0])}{k.Substring(1)}", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-                if (field is not null) try { field.SetValue(obj, v); } catch { }
-            }
-        }
         return obj;
     }
 }

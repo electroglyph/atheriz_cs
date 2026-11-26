@@ -97,7 +97,7 @@ The string comes from `CommandHelpers.FormatCouldNotFind`. The sibling helper `F
 
 ## 5. Example: move a character
 
-`MoveTo` has overloads for `GameObject?`, `Coord`, `LocationRef`, and `object?` destinations (there is no `MoveToNode` — pass the node object to the `GameObject?` overload). Guards surface as user outcomes:
+`MoveTo` has overloads for `GameObject?`, `Coord`, and `object?` destinations (there is no `MoveToNode` — pass the node object to the `GameObject?` overload); for a `LocationRef`, call the separately-named `MoveToLocation`. Guards surface as user outcomes:
 
 ```csharp
 // North Road: the second tutorial room, north of Town Square.
@@ -267,15 +267,15 @@ bool attached = SessionPuppetHelper.TryAttach(conn, character);
 > connect bryn s3cretPass
 Welcome bryn.
 Please select a character to play:
-0. Bryn
-Enter your choice: 0
+1. Bryn
+Enter your choice: 1
 Town Square
 A cobbled square with a dry fountain at its center.
 > quit
 Goodbye!
 ```
 
-Detach reverses it: announce departure, unbind, park the character in its room. A dropped connection runs the same path (drain-on-disconnect), so a crash-close never leaves a ghost puppet behind — re-login re-attaches to the same character.
+Detach reverses it: announce departure, unbind, park the character in its room. A dropped connection runs the same path, except queued-but-not-started input is discarded (`ClearPendingInput`) — already-running work may finish, so a crash-close never leaves a ghost puppet behind, but unsent input is lost — re-login re-attaches to the same character.
 
 ## 15. Channel history and membership transcript
 
@@ -287,12 +287,12 @@ character.Unsubscribe(townChannel);
 ```
 
 ```text
-> channel -s -c town
+> channel -c town -s
 > town Is the market open?
 (town) [04 October, 2026 12:00:00] Bryn: Is the market open?
 > town -r
 (town) [04 October, 2026 12:00:00] Bryn: Is the market open?
-> channel -u -c town
+> channel -c town -u
 ```
 
 History is bounded per channel (`ChannelHistoryLimit`); leaving keeps history, rejoining replays nothing — ask with replay. Lock order is channel-list-then-member; plain `Send` calls already follow it.

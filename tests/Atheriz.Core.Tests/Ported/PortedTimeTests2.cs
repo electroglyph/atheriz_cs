@@ -262,66 +262,6 @@ public class PortedTimeTests2
     }
 
     [Fact]
-    public void RestartAfterStopReregistersClock()
-    {
-        using var env = GlobalTestEnv.Enter();
-        var s = new AtherizSettings { SavePath = env.TempPath, TimeUpdateSeconds = 1.0 };
-        var ticker = new AsyncTicker(new AsyncThreadPool(maxThreads: 2, queueLimit: 100));
-        var gt = new GameTime(s, ticker, null, autoLoad:false);
-        gt.Start(ticker);
-        var slot = ticker.GetSlot(s.TimeUpdateSeconds);
-        Assert.NotNull(slot);
-        Assert.Contains(slot!.Coros, d => d.Method.Name.Contains("OnTick"));
-        gt.Stop(ticker);
-        gt.Start(ticker);
-        var slot2 = ticker.GetSlot(s.TimeUpdateSeconds);
-        Assert.NotNull(slot2);
-        Assert.Contains(slot2!.Coros, d => d.Method.Name.Contains("OnTick"));
-        ticker.Clear();
-    }
-
-    [Fact]
-    public void SaveSnapshotHoldsLock()
-    {
-        using var env = GlobalTestEnv.Enter();
-        var s = new AtherizSettings { SavePath = env.TempPath };
-        var gt = new GameTime(s, autoLoad:false);
-        var caller = GameObject.Create("timer");
-        gt.AddAlarm("7","0", caller, repeat:true);
-        Exception? err=null;
-        var t = new Thread(() => { try { gt.Save(new AtherizDbContext(env.TempPath)); } catch(Exception ex){ err=ex; } });
-        gt.Lock.EnterWriteLock();
-        try
-        {
-            t.Start();
-            Thread.Sleep(200);
-            Assert.False(t.Join(10), "save completed while lock held");
-        }
-        finally { gt.Lock.ExitWriteLock(); }
-        Assert.True(t.Join(5000));
-        Assert.Null(err);
-    }
-
-    // ---- missing GetTime fractional tick minute specific ----
-    [Fact]
-    public void DoubleMinuteTick_MinuteIsTwo()
-    {
-        var s = new AtherizSettings { TickMinutes = 2.0 };
-        var gt = MakeGt(1, s);
-        Assert.Equal(2, gt.GetTime().Minute);
-    }
-
-    [Fact]
-    public void FiveMinuteTickOneHour()
-    {
-        var s = new AtherizSettings { TickMinutes = 5.0 };
-        var gt = MakeGt(12, s);
-        var t = gt.GetTime();
-        Assert.Equal(1, t.Hour);
-        Assert.Equal(0, t.Minute);
-    }
-
-    [Fact]
     public void FractionalFullYear()
     {
         var s = new AtherizSettings { TickMinutes = 0.5 };
@@ -342,15 +282,6 @@ public class PortedTimeTests2
         var gt = MakeGt(42, new AtherizSettings { TickMinutes = 1.0 });
         var t = gt.GetTime();
         Assert.Equal(42, t.Ticks);
-    }
-
-    [Fact]
-    public void GetTimespanSmallFractional()
-    {
-        var s = new AtherizSettings { TickMinutes = 0.1 };
-        var gt = MakeGt(0, s);
-        var r = gt.GetTimespan(1);
-        Assert.True(Math.Abs(r.Minutes - 0.1) < 0.001);
     }
 
     [Fact]

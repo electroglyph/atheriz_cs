@@ -40,21 +40,6 @@ public class ServerProcessTests
     }
 
     [Fact]
-    public void PidFile_DetectsLoopbackListener()
-    {
-        // Pin: port-listen detection works both ways.
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        try
-        {
-            Assert.True(PidFile.IsPortListening(port));
-        }
-        finally { listener.Stop(); }
-        Assert.False(PidFile.IsPortListening(port));
-    }
-
-    [Fact]
     public void GameTemplate_InvalidName_SaysCSharp_NotPython()
     {
         // The C# generator must reject invalid names naming

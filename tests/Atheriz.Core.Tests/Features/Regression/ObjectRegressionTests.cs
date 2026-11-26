@@ -183,14 +183,6 @@ public class ObjectRegressionTests
         finally { Reset(); }
     }
 
-    // value equality must hold for ==/!=, and no single-slot move state.
-    [Fact]
-    public void FollowIdentity_UsesValueEquality()
-    {
-        Assert.NotNull(typeof(GameObject).GetMethod("op_Equality", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic));
-        Assert.Null(typeof(FollowScript).GetField("_oldLoc", BindingFlags.Instance | BindingFlags.NonPublic));
-    }
-
     // Unpuppet stack-pop + puppet-rewire must be one mutating critical section,
     // with read-only ownership re-checks after AtUnpuppet (a concurrent Puppet
     // during AtUnpuppet must not be clobbered; hooks run unlocked between the
@@ -327,16 +319,6 @@ public class ObjectRegressionTests
             Assert.Equal(g1.GetHashCode(), g2.GetHashCode());
         }
         finally { Reset(); }
-    }
-
-    // only the GetNoun fallback scan is dead;
-    // AddNoun/RemoveNoun sweeps normalize mixed-case keys from the load path.
-    [Fact]
-    public void GetNounFallbackScan_Removed()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Objects", "Node.Links.cs");
-        var region = SourceScan.Region(src, "public string? GetNoun(string key)");
-        Assert.DoesNotContain("foreach (var kv in Nouns)", region);
     }
 
     // EmitSound pool-reject path must log instead of an empty block.
@@ -480,21 +462,6 @@ public class ObjectRegressionTests
             Assert.Equal(before, obj.LastMapTime);
         }
         finally { Reset(); }
-    }
-
-    // fallback selection must be the collapsed single expression.
-    [Fact]
-    public void FallbackBranch_IsCollapsed()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Objects", "Node.cs");
-        Assert.DoesNotContain("else if (loc == obj)", src);
-    }
-
-    // dead Session.PuppetRestore must be removed (or wired; removal chosen).
-    [Fact]
-    public void DeadPuppetRestore_Removed()
-    {
-        Assert.Null(typeof(Session).GetProperty("PuppetRestore"));
     }
 
     // throwing AtCreate must be contained like GameObject.Create.
@@ -688,14 +655,6 @@ public class ObjectRegressionTests
         Assert.Equal(atCap, new FuncParser().Parse(atCap, raiseErrors: false));
     }
 
-    // coord-destination lookup must use an index, not a full registry scan.
-    [Fact]
-    public void MoveLookup_UsesNoFullScan()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Objects", "GameObject.Move.cs");
-        Assert.DoesNotContain("FilterBy(o => o.IsNode)", src);
-    }
-
     // one container's resolver failure must not drop remaining siblings.
     [Fact]
     public void GatherContents_ContinuesPastFailure()
@@ -796,11 +755,4 @@ public class ObjectRegressionTests
         Assert.True(region.IndexOf("looker.IsBuilder", StringComparison.Ordinal) < region.IndexOf("EnterReadLock", StringComparison.Ordinal));
     }
 
-    // N15 (fourth pass): msg-log bound comments disagree with the code (50 vs 200).
-    [Fact]
-    public void MsgLogBoundComments_AgreeWithCode()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Objects", "Messaging", "GameObjectMessaging.cs");
-        Assert.DoesNotContain("(limit 50)", src);
-    }
 }

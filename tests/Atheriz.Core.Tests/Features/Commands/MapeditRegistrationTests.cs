@@ -14,6 +14,19 @@ namespace Atheriz.Core.Tests.Features.Commands;
 [Collection("Ported")]
 public class MapeditRegistrationTests
 {
+    [Theory]
+    [InlineData("map_create_rooms", "MapCreateRoomsHandler")]
+    [InlineData("map_delete_rooms", "MapDeleteRoomsHandler")]
+    [InlineData("map_edit_exits", "MapEditExitsHandler")]
+    [InlineData("map_edit_room", "MapEditRoomHandler")]
+    public void MapEditHandlers_AreRegisteredUnderBothNames(string wireName, string handlerName)
+    {
+        var handlers = new InputFuncs().GetHandlers();
+        Assert.True(handlers.ContainsKey(wireName));
+        Assert.True(handlers.ContainsKey(handlerName));
+        Assert.Same(handlers[wireName], handlers[handlerName]);
+    }
+
     [Fact]
     public void LoggedInCmdSet_ResolvesMapedit()
     {

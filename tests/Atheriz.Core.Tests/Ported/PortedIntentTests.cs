@@ -382,28 +382,6 @@ public class PortedIntentTests
     }
 
     // -----------------------------------------------------------------------
-    // Unloggedin quit
-    // -----------------------------------------------------------------------
-    [Fact] public void UnloggedinQuit_ClosesConnection()
-    {
-        using var env=GlobalTestEnv.Enter();
-        var caller=MakeCaller("Alice");
-        var sess=new Session(); var conn=new TestConnection("quit_test"); sess.Connection=conn; caller.Session=sess;
-        var quit=CommandRegistry.UnloggedIn.Get("quit");
-        Assert.NotNull(quit);
-        var ex=Record.Exception(()=>quit!.Run(caller, null));
-        Assert.True(ex==null || ex is not NotImplementedException);
-        // In C# UnloggedIn quit just does caller.Msg Goodbye., loggedin quit closes. Check both variants: we test via LoggedIn quit for close
-        var loggedQuit=CommandRegistry.LoggedIn.Get("quit");
-        Assert.NotNull(loggedQuit);
-        caller.ClearMessages();
-        sess.Connection=conn;
-        loggedQuit!.Run(caller, null);
-        Assert.Contains(caller.PeekMessages(), m=>m=="Goodbye!");
-        Assert.True(conn.Closed);
-    }
-
-    // -----------------------------------------------------------------------
     // Look noun/link/location
     // -----------------------------------------------------------------------
     [Fact] public void Look_NounLookup()
@@ -678,9 +656,5 @@ public class PortedIntentTests
         var txt=string.Join(" ", caller.PeekMessages());
         Assert.Contains("Saved in", txt);
         Assert.True(txt.Contains("ms") || txt.Contains("s"));
-    }
-    [Fact] public void Say_AliasIsApostrophe()
-    {
-        Assert.Contains("'", new SayCommand().Aliases);
     }
 }

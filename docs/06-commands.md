@@ -37,6 +37,8 @@ Info (look/help/map/mapedit):
 | `sessions` | player | — | your own sessions only |
 | `color` | player | — | ANSI test charts (16, 256, truecolor) |
 | `page` / `tell` | player | `<who> [=] <text>` | private cross-room page (bare: last received; `page sent`: last sent) |
+| `group` | player | `<add\|kick\|leave\|list> …` or `<message>` | party chat (unrecognized word sends to the group) |
+| `yell` | player | `<message>` | yells to the surrounding area (bare: toggles your yell preference) |
 | `password` | player | `<old> = <new>` | changes your own password |
 | `chardelete` | player | `<name> [--confirm]` | deletes one of your characters (two-step) |
 
@@ -77,12 +79,13 @@ Communication (channels — there are no `join` / `leave` / `history` verbs):
 
 | Command | Who | Args | What happens |
 |---|---|---|---|
-| `channel -s <name>` | player | — | subscribes (silent) |
-| `channel -u <name>` | player | — | unsubscribes (silent) |
+| `channel -c <name> -s` | player | — | subscribes (silent) |
+| `channel -c <name> -u` | player | — | unsubscribes (silent) |
 | `channel -l` | player | — | lists available channels |
-| `channel -c` | player | — | shows your subscriptions |
+| `channel -m` | player | — | shows your subscriptions |
+| `channel -c <name> -r` | player | — | replays your recent entries (`No history available.` when empty) |
+| `channel -c <name> <text>` | player | — | sends to the channel |
 | `<channel> <text>` | player | — | sends to the channel |
-| `<channel> -r` | player | — | replays your recent entries (`No history available.` when empty) |
 
 Building (entry points — the how is in [World and maps](04-world-maps.md)):
 
@@ -106,6 +109,8 @@ Building (entry points — the how is in [World and maps](04-world-maps.md)):
 | `emit` | builder | `[<target> =] <text>` | god-voice to your room (default) or a room/object/account/channel |
 | `force` | builder | `<object> = <command>` | runs a command as another object (recursion-guarded) |
 | `desc` / `noun` / `move` / `maze` | builder | … | describe, name, teleport, generate (see [World and maps](04-world-maps.md)) |
+| `dig` | builder | `<direction>` (n/s/e/w/u/d or full name) | digs one room in that direction (`A freshly dug area.`) |
+| `unset` | builder | `<object> <attribute>` | deletes an attribute from an object |
 | `puppet` / `unpuppet` | builder | `<target>` | attach/detach a puppet |
 | `quell` / `unquell` | builder | — | `You are now quelled.` / `You are now unquelled.` |
 | `open` / `close` / `lock` / `unlock` | player | `<direction>` | work a door on an exit |
@@ -161,7 +166,7 @@ public sealed class WaveCommand : LoggedInCommand
 cmdSet.Add(new WaveCommand());
 ```
 
-`UseParser => false` matters: with the default parser on, a missing `ParsedArgs` bag prints help instead of running. Both paths resolve the puppet into `ctx` — `RunPuppetRaw` receives it directly. The room announce excludes the waver so they see only `You wave.` while everyone else sees `{name} waves.`
+`UseParser => false` matters: it skips parsing entirely and hands `Run` the raw argument string (free-text commands), instead of the default path where a missing `ParsedArgs` bag prints help instead of running. Both paths resolve the puppet into `ctx` — `RunPuppetRaw` receives it directly. The room announce excludes the waver so they see only `You wave.` while everyone else sees `{name} waves.`
 
 Try-it transcript:
 

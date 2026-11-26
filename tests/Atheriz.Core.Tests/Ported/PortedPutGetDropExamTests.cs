@@ -354,7 +354,6 @@ public class PortedPutGetDropExamTests
         // This test in original just asserts True after filtering, not checking contents
         var ex = Record.Exception(()=> cmd.Run(c, args));
         Assert.Null(ex);
-        Assert.True(true);
     }
 
     // -----------------------------------------------------------------------

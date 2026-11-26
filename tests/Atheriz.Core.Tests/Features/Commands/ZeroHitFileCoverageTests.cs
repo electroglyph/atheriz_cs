@@ -131,36 +131,4 @@ public sealed class ZeroHitFileCoverageTests
         finally { NodeHandler.SetCurrent(null); }
     }
 
-    [Fact]
-    public void DoorDirectionCommand_ExtraDescPinned()
-    {
-        Assert.Equal("Also accepts n,s,e,w,u,d as arguments.", new OpenCommand().ExtraDesc);
-    }
-
-    [Fact]
-    public void HookAttributes_AreMethodMarkers()
-    {
-        var asm = typeof(GameObject).Assembly;
-        foreach (var name in new[] { "Atheriz.Core.Objects.BeforeAttribute", "Atheriz.Core.Objects.AfterAttribute", "Atheriz.Core.Objects.ReplaceAttribute" })
-        {
-            var t = asm.GetType(name);
-            Assert.NotNull(t);
-            Assert.True(typeof(Attribute).IsAssignableFrom(t));
-            var usage = (AttributeUsageAttribute?)Attribute.GetCustomAttribute(t, typeof(AttributeUsageAttribute));
-            Assert.NotNull(usage);
-            Assert.True((usage.ValidOn & AttributeTargets.Method) != 0);
-        }
-    }
-
-    [Fact]
-    public void IJsonEntity_ContractHoldsForAllRows()
-    {
-        IJsonEntity[] rows = [new ObjectRow(), new MapDataRow(), new AreaRow(), new TransitionRow(), new DoorRow(), new GameTimeRow()];
-        Assert.Equal(6, rows.Length);
-        foreach (var r in rows)
-        {
-            r.Data = "{\"a\":1}";
-            Assert.Equal("{\"a\":1}", r.Data);
-        }
-    }
 }

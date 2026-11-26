@@ -56,17 +56,6 @@ public class ScreenReaderShutdownExitTests
         Assert.Contains("ServerCertificateCustomValidationCallback", client);
     }
 
-    // The door re-close after a refused/failed exit move lives in one helper
-    // used by both paths, not two inline copies.
-    [Fact]
-    public void Exit_DoorRestore_LivesInOneHelper()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Commands", "LoggedIn", "MovementCommands.cs");
-        Assert.Contains("internal static void RestoreClosedDoor(", src);
-        Assert.Equal(3, SourceScan.Count(src, "RestoreClosedDoor(door, c);"));
-        Assert.Equal(1, SourceScan.Count(src, "door.TryClose(c); } catch { closedOk = false; }"));
-    }
-
     // The size gate counts bytes: a short multibyte message over the byte
     // budget is refused even though its char count fits.
     [Fact]

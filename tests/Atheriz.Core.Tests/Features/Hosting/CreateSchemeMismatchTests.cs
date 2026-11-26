@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Text;
 using Atheriz.Core.Settings;
+using Atheriz.Core.Tests.Features.Regression;
 using Atheriz.Server.Cli;
 
 namespace Atheriz.Core.Tests.Features.Hosting;
@@ -109,7 +110,7 @@ public class CreateSchemeMismatchTests
     [Trait("Category", "Slow")]
     public async Task Create_SchemeMismatch_FlippedRetryFindsLiveServer()
     {        if (!OperatingSystem.IsLinux()) return;
-        const string repoRoot = "/home/anon/atheriz-cs";
+        var repoRoot = SourceScan.RepoRoot();
         var dll = $"{repoRoot}/src/Atheriz.Server/bin/Release/net11.0/Atheriz.Server.dll";
         if (!File.Exists(dll)) return;
         var port = FindFreePort();
@@ -172,7 +173,7 @@ public class CreateSchemeMismatchTests
         // With the token file gone (both schemes unreachable) but the
         // server live, offline direct-DB writes must be refused via the pid probe.
         if (!OperatingSystem.IsLinux()) return;
-        const string repoRoot = "/home/anon/atheriz-cs";
+        var repoRoot = SourceScan.RepoRoot();
         var dll = $"{repoRoot}/src/Atheriz.Server/bin/Release/net11.0/Atheriz.Server.dll";
         if (!File.Exists(dll)) return;
         var port = FindFreePort();

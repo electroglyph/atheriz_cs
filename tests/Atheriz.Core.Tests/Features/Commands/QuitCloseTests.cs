@@ -57,6 +57,7 @@ public sealed class QuitCloseTests
         var conn = new TestConnection("b20a-quit-raw");
         new Atheriz.Core.Commands.UnloggedIn.QuitCommand().Run(conn, null);
         Assert.True(conn.Closed);
+        Assert.Contains(conn.Sent, s => s.Cmd == "text" && s.Args.Any(a => a?.ToString()?.Contains("Goodbye!") == true));
     }
 
     [Fact]

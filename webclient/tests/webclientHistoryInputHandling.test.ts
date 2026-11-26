@@ -184,11 +184,4 @@ describe('command handling file integrity', () => {
         expect(content).toContain("hint.scrollTop = elements.input.scrollTop;");
         expect(content).toContain("elements.input.addEventListener('scroll'");
     });
-
-    it('findCompletions uses capped playerCommands', () => {
-        const historyPath = path.resolve(import.meta.dirname, '../src/webclient/history.ts');
-        const histContent = fs.readFileSync(historyPath, 'utf-8');
-        expect(histContent).toContain('.slice(0, this.maxSize)');
-        expect(histContent).toContain('filter((c)');
-    });
 });

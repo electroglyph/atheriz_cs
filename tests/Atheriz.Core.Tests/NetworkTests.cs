@@ -35,17 +35,6 @@ public sealed class NetworkTests
         mgr.Disconnect(c2);
     }
 
-    [Fact]
-    public async Task BaseConnection_QueueLimit_Drops()
-    {
-        var conn = new TestConn("qtest", "2.2.2.2");
-        // flood beyond limit 100
-        for (int i = 0; i < 110; i++) conn.EnqueueInput((_, _, _) => { }, [], new Dictionary<string, object?>());
-        // queue should not explode — drain should keep bounded, just ensure no exception
-        await Task.Delay(80);
-        Assert.True(true);
-    }
-
     private sealed class TestConn : BaseConnection
     {
         public TestConn(string id, string host) : base(id)

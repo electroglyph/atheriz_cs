@@ -206,15 +206,6 @@ public class PortedChannelTests704Part2
         Assert.Contains("hi", chan2.History.Last());
     }
 
-    // test_channel.py:604 TestBaseChannelCommand.test_key_and_category
-    [Fact] public void KeyAndCategory()
-    {
-        using var env = GlobalTestEnv.Enter();
-        var cmd = new BaseChannelCommand();
-        Assert.Equal("__base_channel", cmd.Key);
-        Assert.Equal("Communication", cmd.Category);
-    }
-
     // test_channel.py:609 test_channel_property_lazy_lookup
     [Fact] public void ChannelPropertyLazyLookup()
     {
@@ -413,17 +404,6 @@ public class PortedChannelTests704Part2
         Assert.Same(ch, result);
     }
 
-    // test_channel.py:751 test_get_history_zero_is_empty
-    [Fact] public void GetHistoryZeroIsEmpty()
-    {
-        using var env = GlobalTestEnv.Enter();
-        var ch = Channel.Create("testchan_zero");
-        ch.Send("hello", null);
-        ch.Send("world", null);
-        var outStr = ch.GetHistory(0);
-        Assert.Equal("", outStr);
-    }
-
     // test_channel.py:759 test_get_history_respects_count
     [Fact] public void GetHistoryRespectsCount()
     {
@@ -437,38 +417,18 @@ public class PortedChannelTests704Part2
         Assert.DoesNotContain("one", outStr);
     }
 
-    // test_channel.py:768 test_get_history_zero_does_not_affect_default
-    [Fact] public void GetHistoryZeroDoesNotAffectDefault()
-    {
-        using var env = GlobalTestEnv.Enter();
-        var ch = Channel.Create("testchan3");
-        ch.Send("one", null);
-        ch.Send("two", null);
-        var zero = ch.GetHistory(0);
-        Assert.Equal("", zero);
-        var full = ch.GetHistory();
-        Assert.Contains("one", full);
-        Assert.Contains("two", full);
-    }
-
-    // test_channel.py:787 test_channel_broadcast_marks_channel_modified
-    [Fact] public void ChannelBroadcastMarksChannelModified()
-    {
-        using var env = GlobalTestEnv.Enter();
-        var channel = Channel.Create("announce");
-        using (var db = new AtherizDbContext(env.TempPath)) { db.Database.EnsureCreated(); ObjectRegistry.SaveObjects(db); }
-        Assert.False(channel.IsModified);
-        channel.Send("hello there", null);
-        Assert.True(channel.IsModified);
-    }
-
     // test_channel.py:796 test_channel_msg_with_sender_marks_modified
+    // (absorbs test_channel.py:787 broadcast null-sender pin: both paths mark modified)
     [Fact] public void ChannelMsgWithSenderMarksModified()
     {
         using var env = GlobalTestEnv.Enter();
         var channel = Channel.Create("announce2");
         var sender = GameObject.Create("S");
         ObjectRegistry.AddObject(sender);
+        using (var db = new AtherizDbContext(env.TempPath)) { db.Database.EnsureCreated(); ObjectRegistry.SaveObjects(db); }
+        Assert.False(channel.IsModified);
+        channel.Send("hello there", null);
+        Assert.True(channel.IsModified);
         using (var db = new AtherizDbContext(env.TempPath)) { db.Database.EnsureCreated(); ObjectRegistry.SaveObjects(db); }
         Assert.False(channel.IsModified);
         channel.Send("hello there", sender);

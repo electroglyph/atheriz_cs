@@ -51,12 +51,6 @@ describe('vite base is compatible with FastAPI static mount', () => {
         expect(cfg).toContain("webclient:");
         expect(cfg).toContain("draw:");
     });
-
-    it('built webclient html uses hashed asset under /static/', () => {
-        const built = src('dist/webclient/index.html');
-        expect(built).toContain('/static/assets/');
-        expect(built).toContain('Fira_Custom');
-    });
 });
 
 describe('package declares runtime requirements and avoids dead native deps', () => {

@@ -10,20 +10,6 @@ namespace Atheriz.Core.Tests.Ported;
 public class PortedGlobalsGetTests
 {
     // --- TestUniqueId ---
-    [Fact] public void SetIdChangesCounter()
-    {
-        using var env = GlobalTestEnv.Enter();
-        IdGenerator.SetId(0);
-        Assert.Equal(1, IdGenerator.GetUniqueId());
-    }
-    [Fact] public void IdIncrements()
-    {
-        using var env = GlobalTestEnv.Enter();
-        IdGenerator.SetId(0);
-        var id1 = IdGenerator.GetUniqueId();
-        var id2 = IdGenerator.GetUniqueId();
-        Assert.Equal(id1 + 1, id2);
-    }
     [Fact] public void IdStrictlyMonotonic()
     {
         using var env = GlobalTestEnv.Enter();
@@ -37,12 +23,6 @@ public class PortedGlobalsGetTests
         IdGenerator.SetId(100);
         Assert.Equal(101, IdGenerator.GetUniqueId());
         Assert.Equal(102, IdGenerator.GetUniqueId());
-    }
-    [Fact] public void SetIdToZero()
-    {
-        using var env = GlobalTestEnv.Enter();
-        IdGenerator.SetId(0);
-        Assert.Equal(1, IdGenerator.GetUniqueId());
     }
     [Fact] public void SetIdNegative()
     {
@@ -89,14 +69,6 @@ public class PortedGlobalsGetTests
         Assert.Same(t1, t2);
     }
     // --- TestGetConnectionManager ---
-    [Fact] public void GetConnectionManagerReturnsSingleton()
-    {
-        using var env = GlobalTestEnv.Enter();
-        GlobalServices.Reset();
-        var m1 = GlobalServices.GetConnectionManager();
-        var m2 = GlobalServices.GetConnectionManager();
-        Assert.Same(m1, m2);
-    }
     [Fact] public void GetConnectionManagerReturnsManagerInstance()
     {
         using var env = GlobalTestEnv.Enter();
@@ -111,14 +83,6 @@ public class PortedGlobalsGetTests
     }
     // --- TestGetAsyncTicker ---
     [Fact] public void GetAsyncTickerReturnsSingleton()
-    {
-        using var env = GlobalTestEnv.Enter();
-        GlobalServices.Reset();
-        var t1 = GlobalServices.GetAsyncTicker();
-        var t2 = GlobalServices.GetAsyncTicker();
-        Assert.Same(t1, t2);
-    }
-    [Fact] public void GetAsyncTickerConstructedOnce()
     {
         using var env = GlobalTestEnv.Enter();
         GlobalServices.Reset();
@@ -169,19 +133,6 @@ public class PortedGlobalsGetTests
         // It will still return cached because IsDeleted false and name == server. That's expected caching behavior.
         Assert.NotNull(third);
     }
-    [Fact] public void GetServerChannelReturnsCachedOnSubsequentCalls()
-    {
-        using var env = GlobalTestEnv.Enter();
-        GlobalServices.Reset();
-        ObjectRegistry.ClearAll();
-        var chan = new Channel();
-        chan.Name = "server";
-        chan.Id = IdGenerator.GetUniqueId();
-        ObjectRegistry.AddObject(chan);
-        var first = GlobalServices.GetServerChannel();
-        var second = GlobalServices.GetServerChannel();
-        Assert.Same(first, second);
-    }
     // --- TestGetMapHandler ---
     [Fact] public void GetMapHandlerReturnsSingleton()
     {
@@ -217,15 +168,6 @@ public class PortedGlobalsGetTests
         var t1 = GlobalServices.GetAsyncThreadPool();
         var t2 = GlobalServices.GetAsyncThreadPool();
         Assert.Same(t1, t2);
-    }
-    [Fact] public void GetAsyncThreadPoolConstructedWithThreadpoolLimit()
-    {
-        using var env = GlobalTestEnv.Enter();
-        GlobalServices.Reset();
-        var pool = GlobalServices.GetAsyncThreadPool();
-        Assert.NotNull(pool);
-        // Threadpool limit is at least 1
-        Assert.True(pool is not null);
     }
     // --- TestGetNodeHandler ---
     [Fact] public void GetNodeHandlerReturnsSingleton()

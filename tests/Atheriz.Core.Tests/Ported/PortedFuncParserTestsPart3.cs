@@ -76,24 +76,11 @@ public class PortedFuncParserTestsPart3
         room.MsgContents("Hello", fromObj:a);
         Assert.NotEmpty(a.PeekMessages().Concat(b.PeekMessages()));
     }
-    [Fact] public void PluralizeViaParser()
-    {
-        using var env=GlobalTestEnv.Enter();
-        var p=new FuncParser(FuncParser.FuncParserCallables);
-        Assert.Equal("cat", p.Parse("$pluralize(cat, abc)")?.ToString());
-        Assert.Equal("cats", p.Parse("$pluralize(cat, 2)")?.ToString());
-        Assert.Throws<FuncParser.ParsingError>(()=> p.Parse("$pluralize(cat, abc)", raiseErrors:true));
-    }
     [Fact] public void SafeConvertContainerFlat()
     {
         using var env=GlobalTestEnv.Enter();
         var conv = FuncParserHelpers.SafeConvertToTypes([FuncParserHelpers.PyConverter], new object?[]{"(a, b)"}, new Dictionary<string,object?>(), raiseErrors: true);
         var arr = conv.args[0] as System.Collections.IEnumerable;
         Assert.NotNull(arr); var list = arr.Cast<object>().Select(o=>o?.ToString()??"").ToList(); Assert.Equal(new[]{"a","b"}, list);
-    }
-    [Fact] public void SafeConvertNestedRejected()
-    {
-        using var env=GlobalTestEnv.Enter();
-        Assert.Throws<FuncParser.ParsingError>(()=> FuncParserHelpers.SafeConvertToTypes([FuncParserHelpers.PyConverter], new object?[]{"(a,(b,c))"}, new Dictionary<string,object?>(), raiseErrors: true));
     }
 }

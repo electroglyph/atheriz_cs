@@ -140,10 +140,12 @@ public sealed class LoggedInCommandBaseTests
         // BuilderCommand seals the single IsBuilder gate: a per-command
         // Access override on a BuilderCommand subclass does not compile,
         // so reaching this assertion means the seal held. Pin the behavior
-        // end to end for one migrated verb.
+        // end to end for two migrated verbs (Noun + Wander share the gate).
         var builder = GameObject.Create("template_builder", isPc: true, privilege: Privilege.Builder);
         var player = GameObject.Create("template_player", isPc: true, privilege: Privilege.Player);
         Assert.True(new NounCommand().Access(builder));
         Assert.False(new NounCommand().Access(player));
+        Assert.True(new WanderCommand().Access(builder));
+        Assert.False(new WanderCommand().Access(player));
     }
 }

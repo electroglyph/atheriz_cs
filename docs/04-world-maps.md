@@ -125,7 +125,7 @@ Map disabled.
 
 `map` is a per-player toggle for the client map pane — not a chat render. What the player sees on the pane is the rendered area around their position plus the legend.
 
-Two settings toggle this surface: `MapEnabled` gates rendering in the engine (when off, no map data is produced); `LegendEnabled` is a plain setting with no engine gate — it records the operator's preference for showing the legend, but no code path branches on it. Do not rely on `LegendEnabled` to suppress rendering; check `MapEnabled`.
+Two settings touch this surface: `MapEnabled` suppresses normal client listener/frame registration (it does not disable editing, storage, or every render path — `MapInfo` rendering does not check the global setting); `LegendEnabled` is a plain setting with no engine gate — it records the operator's preference for showing the legend, but no code path branches on it. Do not rely on `LegendEnabled` to suppress rendering; check `MapEnabled` for the listener gate only.
 
 ## 6. Example: game time — a bell every minute
 
@@ -134,8 +134,8 @@ Two settings toggle this surface: `MapEnabled` gates rendering in the engine (wh
 ```csharp
 var gameTime = GlobalServices.GetGameTime();
 
-// A bell that rings every minute from Town Square (your tick handler
-// emits the line — AddAlarm only fires the handler).
+// A bell that rings every minute from Town Square (your AtAlarm handler
+// emits the line — AddAlarm only fires AtAlarm, not AtTick).
 var bell = GameObject.Create("chapel bell", "A bronze bell on a wooden frame.");
 bell.IsTickable = true;
 bell.MoveTo(square);
@@ -147,7 +147,7 @@ square.MsgContents($"Last save was {span.Desc}.");
 ```
 
 ```text
-The chapel bell tolls.   (your tick handler's output)
+The chapel bell tolls.   (your AtAlarm handler's output — override `AtAlarm` or install an `at_alarm` hook; `AtTick` is separate)
 Last save was 3 minutes ago.
 ```
 
@@ -204,7 +204,7 @@ character.Msg($"Last save was {gt.GetTimespan(ticksSinceSave).Desc}.");
 ```
 
 ```text
-Server time is 08:00:00, 12th of Ianuarius, year 1.
+Server time is 08:00:00, 12th of Ianuarius, year 888.
 Last save was 3 minutes ago.
 ```
 
@@ -214,7 +214,7 @@ Alarm wildcards: `?` matches any value, so `("?", "?")` fires every minute, `("1
 
 - `You are nowhere.` after `look`: the character has no location — re-puppet or re-place; on a fresh game the oracle is `limbo`, not this message.
 - Bad coord errors: coords are caller-validated; fix the call site (area name spelling, integer fields).
-- Two rooms on one coord: refused by the occupied-graft rule — pick an empty coord.
+- Two rooms on one coord: the newcomer overwrites — the old node is deleted and unregistered (`Overwriting node at …` in the log). Do not rely on an occupied coord to refuse; pick an empty coord or move the old room first.
 - Map pane empty: check `MapEnabled` (the engine gate; `LegendEnabled` is preference-only, §5).
 - Hand-editing the database for a map change: never do this — build in game or in code, then save.
 
@@ -246,7 +246,7 @@ The clang of hammers fills the air.
 
 Legend entries come from code, not chat: `new Node(coord, symbol: "S", legendDesc: "Town Square")`, or a `LegendEntry("S", "Town Square", (x, y))` list on `MapInfo`. There is no `build legend` verb.
 
-GameTime calendar: ticks advance the clock; the calendar derives day/hour/minute from the tick count; alarms match hour/minute with `?` wildcards and fire their bound object's tick handler; repeating alarms re-arm after firing. Autosave checkpoints run on their own scheduler when enabled (`AutosaveMinutes = 0` disables them by default) and write the DB — see [Saves and backups](10-persistence-saves.md) for timing and guarantees.
+GameTime calendar: ticks advance the clock; the calendar derives day/hour/minute from the tick count starting at `StartYear` (default 888); alarms match hour/minute with `?` wildcards and fire their bound object's `AtAlarm` handler (not `AtTick`); repeating alarms re-arm after firing. Autosave checkpoints run on their own scheduler when enabled (`AutosaveMinutes = 0` disables them by default) and write the DB — see [Saves and backups](10-persistence-saves.md) for timing and guarantees.
 
 ## 11. Area management and MapEnabled toggle
 
@@ -257,7 +257,7 @@ handler.RemoveNode(new Coord("town", 1, 1, 0));
 handler.RemoveArea("dungeon");
 ```
 
-`RemoveNode` drops the room from its grid and evicts it from the registry — it does not re-home the room's contents, so move out anything living there first. Removing an area unregisters its grids and nodes in one pass. Tick re-registration runs at boot and after reload checks, so surviving ticking objects keep their subscriptions across those.
+`RemoveNode` drops the room from its grid and evicts it from the registry — it does not re-home the room's contents, so move out anything living there first. `RemoveArea` drops the area record and clears its grids, but deliberately leaves the nodes registered — it does not unregister nodes, so do not treat it as a full area wipe. Tick re-registration runs at boot and after reload checks, so surviving ticking objects keep their subscriptions across those.
 
 Map toggle (operator view): `MapEnabled` is a host setting (`appsettings.json`, not an in-game verb), while `map` is the per-player client toggle:
 
@@ -268,7 +268,7 @@ Map enabled.
 Map disabled.
 ```
 
-When `MapEnabled` is off the engine produces no map data at all — clients get no render, not an empty grid. (`LegendEnabled` is preference-only, §5.)
+When `MapEnabled` is off the engine skips normal client map listener/frame registration — not an empty grid, and not a block on editing, storage, or every render path. (`LegendEnabled` is preference-only, §5.)
 
 ## 12. Node properties via Settable
 

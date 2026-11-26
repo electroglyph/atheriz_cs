@@ -222,18 +222,6 @@ public class PortedInputFuncsTests
         Assert.Equal(45, conn.Session.TermHeight);
     }
 
-    [Fact]
-    public void TermSize_AcceptsValid()
-    {
-        using var env = GlobalTestEnv.Enter();
-        var inp = new InputFuncs();
-        var conn = new TestConnection();
-        conn.Session.TermWidth = 0; conn.Session.TermHeight = 0;
-        inp.TermSize(conn, new List<object?>{24, 80}, new Dictionary<string, object?>());
-        Assert.Equal(24, conn.Session.TermWidth);
-        Assert.Equal(80, conn.Session.TermHeight);
-    }
-
     // ----- MapSize -----
     [Fact]
     public void MapSize_SetsSessionDims()
@@ -313,18 +301,6 @@ public class PortedInputFuncsTests
         Assert.Equal(5, conn.Session.MapHeight);
     }
 
-    [Fact]
-    public void MapSize_AcceptsValid()
-    {
-        using var env = GlobalTestEnv.Enter();
-        var inp = new InputFuncs();
-        var conn = new TestConnection();
-        conn.Session.MapWidth = 0; conn.Session.MapHeight = 0;
-        inp.MapSize(conn, new List<object?>{30, 20}, new Dictionary<string, object?>());
-        Assert.Equal(30, conn.Session.MapWidth);
-        Assert.Equal(20, conn.Session.MapHeight);
-    }
-
     // ----- Screenreader -----
     [Fact]
     public void Screenreader_Enables()
@@ -361,19 +337,6 @@ public class PortedInputFuncsTests
         conn.Session.ScreenReader = false;
         inp.Screenreader(conn, new List<object?>(), new Dictionary<string, object?>());
         Assert.False(conn.Session.ScreenReader);
-    }
-
-    [Fact]
-    public void Screenreader_SendsConfirmation()
-    {
-        using var env = GlobalTestEnv.Enter();
-        var inp = new InputFuncs();
-        var conn = new TestConnection();
-        conn.ClearSent();
-        inp.Screenreader(conn, new List<object?>{true}, new Dictionary<string, object?>());
-        Assert.True(conn.Sent.Count > 0);
-        var all = string.Join(" ", conn.Sent.Select(s => s.Args.FirstOrDefault()?.ToString() ?? ""));
-        Assert.Contains("enabled", all.ToLowerInvariant());
     }
 
     // ----- TextRouting -----
@@ -417,25 +380,6 @@ public class PortedInputFuncsTests
         Assert.Same(future.Task, completed);
         Assert.Equal("my input", await future.Task);
         Assert.Null(conn.Session.InputFuture);
-    }
-
-    [Fact]
-    public async Task Text_DoesNotProcessCommandWhenFutureSet()
-    {
-        using var env = GlobalTestEnv.Enter();
-        var inp = new InputFuncs();
-        var conn = new TestConnection();
-        var future = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        conn.Session.InputFuture = future;
-        conn.Session.Puppet = null;
-        // Also ensure dispatch not called: we check that no command executed by observing Sent not contain command result
-        // In Python this second test is same as first but ensures second path (future_set) not process command
-        inp.Text(conn, new List<object?>{"hello"}, new Dictionary<string, object?>());
-        var completed = await Task.WhenAny(future.Task, Task.Delay(1000));
-        Assert.Same(future.Task, completed);
-        Assert.Equal("hello", await future.Task);
-        Assert.Null(conn.Session.InputFuture);
-        // Ensure no extra handling: future got text and was cleared (already asserted)
     }
 
     // ----- ClientReady -----

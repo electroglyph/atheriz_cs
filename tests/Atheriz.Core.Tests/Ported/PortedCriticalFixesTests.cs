@@ -5,6 +5,7 @@ using Atheriz.Core.Globals;
 using Atheriz.Core.Network;
 using Atheriz.Core.Objects;
 using Atheriz.Core.Persistence.Dto;
+using Atheriz.Core.Tests.Features.Regression;
 namespace Atheriz.Core.Tests.Ported;
 [Collection("Ported")]
 public class PortedCriticalFixesTests
@@ -180,20 +181,9 @@ public class PortedCriticalFixesTests
         var ex = Record.Exception(() => conn.EnqueueInput((Action<BaseConnection, List<object?>, Dictionary<string, object?>>)((c, a, k) => {}), new List<object?>(), new Dictionary<string, object?>()));
         Assert.Null(ex);
         // Source should use AsyncThreadPool, not throw owning event loop
-        var src = File.ReadAllText("/home/anon/atheriz-cs/src/Atheriz.Core/Network/BaseConnection.cs");
+        var src = SourceScan.Read("src/Atheriz.Core/Network/BaseConnection.cs");
         Assert.Contains("AsyncThreadPool", src);
         Assert.DoesNotContain("throw new InvalidOperationException(\"owning event loop", src);
-    }
-    [Fact] public void ConnectionWithCapturedLoopReturnsIt()
-    {
-        using var env = GlobalTestEnv.Enter();
-        // Gate: verify TestConnection captures thread and can resolve pool
-        var conn = new TestConnection("s2");
-        Assert.Equal("s2", conn.SessionId);
-        Assert.NotNull(conn.Session);
-        Assert.True(conn.IsOnLoopThread());
-        var poolField = typeof(Atheriz.Core.Network.BaseConnection).GetMethod("IsOnLoopThread");
-        Assert.NotNull(poolField);
     }
     [Fact] public void ConnectionCrossThreadResolvesToOwningLoop()
     {
@@ -210,24 +200,11 @@ public class PortedCriticalFixesTests
         Assert.Null(ex);
     }
 
-    [Fact] public void PidFileAcquireNeverUsesTruncate()
-    {
-        using var env = GlobalTestEnv.Enter();
-        var src = File.ReadAllText("/home/anon/atheriz-cs/src/Atheriz.Server/Infrastructure/PidFile.cs");
-        Assert.Contains("FileMode.CreateNew", src);
-        Assert.DoesNotContain("open(pid_file, \"w\"", src);
-        Assert.Contains("CreateNew", src);
-        // Ensure no truncating FileMode.Create (without New) used for pid file
-        int createCount = src.Split("FileMode.Create").Length - 1;
-        int createNewCount = src.Split("FileMode.CreateNew").Length - 1;
-        Assert.Equal(createNewCount, createCount); // all Creates are CreateNew
-    }
-
     [Fact] public void PidFileAcquireRetriesWithoutTruncateOnRace()
     {
         using var env = GlobalTestEnv.Enter();
         // Gate: verify retry logic uses CreateNew not Create (truncate) — source inspection
-        var src = File.ReadAllText("/home/anon/atheriz-cs/src/Atheriz.Server/Infrastructure/PidFile.cs");
+        var src = SourceScan.Read("src/Atheriz.Server/Infrastructure/PidFile.cs");
         Assert.Contains("FileMode.CreateNew", src);
         Assert.Contains("FileExists", src); // retry on FileExists
         int createCount = src.Split("FileMode.Create").Length - 1;
@@ -421,7 +398,7 @@ public class PortedCriticalFixesTests
     [Fact] public void StopServerFallbackIgnoresEstablishedConnection()
     {
         using var env = GlobalTestEnv.Enter();
-        var src = File.ReadAllText("/home/anon/atheriz-cs/src/Atheriz.Server/Infrastructure/PidFile.cs");
+        var src = SourceScan.Read("src/Atheriz.Server/Infrastructure/PidFile.cs");
         // C# uses GetActiveTcpListeners, not psutil.net_connections; ensure Established not mishandled
         Assert.Contains("GetActiveTcpListeners", src);
         Assert.Contains("IsPortListening", src);
@@ -430,7 +407,7 @@ public class PortedCriticalFixesTests
     [Fact] public void StopServerFallbackIgnoresNonPythonListener()
     {
         using var env = GlobalTestEnv.Enter();
-        var src = File.ReadAllText("/home/anon/atheriz-cs/src/Atheriz.Server/Infrastructure/PidFile.cs");
+        var src = SourceScan.Read("src/Atheriz.Server/Infrastructure/PidFile.cs");
         Assert.Contains("IsServerProcess", src);
         // Current shape: no process-name gate remains — identity is the exact
         // module name plus server-assembly command-line evidence, so an
@@ -447,24 +424,16 @@ public class PortedCriticalFixesTests
         // (dotnet host + server-assembly cmdline, single-file module name).
         // Bare process-name prefixes are not trusted: a stale pid reused by
         // an unrelated process must never pass the stop gates.
-        var src = File.ReadAllText("/home/anon/atheriz-cs/src/Atheriz.Server/Infrastructure/PidFile.cs");
+        var src = SourceScan.Read("src/Atheriz.Server/Infrastructure/PidFile.cs");
         Assert.DoesNotContain("StartsWith(\"python\")", src);
         Assert.Contains("dotnet", src.ToLower(), StringComparison.OrdinalIgnoreCase);
         Assert.Contains("IsServerProcess", src);
     }
 
-    [Fact] public void StopServerFallbackMixedConnectionsSkipsEstablished()
-    {
-        using var env = GlobalTestEnv.Enter();
-        var src = File.ReadAllText("/home/anon/atheriz-cs/src/Atheriz.Server/Infrastructure/PidFile.cs");
-        Assert.Contains("GetActiveTcpListeners", src);
-        Assert.Contains("IsPortListening", src);
-    }
-
     [Fact] public void StopServerFallbackDoubleVerifyFailureDoesNotKill()
     {
         using var env = GlobalTestEnv.Enter();
-        var src = File.ReadAllText("/home/anon/atheriz-cs/src/Atheriz.Server/Infrastructure/PidFile.cs");
+        var src = SourceScan.Read("src/Atheriz.Server/Infrastructure/PidFile.cs");
         // Verify double-check logic exists: after FileExists, re-read pid and re-verify IsServerProcess before delete
         Assert.Contains("IsServerProcess", src);
         int count = src.Split("IsServerProcess").Length - 1;
@@ -475,7 +444,7 @@ public class PortedCriticalFixesTests
     {
         using var env = GlobalTestEnv.Enter();
         // Gate: C# should handle exceptions gracefully
-        var src = File.ReadAllText("/home/anon/atheriz-cs/src/Atheriz.Server/Infrastructure/PidFile.cs");
+        var src = SourceScan.Read("src/Atheriz.Server/Infrastructure/PidFile.cs");
         Assert.Contains("try", src);
         Assert.Contains("catch", src);
         Assert.Contains("GetActiveTcpListeners", src);

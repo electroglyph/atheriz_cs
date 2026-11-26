@@ -281,19 +281,9 @@ function getCharFromGrid(grid: string[][], x: number, y: number, minX: number, m
     const cells = (tool as any).buildCells(ctx, combinedPoints);
     const grid = buildGrid(cells);
 
-    console.log('Grid for down-left V-turn (junction at 4,4):');
-    console.log(`cells: ${JSON.stringify(cells)}`);
-    console.log(`minCol=${Math.min(...cells.map(c => c.col))}, minRow=${Math.min(...cells.map(c => c.row))}`);
-    console.log(`grid dimensions: ${grid[0]?.length ?? 0}x${grid.length}`);
-    for (let row = 0; row < grid.length; row++) {
-      console.log(`row ${row} (len=${grid[row].length}): '${grid[row].map(c => c || ' ').join('')}'`);
-    }
-
     const minCol = Math.min(...cells.map(c => c.col));
     const minRow = Math.min(...cells.map(c => c.row));
     const junctionChar = grid[JUNCTION.y - minRow]?.[JUNCTION.x - minCol] ?? '';
-    console.log(`junction (4,4) char: '${junctionChar}'`);
-    console.log(`expected at grid[${JUNCTION.y - minRow}][${JUNCTION.x - minCol}]`);
 
     expect(junctionChar).not.toBe('');
   });
@@ -320,18 +310,9 @@ function getCharFromGrid(grid: string[][], x: number, y: number, minX: number, m
     const cells = (tool as any).buildCells(ctx, combinedPoints);
     const grid = buildGrid(cells);
 
-    console.log('Grid for up-right V-turn (junction at 4,4):');
-    console.log(`cells: ${JSON.stringify(cells)}`);
-    console.log(`minCol=${Math.min(...cells.map(c => c.col))}, minRow=${Math.min(...cells.map(c => c.row))}`);
-    console.log(`grid dimensions: ${grid[0]?.length ?? 0}x${grid.length}`);
-    for (let row = 0; row < grid.length; row++) {
-      console.log(`row ${row} (len=${grid[row].length}): '${grid[row].map(c => c || ' ').join('')}'`);
-    }
-
     const minCol = Math.min(...cells.map(c => c.col));
     const minRow = Math.min(...cells.map(c => c.row));
     const junctionChar = grid[JUNCTION.y - minRow]?.[JUNCTION.x - minCol] ?? '';
-    console.log(`junction (4,4) char: '${junctionChar}'`);
 
     expect(junctionChar).not.toBe('');
   });
@@ -351,21 +332,8 @@ function getCharFromGrid(grid: string[][], x: number, y: number, minX: number, m
     }
 
     const cells = (tool as any).buildCells(ctx, combinedPoints);
-    const grid = buildGrid(cells);
-
-    console.log('Grid for diagonal down-right (0,0→4,4) then diagonal down-left (4,4→0,8):');
-    for (let row = 0; row < grid.length; row++) {
-      const rowStr = grid[row].map(c => c || ' ').join('');
-      console.log(`y=${row}: '${rowStr}'`);
-    }
 
     const cellSet = new Set(cells.map(c => `${c.col},${c.row}`));
-    for (const p of combinedPoints) {
-      const has = cellSet.has(`${p.x},${p.y}`);
-      if (!has) {
-        console.log(`MISSING CELL at (${p.x},${p.y})`);
-      }
-    }
     expect(cellSet.size).toBe(combinedPoints.length);
   });
 
@@ -393,8 +361,6 @@ function getCharFromGrid(grid: string[][], x: number, y: number, minX: number, m
 
     const cells = (tool as any).buildCells(ctx, combinedPoints);
     const junctionCell = cells.find(c => c.col === seg1End.x && c.row === seg1End.y);
-
-    console.log(`${seg1End.x},${seg1End.y} → ${seg2End.x},${seg2End.y}: junction char='${junctionCell?.cell.char}' (seg1 entry direction: ${seg1.length >= 2 ? `(${seg1[seg1.length-2].x},${seg1[seg1.length-2].y})→(${seg1End.x},${seg1End.y})` : 'N/A'}, seg2 exit direction: ${seg2.length >= 2 ? `(${seg1End.x},${seg1End.y})→(${seg2[1]?.x},${seg2[1]?.y})` : 'N/A'})`);
 
     expect(junctionCell, `junction cell missing at (${seg1End.x},${seg1End.y})`).toBeDefined();
     expect(junctionCell?.cell.char, `junction char is empty at (${seg1End.x},${seg1End.y})`).not.toBe('');

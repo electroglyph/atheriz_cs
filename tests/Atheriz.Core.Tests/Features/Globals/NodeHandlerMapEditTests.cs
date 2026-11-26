@@ -37,22 +37,6 @@ public class NodeHandlerMapEditTests
         }
     }
 
-    // ChainsSnapshot is the single snapshot body: exactly one lock+copy
-    // implementation left in the file.
-    [Fact]
-    public void MapEdit_ChainsSnapshot_SingleCopyBody()
-    {
-        MapEdit.Reset();
-        try
-        {
-            var k = MapEdit.Grant("1.1.1.1", "limbo", 0);
-            Assert.True(MapEdit.ChainsSnapshot.ContainsKey(k));
-            var src = SourceScan.Read("src", "Atheriz.Core", "Globals", "MapEdit.cs");
-            Assert.Equal(1, SourceScan.Count(src, "new Dictionary<string, MapEditChain>(_chains)"));
-        }
-        finally { MapEdit.Reset(); }
-    }
-
     // Every stale-previous purge goes through the shared collector.
     [Fact]
     public void MapEdit_StalePrevious_CollectedThroughOnePath()
@@ -107,17 +91,6 @@ public class NodeHandlerMapEditTests
             Assert.Contains("stamp: false", SourceScan.Region(src, "private static MapEditChain CopyOf"));
         }
         finally { MapEdit.Reset(); }
-    }
-
-    // The ClearAll lock comment states the re-entrancy fact in one line
-    // instead of arguing with itself.
-    [Fact]
-    public void ObjectRegistry_ClearAll_CommentStatesReentrancy()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Globals", "ObjectRegistry.cs");
-        var region = SourceScan.Region(src, "public static void ClearAll()");
-        Assert.DoesNotContain("reflection-safe", region);
-        Assert.Contains("re-entrant", region);
     }
 
     [Fact]

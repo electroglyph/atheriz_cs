@@ -306,16 +306,6 @@ public class PortedTelnetTests
         public void SetExtCallback(byte o, Action<int,int> cb){}
         public string? GetPeerHost()=> "1.2.3.4";
     }
-    [Fact] public void OnLoopPendingNotUsed()
-    {
-        using var env = GlobalTestEnv.Enter();
-        var w = new SimpleWriter();
-        var conn = new TestableConn(new object(), w);
-        conn.BufFunc = ()=> null;
-        conn.SendCommand("text", new List<object?>{"hi"});
-        Thread.Sleep(50);
-        Assert.Single(w.Writes);
-    }
     [Fact] public void OffloopReservesAndSchedules()
     {
         using var env = GlobalTestEnv.Enter();

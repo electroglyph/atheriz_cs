@@ -62,6 +62,12 @@ var northRoad = new Node(roadCoord, name: "North Road", desc: "A dusty road runn
 // Exits, both directions: Town Square --north--> North Road, North Road --south--> Town Square.
 townSquare.AddLink(new NodeLink("north", roadCoord));
 northRoad.AddLink(new NodeLink("south", squareCoord));
+
+// Construction alone does not register the rooms: publish them through
+// the node handler so lookup, movement, and persistence can find them.
+var nodes = Atheriz.Core.Globals.NodeHandler.GetCurrent();
+nodes?.AddNode(townSquare);
+nodes?.AddNode(northRoad);
 ```
 
 Then reload, restart, and walk in:

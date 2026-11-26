@@ -54,23 +54,10 @@ public class PortedBaseCmdTests
 
     // ----- TestCommandError -----
     [Fact]
-    public void CommandError_IsException()
-    {
-        Assert.True(typeof(CommandError).IsSubclassOf(typeof(Exception)));
-    }
-
-    [Fact]
     public void CommandError_CanBeRaised()
     {
         var ex = Assert.Throws<CommandError>(new Action(() => throw new CommandError("bad arg")));
         Assert.Contains("bad", ex.Message);
-    }
-
-    [Fact]
-    public void CommandError_MessagePreserved()
-    {
-        var e = new CommandError("nope");
-        Assert.Equal("nope", e.Message);
     }
 
     // ----- TestGameArgumentParser -----
@@ -132,45 +119,9 @@ public class PortedBaseCmdTests
     }
 
     // ----- TestCommandClassAttrs -----
-    [Fact]
-    public void Command_Defaults()
-    {
-        var c = new ConcreteCommand(); // use concrete to test base defaults via new Command? Use base via anonymous
-        var baseCmd = new NoParserCommand(); // actually base defaults: we create a minimal base
-        // Create raw base via concrete that doesn't override defaults
-        var minimal = new MinimalBase();
-        Assert.Equal("base", minimal.Key);
-        Assert.Empty(minimal.Aliases);
-        Assert.Equal("Base command", minimal.Desc);
-        Assert.Equal("", minimal.ExtraDesc);
-        Assert.Equal("General", minimal.Category);
-        Assert.Equal("", minimal.Tag);
-        Assert.False(minimal.Hide);
-        Assert.True(minimal.UseParser);
-    }
-
     private sealed class MinimalBase : Command
     {
         public override void Run(IMessageTarget caller, object? args) { }
-    }
-
-    [Fact]
-    public void Command_InitSetsParserNone()
-    {
-        var c = new MinimalBase();
-        // Access private _parser via reflection to check null before lazy
-        var f = typeof(Command).GetField("_parser", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-        Assert.Null(f!.GetValue(c));
-    }
-
-    [Fact]
-    public void Command_InitNoSideEffects()
-    {
-        var c = new MinimalBase();
-        var f = typeof(Command).GetField("_parser", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-        Assert.Null(f!.GetValue(c));
-        var p = c.Parser;
-        Assert.IsType<GameArgumentParser>(p);
     }
 
     [Fact]
@@ -184,16 +135,6 @@ public class PortedBaseCmdTests
         using var env = GlobalTestEnv.Enter();
         var go = GameObject.Create("Test");
         Assert.True(c.Access(go));
-    }
-
-    [Fact]
-    public void Command_RunIsNoop()
-    {
-        var c = new MinimalBase();
-        using var env = GlobalTestEnv.Enter();
-        var go = GameObject.Create("Test");
-        var ex = Record.Exception(() => c.Run(go, "anything"));
-        Assert.Null(ex);
     }
 
     // ----- TestCommandParser -----
@@ -245,17 +186,6 @@ public class PortedBaseCmdTests
         var f = typeof(Command).GetField("_parser", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
         Assert.Null(f!.GetValue(c));
         Assert.Null(c.Parser);
-    }
-
-    [Fact]
-    public void Command_UseParserFalseParserSetterWorks()
-    {
-        var c = new NoParserCommand();
-        var custom = new GameArgumentParser(prog: "anything");
-        // Parser setter expects GameArgumentParser? but we pass via object
-        c.Parser = custom;
-        var f = typeof(Command).GetField("_parser", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-        Assert.Same(custom, f!.GetValue(c));
     }
 
     // ----- TestPrintHelp -----

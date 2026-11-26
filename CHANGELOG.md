@@ -4,7 +4,7 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
-## [Unreleased] - 2026-11-25
+## [0.51.0.0] - 2026-11-26
 
 ### Engine
 
@@ -46,6 +46,16 @@ Webclient release notes live in `webclient/CHANGELOG.md`.
 - Server-log streams use a bounded per-viewer queue that drops the oldest buffered lines, so a slow viewer cannot grow memory without bound.
 - Deploying the webclient validates the template and all required build outputs before cleaning, so a failed deploy leaves the working site in place.
 - Generated game projects escape filesystem paths in project references, so engine checkouts containing `&`, `<`, `>`, quotes, or apostrophes still scaffold valid project XML.
+
+### Docs
+
+- Documentation corrections: engine/webclient pins (0.51.0.0/1.12.2),
+  Node 20.19+/22.12+ prerequisite, SDK 11.0.100 diagnostics, startup
+  probe semantics (HTTP serves only after `DoStartup`), 120-second
+  background readiness, SIGKILL stop fallback, TLS missing-vs-unloadable
+  cert failure, token reuse across crashes, shutdown timeout bounds,
+  channel syntax, login selection, persistence restore semantics, and
+  historical labels for superseded plans.
 
 ## [0.50.0.0] - 2026-11-20
 

@@ -310,15 +310,6 @@ public sealed class MapDeleteRoomsTests
         }
     }
 
-    [Fact]
-    public void MapDeleteRooms_IsRegisteredUnderBothNames()
-    {
-        var handlers = new InputFuncs().GetHandlers();
-        Assert.True(handlers.ContainsKey("map_delete_rooms"));
-        Assert.True(handlers.ContainsKey("MapDeleteRoomsHandler"));
-        Assert.Same(handlers["map_delete_rooms"], handlers["MapDeleteRoomsHandler"]);
-    }
-
     private static bool OccupantHasExit(GameObject o, string key) =>
         o.InternalCmdSet?.GetAll().Any(c => c.Key == key) == true;
 

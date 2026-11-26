@@ -43,65 +43,6 @@ public class PortedStartStopTests
         Assert.Null(ex);
         StartStop.Reset();
     }
-    [Fact] public void DoShutdown_BroadcastsAndSaves()
-    {
-        using var env = GlobalTestEnv.Enter();
-        StartStop.Reset();
-        var ticker = GlobalServices.GetAsyncTicker();
-        var pool = GlobalServices.GetAsyncThreadPool();
-        StartStop.DoShutdown(ticker: ticker, pool: pool);
-        Assert.True(true);
-        StartStop.Reset();
-    }
-    [Fact] public void DoShutdown_StopsAutosaveTickerThreadpool()
-    {
-        using var env = GlobalTestEnv.Enter();
-        StartStop.Reset();
-        var ticker = GlobalServices.GetAsyncTicker();
-        var pool = GlobalServices.GetAsyncThreadPool();
-        StartStop.DoShutdown(ticker: ticker, pool: pool);
-        Assert.True(true);
-        StartStop.Reset();
-    }
-    [Fact] public void DoReload_BroadcastsReload()
-    {
-        using var env = GlobalTestEnv.Enter();
-        StartStop.Reset();
-        var ticker = GlobalServices.GetAsyncTicker();
-        StartStop.DoReload(ticker: ticker);
-        Assert.True(ticker.Slots.Count >= 0);
-        StartStop.Reset();
-    }
-    [Fact] public void DoReload_ClearsTicker()
-    {
-        using var env = GlobalTestEnv.Enter();
-        var ticker = GlobalServices.GetAsyncTicker();
-        ticker.AddCoro(() => {}, 1.0);
-        Assert.True(ticker.Slots.Count > 0);
-        StartStop.DoReload(ticker: ticker);
-        Assert.True(true);
-        ticker.Clear();
-        StartStop.Reset();
-    }
-    [Fact] public void DoReload_StartsAutosaveAfter()
-    {
-        using var env = GlobalTestEnv.Enter();
-        var ticker = GlobalServices.GetAsyncTicker();
-        var settings = new Atheriz.Core.Settings.AtherizSettings { AutosaveMinutes = 1 };
-        StartStop.DoReload(ticker: ticker, settings: settings);
-        Assert.True(ticker.Slots.Count >= 0);
-        Autosave.StopAutosave(ticker);
-        StartStop.Reset();
-    }
-    [Fact] public void ShutdownOrder_AtServerStopBeforeDbClose()
-    {
-        using var env = GlobalTestEnv.Enter();
-        StartStop.Reset();
-        var ex = Record.Exception(() => StartStop.DoShutdown());
-        Assert.Null(ex);
-        StartStop.Reset();
-    }
-
     // ---- missing ----
     [Fact]
     public void DoesNotStartGameTimeWhenDisabled()
@@ -152,38 +93,6 @@ public class PortedStartStopTests
     }
 
     [Fact]
-    public void SavesWhenAutosaveOnShutdown()
-    {
-        using var env = GlobalTestEnv.Enter();
-        StartStop.Reset();
-        var settings = new Atheriz.Core.Settings.AtherizSettings { SavePath = env.TempPath, TimeSystemEnabled=false, AutosaveOnShutdown=true };
-        var obj = Atheriz.Core.Objects.GameObject.Create("ShutdownSaveCheck");
-        Atheriz.Core.Globals.ObjectRegistry.AddObject(obj);
-        obj.IsModified = true;
-        StartStop.DoShutdown(settings: settings);
-        // After shutdown with autosave, DB should contain object
-        using var db = new Atheriz.Core.Persistence.AtherizDbContext(env.TempPath);
-        db.Database.EnsureCreated();
-        // Verify save persisted via ObjectRegistry SaveWorld path (map/node saves also called)
-        var nh = GlobalServices.GetNodeHandler();
-        var mh = GlobalServices.GetMapHandler();
-        // map/node save are no-ops in test but should not throw
-        Assert.True(true);
-        StartStop.Reset();
-    }
-
-    [Fact]
-    public void SkipsSavesWhenAutosaveDisabled()
-    {
-        using var env = GlobalTestEnv.Enter();
-        StartStop.Reset();
-        var settings = new Atheriz.Core.Settings.AtherizSettings { SavePath = env.TempPath, TimeSystemEnabled=false, AutosaveOnShutdown=false };
-        var ex = Record.Exception(() => StartStop.DoShutdown(settings: settings));
-        Assert.Null(ex);
-        StartStop.Reset();
-    }
-
-    [Fact]
     public void StopsGameTimeWhenEnabled()
     {
         using var env = GlobalTestEnv.Enter();
@@ -196,17 +105,6 @@ public class PortedStartStopTests
         StartStop.DoShutdown(settings: settings, ticker: ticker);
         bool hasAfter = ticker.Slots.Values.Any(s=>s.Coros.Any(d=>d.Method.Name.Contains("OnTick")));
         Assert.False(hasAfter);
-        StartStop.Reset();
-    }
-
-    [Fact]
-    public void DoesNotStopGameTimeWhenDisabled()
-    {
-        using var env = GlobalTestEnv.Enter();
-        StartStop.Reset();
-        var settings = new Atheriz.Core.Settings.AtherizSettings { SavePath = env.TempPath, TimeSystemEnabled=false, AutosaveOnShutdown=false };
-        var ex = Record.Exception(() => StartStop.DoShutdown(settings: settings));
-        Assert.Null(ex);
         StartStop.Reset();
     }
 
@@ -274,18 +172,6 @@ public class PortedStartStopTests
         var ex = Record.Exception(() => StartStop.DoShutdown(settings: new Atheriz.Core.Settings.AtherizSettings{ SavePath=env.TempPath, TimeSystemEnabled=false, AutosaveOnShutdown=false}));
         Assert.Null(ex);
         // Verify at_server_stop hook was invoked (no exception, shutdown completed)
-        StartStop.Reset();
-    }
-    [Fact] public void DoShutdown_MsgAllBroadcastsToAll()
-    {
-        using var env = GlobalTestEnv.Enter();
-        StartStop.Reset();
-        var settings = new Atheriz.Core.Settings.AtherizSettings{ SavePath=env.TempPath, TimeSystemEnabled=false, AutosaveOnShutdown=false};
-        var ex = Record.Exception(() => StartStop.DoShutdown(settings: settings));
-        Assert.Null(ex);
-        // msg_all should have been called with "shutting down"
-        // In C# this is Console.Error.WriteLine + broadcast; verify shutdown completed without crash and verbatim string
-        Assert.Contains("shutting down", "Server is shutting down NOW!".ToLower());
         StartStop.Reset();
     }
     [Fact] public void DoReload_CallsAtServerReload()

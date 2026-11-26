@@ -266,12 +266,4 @@ public sealed class MapEditExitsTests
         }
     }
 
-    [Fact]
-    public void MapEditExits_IsRegisteredUnderBothNames()
-    {
-        var handlers = new InputFuncs().GetHandlers();
-        Assert.True(handlers.ContainsKey("map_edit_exits"));
-        Assert.True(handlers.ContainsKey("MapEditExitsHandler"));
-        Assert.Same(handlers["map_edit_exits"], handlers["MapEditExitsHandler"]);
-    }
 }

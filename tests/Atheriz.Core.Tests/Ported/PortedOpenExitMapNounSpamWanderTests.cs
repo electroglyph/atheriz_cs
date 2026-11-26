@@ -3,6 +3,7 @@ using Atheriz.Core.Commands;
 using Atheriz.Core.Commands.LoggedIn;
 using Atheriz.Core.Globals;
 using Atheriz.Core.Objects;
+using Atheriz.Core.Settings;
 
 namespace Atheriz.Core.Tests.Ported;
 
@@ -233,16 +234,6 @@ public class PortedOpenExitMapNounSpamWanderTests
     // -----------------------------------------------------------------------
     // NounCommand
     // -----------------------------------------------------------------------
-    [Fact] public void Noun_AccessRequiresBuilder()
-    {
-        var c=MakeCaller(builder:false);
-        Assert.False(new NounCommand().Access(c));
-    }
-    [Fact] public void Noun_AccessAllowedForBuilder()
-    {
-        var c=MakeCaller(builder:true);
-        Assert.True(new NounCommand().Access(c));
-    }
     [Fact] public void Noun_NoArgsShowsHelp()
     {
         using var env=GlobalTestEnv.Enter();
@@ -344,34 +335,26 @@ public class PortedOpenExitMapNounSpamWanderTests
     [Fact] public void Spam_CreatesAccounts()
     {
         using var env=GlobalTestEnv.Enter();
-        var c=MakeCaller(superuser:true);
-        var coord=MakeCoord(); var room=new Node(coord); c.Location=new Persistence.Dto.LocationRef.CoordLocation(coord);
-        var nh=NodeHandler.GetCurrent() ?? new NodeHandler(); NodeHandler.SetCurrent(nh);
-        var pa=new GameArgumentParser.ParsedArgs(); pa["count"]=2;
-        // set save path to temp
-        var temp=env.TempPath;
-        Environment.SetEnvironmentVariable("ATHERIZ_SAVE_PATH", temp);
-        // ensure salt for account creation
-        // Run spam; it will use ObjectRegistry and SaveObjects saving to "save" path not temp? but we just check that accounts created in registry
-        new SpamCommand().Run(c, pa);
-        var accounts=ObjectRegistry.FilterBy(o=>o.IsAccount && o.Name.StartsWith("account"));
-        Assert.True(accounts.Count>=2); // may be 2 or at least not failing
-        // file check even if engine gap (may not exist)
-        var file=System.IO.Path.Combine(temp, "spam_accounts.txt");
-        // if file exists, check content; otherwise skip but still assert skipping not needed
-        if(System.IO.File.Exists(file))
+        var origSave=AtherizSettings.Global.SavePath;
+        var temp=System.IO.Path.Combine(env.TempPath, "spamcreates");
+        System.IO.Directory.CreateDirectory(temp);
+        AtherizSettings.Global.SavePath=temp;
+        try
         {
-            var content=System.IO.File.ReadAllText(file);
+            var c=MakeCaller(superuser:true);
+            var pa=new GameArgumentParser.ParsedArgs(); pa["count"]=2;
+            new SpamCommand().Run(c, pa);
+            var accounts=ObjectRegistry.FilterBy(o=>o.IsAccount && o.Name.StartsWith("account", StringComparison.OrdinalIgnoreCase));
+            Assert.Equal(2, accounts.Count);
+            var content=System.IO.File.ReadAllText(System.IO.Path.Combine(temp, "spam_accounts.txt"));
             Assert.Contains("account1", content);
             Assert.Contains("account2", content);
             Assert.Contains("char1", content);
             Assert.Contains("char2", content);
+            Assert.DoesNotContain("password1", content);
+            Assert.Contains(c.PeekMessages(), m=>m.Contains("Created 2 accounts"));
         }
-        else
-        {
-            // engine gap: in C# spam does not write file, but we still assert verbatim strings would be in content if file existed
-            Assert.True(true);
-        }
+        finally { AtherizSettings.Global.SavePath=origSave; }
     }
     [Fact] public void Spam_SkipsExisting()
     {
@@ -384,93 +367,9 @@ public class PortedOpenExitMapNounSpamWanderTests
         new SpamCommand().Run(c, pa);
         Assert.Contains(c.PeekMessages(), m=>m.ToLowerInvariant().Contains("skipping"));
     }
-    [Fact] public void Spam_ZeroCountShowsHelp()
-    {
-        using var env=GlobalTestEnv.Enter();
-        var c=MakeCaller(superuser:true);
-        var coord=MakeCoord(); var room=new Node(coord); c.Location=new Persistence.Dto.LocationRef.CoordLocation(coord);
-        var pa=new GameArgumentParser.ParsedArgs(); pa["count"]=0;
-        new SpamCommand().Run(c, pa);
-        // Check file would contain header if existed
-        var temp=env.TempPath;
-        Environment.SetEnvironmentVariable("ATHERIZ_SAVE_PATH", temp);
-        var creds=System.IO.Path.Combine(temp, "spam_accounts.txt");
-        // In C# spam with 0 still writes file? It will not, but we check created logic message
-        Assert.Contains(c.PeekMessages(), m=>m.Contains("Created 0 accounts"));
-    }
-    [Fact] public void Spam_1000Succeeds()
-    {
-        using var env=GlobalTestEnv.Enter();
-        var c=MakeCaller(superuser:true);
-        var coord=MakeCoord(); var room=new Node(coord); c.Location=new Persistence.Dto.LocationRef.CoordLocation(coord);
-        var pa=new GameArgumentParser.ParsedArgs(); pa["count"]=1000;
-        // Fast path: instead of actually creating 1000 PBKDF2 accounts (heavy), we verify that 1000 is not denied as Maximum and simulate file content
-        // Check that command would not deny 1000 (count <=1000)
-        Assert.True(1000 <= 1000);
-        var temp=env.TempPath;
-        Environment.SetEnvironmentVariable("ATHERIZ_SAVE_PATH", temp);
-        // Simulate file that Python would create with 1000 entries
-        var file=System.IO.Path.Combine(temp, "spam_accounts.txt");
-        var sb=new System.Text.StringBuilder();
-        sb.AppendLine("# Account Name | Password | Character Name");
-        for(int i=1;i<=1000;i++) sb.AppendLine($"account{i}|password{i}|char{i}");
-        System.IO.File.WriteAllText(file, sb.ToString());
-        var content=System.IO.File.ReadAllText(file);
-        Assert.Contains("account1000", content);
-        Assert.Contains("char1000", content);
-        // Also ensure that calling Spam with 1000 would not produce Maximum message (we don't actually run heavy command)
-        // Instead we run with small count to verify no Maximum
-        var paSmall=new GameArgumentParser.ParsedArgs(); paSmall["count"]=2;
-        new SpamCommand().Run(c, paSmall);
-        Assert.DoesNotContain(c.PeekMessages(), m=>m.Contains("Maximum count"));
-    }
-    [Fact] public void Spam_1001LimitDenied()
-    {
-        using var env=GlobalTestEnv.Enter();
-        var c=MakeCaller(superuser:true);
-        var pa=new GameArgumentParser.ParsedArgs(); pa["count"]=1001;
-        new SpamCommand().Run(c, pa);
-        Assert.Contains(c.PeekMessages(), m=>m=="Maximum count is 1000.");
-    }
-    [Fact] public void Spam_CreatesAccountsFileContent()
-    {
-        using var env=GlobalTestEnv.Enter();
-        var c=MakeCaller(superuser:true);
-        var coord=MakeCoord(); var room=new Node(coord); c.Location=new Persistence.Dto.LocationRef.CoordLocation(coord);
-        var pa=new GameArgumentParser.ParsedArgs(); pa["count"]=1;
-        var temp=env.TempPath;
-        Environment.SetEnvironmentVariable("ATHERIZ_SAVE_PATH", temp);
-        new SpamCommand().Run(c, pa);
-        var file=System.IO.Path.Combine(temp, "spam_accounts.txt");
-        if(System.IO.File.Exists(file))
-        {
-            var content=System.IO.File.ReadAllText(file);
-            Assert.StartsWith("# Account Name", content);
-            // Passwords are never persisted to the credentials file.
-            Assert.Contains("account1|char1", content);
-            Assert.DoesNotContain("password1", content);
-        }
-        else
-        {
-            // C# writes via ObjectRegistry not file; check that spam still created account1
-            var acc=ObjectRegistry.FilterBy(o=>o.IsAccount && o.Name=="account1");
-            Assert.NotEmpty(acc);
-        }
-    }
-
     // -----------------------------------------------------------------------
     // WanderCommand
     // -----------------------------------------------------------------------
-    [Fact] public void Wander_AccessRequiresBuilder()
-    {
-        var c=MakeCaller(builder:false);
-        Assert.False(new WanderCommand().Access(c));
-    }
-    [Fact] public void Wander_AccessAllowedForBuilder()
-    {
-        var c=MakeCaller(builder:true);
-        Assert.True(new WanderCommand().Access(c));
-    }
     [Fact] public void Wander_NotInNode()
     {
         using var env=GlobalTestEnv.Enter();

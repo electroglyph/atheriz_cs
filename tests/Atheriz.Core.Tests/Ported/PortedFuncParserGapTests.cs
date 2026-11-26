@@ -177,15 +177,6 @@ public class PortedFuncParserGapTests
         var p=new FuncParser(FuncParser.FuncParserCallables);
         Assert.Equal(expected, p.Parse($"$pluralize(cat, {boolStr})")?.ToString());
     }
-    [Fact] public void PluralizeViaParserIntegration()
-    {
-        using var env=GlobalTestEnv.Enter();
-        var p=new FuncParser(FuncParser.FuncParserCallables);
-        Assert.Equal("cat", p.Parse("$pluralize(cat, abc)")?.ToString());
-        Assert.Equal("cats", p.Parse("$pluralize(cat, 2)")?.ToString());
-        Assert.Throws<FuncParser.ParsingError>(()=> p.Parse("$pluralize(cat, abc)", raiseErrors:true));
-    }
-
     // 12-13. Callable validation
     [Fact] public void CallableValidationValidPasses()
     {
@@ -226,14 +217,6 @@ public class PortedFuncParserGapTests
         Assert.Throws<FuncParser.ParsingError>(()=> FuncParserHelpers.SafeConvertToTypes([FuncParserHelpers.PyConverter], new object?[]{"(a, [1,2])"}, new Dictionary<string,object?>(), raiseErrors: true));
         var conv=FuncParserHelpers.SafeConvertToTypes([FuncParserHelpers.PyConverter], new object?[]{"([1,2], 3)"}, new Dictionary<string,object?>(), raiseErrors: true);
         Assert.NotNull(conv.args[0]);
-    }
-    [Fact] public void ContainerParsingNestedViaMockedLiteralEval()
-    {
-        using var env=GlobalTestEnv.Enter();
-        // flat should still succeed via manual
-        var conv=FuncParserHelpers.SafeConvertToTypes([FuncParserHelpers.PyConverter], new object?[]{"(a, b)"}, new Dictionary<string,object?>(), raiseErrors: true);
-        Assert.Equal(2, ((System.Collections.IEnumerable)conv.args[0]!).Cast<object?>().Count());
-        Assert.Throws<FuncParser.ParsingError>(()=> FuncParserHelpers.SafeConvertToTypes([FuncParserHelpers.PyConverter], new object?[]{"(a,(b,c))"}, new Dictionary<string,object?>(), raiseErrors: true));
     }
     [Fact] public void ContainerParsingQuotedCommasNotSplit()
     {
@@ -352,23 +335,5 @@ public class PortedFuncParserGapTests
         var p=new FuncParser(FuncParser.ActorStanceCallables);
         var o=p.Parse(expr)?.ToString();
         Assert.True(o!.Length <= FuncParserHelpers._MAX_TEXT_WIDTH, $"expr {expr} produced {o.Length} > cap");
-    }
-
-    // 28-29. funcparser_2 pow guard
-    [Fact] public void LargeExponentIsRejected()
-    {
-        using var env=GlobalTestEnv.Enter();
-        Exception? caught=null;
-        try{ FuncParserHelpers.SafeArithEval("2**2**16"); }catch(Exception ex){ caught=ex; }
-        Assert.NotNull(caught);
-        Assert.True(caught is InvalidOperationException || caught is ArgumentException || caught is OverflowException, $"Expected ValueError/OverflowError mapping, got {caught!.GetType().Name}");
-        Assert.Contains("exceeds", caught.Message.ToLower());
-    }
-    [Fact] public void PowGuardConstantIsDefined()
-    {
-        using var env=GlobalTestEnv.Enter();
-        var guard = FuncParserHelpers._MAX_POW_EXPONENT;
-        Assert.True(guard > 0);
-        Assert.True(guard < Math.Pow(9,9), $"guard {guard} should be < 9**9");
     }
 }

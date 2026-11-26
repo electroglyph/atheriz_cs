@@ -7,6 +7,7 @@ using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
+using Atheriz.Core.Tests.Features.Regression;
 using Xunit;
 
 namespace Atheriz.Core.Tests.Ported;
@@ -121,7 +122,7 @@ public class PortedServerIntegrationTests
     public async Task ServerLifecycle_WsAndTelnet_BasicCommands()
     {
         if (!OperatingSystem.IsLinux()) return; // only on linux where loopback spawns work
-        var repoRoot = "/home/anon/atheriz-cs";
+        var repoRoot = SourceScan.RepoRoot();
         var dll = $"{repoRoot}/src/Atheriz.Server/bin/Release/net11.0/Atheriz.Server.dll";
         if (!File.Exists(dll)) return; // skip if not built
         var port = FindFreePortInt();
@@ -249,7 +250,7 @@ public class PortedServerIntegrationTests
         // exits itself; the daemon survives SIGHUP and stops via direct
         // `dotnet <dll> stop` (the stop path under test is not .sh-only).
         if (!OperatingSystem.IsLinux()) return; // SIGHUP is Unix-only
-        var repoRoot = "/home/anon/atheriz-cs";
+        var repoRoot = SourceScan.RepoRoot();
         var dll = $"{repoRoot}/src/Atheriz.Server/bin/Release/net11.0/Atheriz.Server.dll";
         if (!File.Exists(dll)) return; // skip if not built
         var port = FindFreePortInt();
@@ -320,7 +321,7 @@ public class PortedServerIntegrationTests
     public async Task BareNameNewOverwrite_CanConnect()
     {
         if (!OperatingSystem.IsLinux()) return;
-        var repoRoot = "/home/anon/atheriz-cs";
+        var repoRoot = SourceScan.RepoRoot();
         var dll = $"{repoRoot}/src/Atheriz.Server/bin/Release/net11.0/Atheriz.Server.dll";
         if (!File.Exists(dll)) return;
         var port = FindFreePortInt();

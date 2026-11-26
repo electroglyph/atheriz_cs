@@ -13,19 +13,13 @@ public class PortedLoggerTests
     {
         using var env = GlobalTestEnv.Enter();
         // Verify logger writes without throwing and respects formatting
-        var sw = new StringWriter();
-        var origErr = Console.Error;
-        Console.SetError(sw);
-        try
+        var ex = Record.Exception(() =>
         {
             AtherizLogger.LogInformation("This is a test info message");
             AtherizLogger.LogWarning("This is a test warning message");
             AtherizLogger.LogError("This is a test error message");
-        }
-        finally { Console.SetError(origErr); }
-        var outText = sw.ToString();
-        // Fallback logger writes to Console.Error, so at least not crash
-        Assert.True(true);
+        });
+        Assert.Null(ex);
     }
 
     [Fact]
@@ -49,12 +43,9 @@ public class PortedLoggerTests
         var settings = new Atheriz.Core.Settings.AtherizSettings { LogLevel = "debug", SavePath = env.TempPath };
         AtherizLogger.ApplySettings(settings);
         var logger = AtherizLogger.GetLogger("atheriz");
-        // logger.IsEnabled may still be cached; just verify LogDebug does not throw and fallback writes
-        var sw = new StringWriter();
-        var orig = Console.Error;
-        Console.SetError(sw);
-        try { logger.LogDebug("Test DEBUG message"); AtherizLogger.LogDebug("Test DEBUG message"); } finally { Console.SetError(orig); }
-        Assert.True(true);
+        Assert.True(logger.IsEnabled(LogLevel.Debug));
+        var ex = Record.Exception(() => logger.LogDebug("Test DEBUG message"));
+        Assert.Null(ex);
         AtherizLogger.ApplySettings(new Atheriz.Core.Settings.AtherizSettings { LogLevel = "info", SavePath = env.TempPath });
     }
 

@@ -1,5 +1,6 @@
 using Atheriz.Core.Settings;
 using Atheriz.Core.Tests;
+using Atheriz.Core.Tests.Features.Regression;
 using Atheriz.Core.Tests.Ported;
 using Atheriz.Server.Infrastructure;
 
@@ -81,9 +82,9 @@ public class InfraRegressionTests
     public void GameTemplate_CheckedInSources_CarryAssemblyDescription_AndMyGameNamespace()
     {
         // checked-in template mirrors the scaffold emitters (AI()/GS()).
-        var asmInfo = File.ReadAllText("/home/anon/atheriz-cs/src/Atheriz.GameTemplate/AssemblyInfo.cs");
+        var asmInfo = SourceScan.Read("src/Atheriz.GameTemplate/AssemblyInfo.cs");
         Assert.Contains("AssemblyDescription", asmInfo);
-        var settings = File.ReadAllText("/home/anon/atheriz-cs/src/Atheriz.GameTemplate/GameSettings.cs");
+        var settings = SourceScan.Read("src/Atheriz.GameTemplate/GameSettings.cs");
         Assert.Contains("namespace MyGame;", settings);
     }
 }

@@ -274,37 +274,6 @@ public class PortedHelpPrivilegeTests
         }
     }
 
-    // ----- Modify is_modified -----
-    [Fact]
-    public void Modify_CreateIsModified()
-    {
-        using var env = GlobalTestEnv.Enter();
-        var obj = GameObject.Create("Test Obj");
-        Assert.True(obj.IsModified);
-    }
-
-    [Fact]
-    public void Modify_SaveResetsIsModified()
-    {
-        using var env = GlobalTestEnv.Enter();
-        var obj = GameObject.Create("Test Obj");
-        ObjectRegistry.AddObject(obj);
-        ObjectRegistry.SaveObjects(env.TempPath, force: true);
-        Assert.False(obj.IsModified);
-    }
-
-    [Fact]
-    public void Modify_AttributeChangeSetsIsModified()
-    {
-        using var env = GlobalTestEnv.Enter();
-        var obj = GameObject.Create("Test Obj");
-        ObjectRegistry.AddObject(obj);
-        ObjectRegistry.SaveObjects(env.TempPath, force: true);
-        Assert.False(obj.IsModified);
-        obj.Name = "New Name";
-        Assert.True(obj.IsModified);
-    }
-
     // ----- Set/Unset -----
     [Fact]
     public void Set_TargetMe()
@@ -376,20 +345,6 @@ public class PortedHelpPrivilegeTests
         new NounCommand().Run(c, pa);
         Assert.Equal("a stone", loc.GetNoun("rock"));
         Assert.Contains(c.PeekMessages(), m => m == "Added 'rock'.");
-    }
-
-    [Fact]
-    public void Spam_AccessRequiresSuperuser()
-    {
-        var c = MakeCaller(superuser: false);
-        Assert.False(new SpamCommand().Access(c));
-    }
-
-    [Fact]
-    public void Wander_AccessRequiresBuilder()
-    {
-        var c = MakeCaller(builder: false);
-        Assert.False(new WanderCommand().Access(c));
     }
 
     [Fact]

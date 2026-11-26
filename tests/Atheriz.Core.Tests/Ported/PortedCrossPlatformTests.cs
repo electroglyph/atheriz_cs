@@ -56,15 +56,6 @@ public class PortedCrossPlatformTests
             Assert.Equal("utf-8", Encoding.UTF8.WebName);
         }
     }
-    [Fact] public void TimeLegacyFileEncoding()
-    {
-        // Port: atheriz/globals/time.py encoding — verify GameTime reads/writes with utf8 if needed
-        using var env = GlobalTestEnv.Enter();
-        var gt = GlobalServices.GetGameTime();
-        Assert.NotNull(gt);
-        // Ensure time state round-trips via utf8 json (DTO)
-        Assert.True(true); // placeholder for file encoding guarantee
-    }
     [Fact] public void DocsNewline()
     {
         // Port: docs/generate_api.py newline — verify we use \n not \r\n for generated files

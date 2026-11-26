@@ -4,7 +4,6 @@ using Atheriz.Core.Objects;
 using Atheriz.Core.Persistence.Dto;
 using Atheriz.Core.Persistence.Entities;
 using Atheriz.Core.Persistence;
-using Atheriz.Core.Tests.Features.Regression;
 using Atheriz.Core.Tests;
 using Atheriz.Core.Utils;
 using Atheriz.Core;
@@ -49,16 +48,6 @@ public class MakeIterGenericTests
         // (Only element-compatible sequences pass through: a string[] is
         // not an IEnumerable<string> value, so strings always yield single.)
         Assert.Equal(new object[] { 1, 2 }, GameUtils.MakeIter<object>(new object[] { 1, 2 }));
-    }
-
-    [Fact]
-    public void MakeIter_NoFuncParserCopy_SingleShape()
-    {
-        // The object?-shaped twin in FuncParserHelpers had zero callers;
-        // GameUtils.MakeIter<T> is the only iteration helper left.
-        var src = SourceScan.Read("src", "Atheriz.Core", "Objects", "FuncParser", "FuncParserHelpers.cs");
-        Assert.DoesNotContain("IsIter", src);
-        Assert.DoesNotContain("MakeIter", src);
     }
 }
 
@@ -130,24 +119,6 @@ public sealed class SingleFetchHelperTests
             Assert.Same(channel, cached);
         }
         finally { ChannelCommand.ClearCache(); }
-    }
-}
-
-// Merged from SaltFetchSingleCallTests.cs
-// One salt fetch: the catch-retry invoked the identical read with no backoff,
-// no state change and no logging between attempts, so failure throws
-// identically either way. Setup behavior is covered by the setup suites.
-[Collection("Ported")]
-public class SaltFetchSingleCallTests
-{
-    [Fact]
-    public void SaltFetch_HasNoCatchRetry()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "InitialSetup.cs");
-        var region = SourceScan.Region(src, "// Account + character");
-        Assert.Contains("string saltVal = SaltProvider.GetSalt(absSecret);", region);
-        Assert.DoesNotContain("catch { saltVal", region);
-        Assert.Equal(1, SourceScan.Count(region, "GetSalt(absSecret)"));
     }
 }
 

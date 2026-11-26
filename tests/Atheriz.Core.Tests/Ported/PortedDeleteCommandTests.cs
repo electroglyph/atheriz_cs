@@ -65,11 +65,6 @@ public class PortedDeleteCommandTests
         cmd.Run(caller, cmd.Parser!.ParseArgs(new[] { "here" }));
         Assert.True(room.IsDeleted);
         var raw = string.Join(" ", caller.PeekMessages());
-        System.Console.WriteLine($"RAW_MSG:{raw}");
-        System.Console.WriteLine($"STRIPPED:{StripAnsi(raw)}");
-        System.Console.WriteLine($"ISBUILDER:{caller.IsBuilder} PRIV:{caller.PrivilegeLevel} Q:{caller.Quelled}");
-        System.Console.WriteLine($"ROOM_NAME:{room.Name} ROOM_DISPLAY:{room.GetDisplayName(caller)}");
-        System.Console.WriteLine($"ROOM_ISBUILDER_DISPLAY:{room.GetDisplayName(caller)}");
         var msg = StripAnsi(raw);
         Assert.Contains("test,0,0,0", msg);
     }

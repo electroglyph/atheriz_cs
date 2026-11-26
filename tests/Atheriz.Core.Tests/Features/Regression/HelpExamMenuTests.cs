@@ -20,18 +20,8 @@ public class HelpExamMenuTests
         job!.Func(job.Caller, job.Args);
     }
 
-    // Both help listings share one shape: no per-call dedup (GetAll already
-    // dedupes) and the blank-line prefix on the full listing.
-    [Fact]
-    public void HelpListings_ShareOneShape()
-    {
-        var logged = SourceScan.Read("src", "Atheriz.Core", "Commands", "LoggedIn", "InfoCommands.cs");
-        var unlogged = SourceScan.Read("src", "Atheriz.Core", "Commands", "UnloggedIn", "HelpCommand.cs");
-        Assert.DoesNotContain(".GetAll().Distinct()", logged);
-        Assert.DoesNotContain(".GetAll().Distinct()", unlogged);
-        Assert.Contains("sb.ToString()", logged);
-    }
-
+    // Both help listings share one shape: the full listing carries the
+    // blank-line prefix plus the per-command pointer (behavioral pins below).
     [Fact]
     public void LoggedInHelp_FullListing_StartsWithBlankLine()
     {
@@ -65,24 +55,8 @@ public class HelpExamMenuTests
         finally { ObjectRegistry.ClearAll(); }
     }
 
-    // Exam branches on the node type directly; the key list keeps insertion
-    // order under an honest name.
-    [Fact]
-    public void Exam_NodeBranch_TestsTypeDirectly()
-    {
-        var file = SourceScan.Read("src", "Atheriz.Core", "Commands", "LoggedIn", "BuildingCommands.cs");
-        // Commands share the family file: scope to ExamCommand's own region
-        // before locating its RunPuppet (the file's first RunPuppet is Ban's).
-        int examAt = file.IndexOf("public sealed class ExamCommand", StringComparison.Ordinal);
-        Assert.True(examAt >= 0);
-        var src = file.Substring(examAt);
-        var region = SourceScan.Region(src, "protected override void RunPuppet(");
-        Assert.DoesNotContain("target.IsNode && target is Node", region);
-        Assert.Contains("target is Node nodeTarget", region);
-        Assert.Contains("keysInOrder", region);
-        Assert.DoesNotContain("var sorted", region);
-    }
-
+    // Exam branches on the node type directly (behavioral pin below keeps
+    // insertion order for the key list).
     [Fact]
     public void Exam_Node_ShowsAreaLine_Object_ShowsPlainLine()
     {
@@ -132,24 +106,23 @@ public class HelpExamMenuTests
             var custom = new AtherizSettings { GuestEnabled = true };
             var screen = ConnectionScreen.Render(custom, session: null);
             Assert.DoesNotContain("enter 'guest'", screen.ToLowerInvariant());
-            var src = SourceScan.Read("src", "Atheriz.Core", "ConnectionScreen.cs");
-            Assert.Contains("IsUnloggedInEnabled", SourceScan.Region(src, "private static string HintText"));
         }
         finally { CommandDispatcher.SetSettings(origSnapshot); }
     }
 
     // Self-ban stays refused by the equal-or-higher rule, on purpose: the
-    // refusal is the guardrail, not a missing exemption. The gate now lives
-    // in the shared BanHelper preamble (both verbs), not inline in BanCommand.
+    // refusal is the guardrail, not a missing exemption.
     [Fact]
     public void Ban_SelfBan_RefusedByPrivilegeRule()
     {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Commands", "LoggedIn", "BanHelper.cs");
-        var region = SourceScan.Region(src, "internal static bool CheckPrivilege(");
-        Assert.Contains("No self-exempt idiom on purpose", src);
-        Assert.Contains("candidate.PrivilegeLevel >= go.PrivilegeLevel", region);
-        var ban = SourceScan.Read("src", "Atheriz.Core", "Commands", "LoggedIn", "BuildingCommands.cs");
-        Assert.Contains("TryResolveBanPreamble", SourceScan.Region(ban, "protected override void RunPuppet("));
+        using var env = GlobalTestEnv.Enter();
+        var caller = GameObject.Create("selfbanner", isPc: true, privilege: Privilege.Builder);
+        ObjectRegistry.AddObject(caller);
+        caller.ClearMessages();
+        var cmd = new BanCommand();
+        cmd.Run(caller, cmd.Parser!.ParseArgs(["selfbanner"]));
+        Assert.False(caller.IsBanned);
+        Assert.Contains(caller.PeekMessages(), m => m.Contains("equal or higher"));
     }
 
     // Unknown menu keys are logged, not silently swallowed; the menu

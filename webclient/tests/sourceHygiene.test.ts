@@ -30,25 +30,6 @@ describe('main.ts declares singletons before use', () => {
   });
 });
 
-describe('font metrics do not compute unused baselineY', () => {
-  it('does not compute a baselineY that is never used', () => {
-    const fm = src('src/utils/fontMetrics.ts');
-    expect(fm).not.toContain('baselineY');
-  });
-});
-
-describe('bresenham is shared via the geometry module', () => {
-  it('LineTool imports getLinePoints instead of defining its own bresenham', () => {
-    const lt = src('src/tools/LineTool.ts');
-    expect(lt).not.toMatch(/function\s+bresenham/);
-  });
-
-  it('SelectionTool imports getLinePoints instead of defining its own bresenham', () => {
-    const st = src('src/tools/SelectionTool.ts');
-    expect(st).not.toMatch(/function\s+bresenham/);
-  });
-});
-
 describe('canvas shows a crosshair cursor', () => {
   it('#main-canvas uses a crosshair cursor, not default', () => {
     const css = src('src/style.css');

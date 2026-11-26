@@ -36,12 +36,6 @@ public class PortedBuildTests
     private static GameArgumentParser.ParsedArgs MakeArgs(bool n=false,bool e=false,bool s=false,bool w=false,bool u=false,bool d=false,bool x=false,bool room=false,bool road=false,bool path=false,string? desc=null,bool single=false,bool dbl=false,bool round=false,bool none=false)
         => new GameArgumentParser.ParsedArgs { ["n"]=n,["e"]=e,["s"]=s,["w"]=w,["u"]=u,["d"]=d,["x"]=x,["room"]=room,["road"]=road,["path"]=path,["desc"]=desc,["single"]=single,["double"]=dbl,["round"]=round,["none"]=none };
 
-    [Fact] public void BuildCommandAttributes()
-    {
-        var cmd = new BuildCommand();
-        Assert.Equal("build", cmd.Key);
-        Assert.Equal("Building", cmd.Category);
-    }
     [Fact] public void BuildParserSetup()
     {
         var cmd = new BuildCommand();

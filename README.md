@@ -10,7 +10,7 @@ C# port of `atheriz` (Python MUD server) on **.NET 11** (C# 15, `net11.0`). Core
   ```bash
   dotnet --version
   ```
-- **Node 18+** and **npm** — only needed to build the webclient:
+- **Node 20.19+ / 22.12+** and **npm** — only needed to build the webclient (Vite 8 requires Node `^20.19.0 || >=22.12.0`):
   ```bash
   node --version
   npm --version
@@ -29,7 +29,7 @@ C# port of `atheriz` (Python MUD server) on **.NET 11** (C# 15, `net11.0`). Core
   ```
   ([Microsoft Learn: Install .NET on Windows](https://learn.microsoft.com/en-us/dotnet/core/install/windows))
 
-**Node.js 18+** (npm is bundled with it): download the Windows LTS
+**Node.js 20.19+ / 22.12+** (npm is bundled with it): download the Windows LTS
 installer from [nodejs.org/en/download](https://nodejs.org/en/download)
 and run it, then verify with `node --version` / `npm --version`.
 
@@ -51,7 +51,7 @@ sudo add-apt-repository ppa:dotnet/backports
 
 (Ubuntu 24.04 and newer need no extra feed.)
 
-**Node.js 18+** — Ubuntu's stock `nodejs` package lags behind, so use
+**Node.js 20.19+ / 22.12+** — Ubuntu's stock `nodejs` package lags behind, so use
 the NodeSource repo (npm ships with the `nodejs` package):
 
 ```bash
@@ -59,7 +59,7 @@ sudo apt install -y curl
 curl -fsSL https://deb.nodesource.com/setup_lts.x -o nodesource_setup.sh
 sudo -E bash nodesource_setup.sh
 sudo apt install -y nodejs
-node --version   # expect 18+
+node --version   # expect 20.19+ or 22.12+
 ```
 
 ### Arch
@@ -98,7 +98,7 @@ All commands work through the launch scripts:
 # Windows: atheriz.cmd --help / atheriz.cmd new MyGame
 ```
 
-That creates `MyGame.csproj`, `GameSettings.cs`, `CustomObject.cs`, etc., plus `save/`, `secret/` and `web/` (with the webclient) — and its own `atheriz.sh` / `atheriz.cmd` launchers plus `build.sh` / `build.cmd` build scripts (see below).
+That creates `MyGame.csproj` (+ `.Host.csproj`/`HostProgram.cs` typed host), `GameSettings.cs`, etc., plus `save/`, `secret/` and `web/` (with the webclient) — and its own `atheriz.sh` / `atheriz.cmd` launchers plus `build.sh` / `build.cmd` build scripts (see below).
 
 For a non-interactive `new` (scripts, CI), pass the superuser credentials via the environment instead of the prompts:
 
@@ -117,7 +117,7 @@ cd /tmp/MyGame
 ./atheriz.sh start --foreground --port 9999 --host 0.0.0.0
 ./atheriz.sh stop --port 9999
 ./atheriz.sh reload
-./atheriz.sh reset --yes
+./atheriz.sh reset          # always prompts [y/N]; no --yes flag — pipe `y` for scripts
 # Windows: atheriz.cmd create ... / atheriz.cmd start --foreground
 ```
 
@@ -145,13 +145,13 @@ If you prefer `dotnet` directly:
 dotnet run --project src/Atheriz.Server -- --help
 # game-folder commands need to keep your current directory as the game folder,
 # so use the built dll:
-dotnet build src/Atheriz.Server
+dotnet build src/Atheriz.Server -c Release
 dotnet src/Atheriz.Server/bin/Release/net11.0/Atheriz.Server.dll create myaccount MyChar pass
 ```
 
-The server also supports `restart` and `test` (`test [core] [args...]` forwards to the test runner).
+The server also supports `restart` and `test` (`test [args...]` forwards to `dotnet test`; a leading `core` argument is stripped for compatibility).
 
-`/health` is liveness; `/ready` returns `ok` only after startup completes (503 while starting).
+`/health` is liveness; `/ready` reports whether startup completed. Neither answers while the server is still starting — the HTTP listener is mapped only after `DoStartup` finishes, so a starting server refuses connections until then.
 
 ## Test
 

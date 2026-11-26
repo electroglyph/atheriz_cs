@@ -340,26 +340,7 @@ describe('restore widget setters against real widgets', () => {
         expect(captured.addedChars).toEqual([['Ω']]);
     });
 
-    it('restores from the editorSettings key the server embeds in the grant', async () => {
-        const saved = makeAppState();
-        saved.fontFamily = 'GrantFamily';
-        saved.rectMode = 'heavy';
-        // Wire shape from DrawCommand: the settings ride the launch_draw
-        // grant payload under editorSettings. Typed as MapEditPayload so a
-        // rename of the field fails compilation here.
-        const grant: MapEditPayload = {
-            area: 'A',
-            z: 0,
-            grid: [],
-            editorSettings: makeSettings(saved),
-        };
-        const appState = makeAppState();
-        const { deps, captured } = makeStubs(appState);
-        if (grant.editorSettings) {
-            await applyEditorSettings(grant.editorSettings, deps);
-        }
-        expect(appState.fontFamily).toBe('GrantFamily');
-        expect(appState.rectMode).toBe('heavy');
-        expect(captured.fontFamily).toBe('GrantFamily');
-    });
+    // NOTE: the grant-subset restore (fontFamily/rectMode via makeSettings) is
+    // pinned by the wire-JSON round-trip above, which covers the same
+    // applyEditorSettings path with additional fields.
 });

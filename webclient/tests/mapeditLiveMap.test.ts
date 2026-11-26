@@ -81,7 +81,6 @@ describe('live map room moves', () => {
         session.validateRoomMoves(batch1);
         const sent1 = JSON.parse(holder.socket.sent[1]);
         expect(sent1[1][3]).toEqual([]);
-        console.log('PENDINGS_AFTER_BATCH1:', (session as unknown as { pendingMoves: unknown[] }).pendingMoves.length);
         feed(holder.socket, '["moves_ok",[1,"K2"],{}]');
         feed(holder.socket, '["moves_ok",[1,"K2"],{}]');
 

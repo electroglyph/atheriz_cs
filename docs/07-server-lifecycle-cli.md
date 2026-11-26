@@ -2,11 +2,11 @@
 
 > Run, stop, restart, reload, wipe, and populate a game from the command line.
 
-Game-folder commands need your current directory to be the game folder, so run them through the game folder's own launcher (`./atheriz.sh ...`). The engine is version 0.37.0.0 at the time of writing; see `../CHANGELOG.md` for history.
+Game-folder commands need your current directory to be the game folder, so run them through the game folder's own launcher (`./atheriz.sh ...`). The engine is version 0.51.0.0 at the time of writing; see `../CHANGELOG.md` for history.
 
 ## 1. CLI overview
 
-Every invocation starts at `Program.cs`, which hands off to `AtherizCli.InvokeAsync` (System.CommandLine 2.0.0). There are 9 commands:
+Every invocation starts at `Program.cs`, which hands off to `AtherizCli.InvokeAsync` (System.CommandLine 3.0.0). There are 9 public commands plus an internal `takeover` helper used by restart handover (and a hidden `setup` used by `new`):
 
 ```bash
 ./atheriz.sh start --help
@@ -48,7 +48,7 @@ cd mygame
 
 Foreground runs `ServerHost.RunForegroundAsync`: Kestrel plus the telnet hosted service in-process, log output on your terminal, Ctrl+C shuts down cleanly.
 
-Background spawns a detached child (`start --foreground` with `ATHERIZ_DAEMON=1` in its environment) and then polls readiness for up to 15 seconds before reporting success. The readiness check requires both halves to agree:
+Background spawns a detached child (`start --foreground` with `ATHERIZ_DAEMON=1` in its environment) and then polls readiness for up to 120 seconds before reporting success. The readiness check requires both halves to agree:
 
 - the pid claim in `save/server.pid` equals the child pid just spawned, and
 - the configured web port is listening.
@@ -100,10 +100,11 @@ Stop is two-phase, and the phases run in order:
         (b) verified kill: PidFile.TryReadPid + IsServerProcess
             (+ test-host exclusion) + IsProcessListeningOnPort
             + terminal re-verify, then Kill → wait 3 s → Kill
-            (SIGTERM on Unix; there is no separate SIGKILL step)
+            (SIGKILL on Unix; there is no separate graceful step — use the
+            HTTP shutdown path first for a clean stop)
 ```
 
-Phase (b) is the verified kill: pid claim, process identity, port listener, then Kill → wait 3 s → Kill (SIGTERM; no SIGKILL step).
+Phase (b) is the verified kill: pid claim, process identity, port listener, then Kill → wait 3 s → Kill (SIGKILL on Unix; no graceful step — the HTTP shutdown path above is the graceful stop).
 
 Two refusal cases protect you from shooting the wrong process:
 
@@ -199,7 +200,7 @@ Folder-name rules: the last path segment becomes the game identifier and must be
 
 - `DenyRoot`: you cannot scaffold directly onto a filesystem root.
 - A nested-folder warning when the target sits inside another game folder or repo checkout.
-- Without `--overwrite`, an existing target prompts `Replace files? (y/n)` and aborts unless you answer `y`. With `--overwrite`, the handler holds the wipe, probes for a live server on the target's ports, wipes `save/**` plus any stale `admin.token`, then scaffolds.
+- Without `--overwrite`, an existing target prompts `Replace files? (y/n)` and aborts unless you answer `y`. With `--overwrite`, the handler holds the wipe, refuses when a verified live server owns the target (a `server.pid` naming a live, verified server process — stop it, then retry), wipes `save/**` plus any stale `admin.token`, then scaffolds.
 
 Credentials: the command prompts for a superuser name/password unless `ATHERIZ_SUPERUSER_*` is set in the environment. Those variables are also honored by `InitialSetup.ResolveCredentials` (used by `reset` and first boot), so they are not `new`-only. Non-interactive `--overwrite` requires the env vars — there is nobody to answer the prompt in a pipeline.
 
@@ -207,7 +208,7 @@ What scaffolding writes: the `<Game>.csproj` project file, `<Game>.Host.csproj` 
 
 ## 9. `test`: run the engine checks
 
-`test` forwards to `dotnet test`, stripping a leading `core` argument first (`./atheriz.sh test core ...` means the core project). That is all it does.
+`test` forwards to `dotnet test`, stripping a leading `core` argument first for compatibility (`./atheriz.sh test core ...` runs the same suite without the word `core`). That is all it does — it does not select a core-only project.
 
 ## 10. Files that track the server
 
@@ -268,11 +269,13 @@ The detached child redirects stdout/stderr to `/dev/null`; the readable trail is
 cd mygame
 ./atheriz.sh start --port 1234 &
 echo "parent returned, polling..."
-sleep 16
-curl --max-time 5 http://localhost:1234/health
+for i in $(seq 1 25); do
+  curl --max-time 5 -sf http://localhost:1234/health && break
+  sleep 5
+done
 ```
 
-Expected: the parent returns within the 15-second poll with a started banner naming the pid; the curl answers `{"status":"ok",...}`. If the parent instead reports failure, the child pid in the message is the process to look up in `save/server.log` — do not guess at other pids.
+Expected: the parent returns within the 120-second poll with a started banner naming the pid; the curl answers `{"status":"ok",...}`. If the parent instead reports failure, the child pid in the message is the process to look up in `save/server.log` — do not guess at other pids.
 
 ## 3.1 Stop transcripts
 
@@ -361,7 +364,7 @@ Identifier rules (last path segment becomes the game name):
 ./atheriz.sh new /path/to/MyGame --overwrite
 ```
 
-Expected: live-server probe first (a running game on the target's ports aborts the wipe — stop it, then retry), then `save/**` plus any stale `admin.token` removed, then a clean scaffold. The probe is what makes `--overwrite` safe to retry: it never deletes a world out from under a running server.
+Expected: live-server probe first (a verified live `server.pid` on the target aborts the wipe — stop it, then retry), then `save/**` plus any stale `admin.token` removed, then a clean scaffold. The probe is what makes `--overwrite` safe to retry: it never deletes a world out from under a running server.
 
 ## 11.1 Build-flag recipes
 

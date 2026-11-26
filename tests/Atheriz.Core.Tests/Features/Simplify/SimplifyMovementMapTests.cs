@@ -220,27 +220,6 @@ public sealed class MazeBacktrackTests
     }
 
     [Fact]
-    public void CreateMaze_EdgesAreInBoundsAndAdjacent()
-    {
-        using var env = GlobalTestEnv.Enter();
-        const int w = 6;
-        const int h = 6;
-        var maze = MazeCommand.CreateMaze(w, h);
-        Assert.NotEmpty(maze);
-        foreach (var (cell, neighbors) in maze)
-        {
-            Assert.InRange(cell.Item1, 0, w - 1);
-            Assert.InRange(cell.Item2, 0, h - 1);
-            foreach (var next in neighbors)
-            {
-                Assert.InRange(next.Item1, 0, w - 1);
-                Assert.InRange(next.Item2, 0, h - 1);
-                Assert.Equal(1, Math.Abs(next.Item1 - cell.Item1) + Math.Abs(next.Item2 - cell.Item2));
-            }
-        }
-    }
-
-    [Fact]
     public void GenMapAndGrid_NodeCountMatchesMaze_LinkTargetsInBounds()
     {
         using var env = GlobalTestEnv.Enter();

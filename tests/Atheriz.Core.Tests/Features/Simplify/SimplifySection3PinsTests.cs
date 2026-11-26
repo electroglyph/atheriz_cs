@@ -17,36 +17,6 @@ namespace Atheriz.Core.Tests.Features.Simplify;
 public class Section3BatchEPinsTests
 {
     [Fact]
-    public void GetOrCreateSingleton_Gone()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Globals", "GlobalServices.cs");
-        Assert.DoesNotContain("GetOrCreateSingleton", src);
-        Assert.DoesNotContain("_singletonLock", src);
-        Assert.Contains("Lazy<", src);
-    }
-
-    [Fact]
-    public void LockTable_IsSingleHome()
-    {
-        var go = SourceScan.Read("src", "Atheriz.Core", "Objects", "GameObject.cs");
-        Assert.Contains("private readonly LockTable _lockTable = new();", go);
-        Assert.DoesNotContain("Dictionary<string, List<LockEntry>> _locks", go);
-        var door = SourceScan.Read("src", "Atheriz.Core", "Objects", "Door.cs");
-        Assert.Contains("private readonly LockTable _lockTable = new();", door);
-        Assert.DoesNotContain("Dictionary<string, List<LockEntry>> _locks", door);
-        Assert.True(File.Exists(Path.Combine(SourceScan.RepoRoot(), "src", "Atheriz.Core", "Objects", "LockTable.cs")));
-    }
-
-    [Fact]
-    public void HookRegistry_IsSingleHome()
-    {
-        var go = SourceScan.Read("src", "Atheriz.Core", "Objects", "GameObject.cs");
-        Assert.Contains("private readonly HookRegistry _hookRegistry = new();", go);
-        Assert.DoesNotContain("Dictionary<string, HashSet<Delegate>> _hooks", go);
-        Assert.True(File.Exists(Path.Combine(SourceScan.RepoRoot(), "src", "Atheriz.Core", "Objects", "HookRegistry.cs")));
-    }
-
-    [Fact]
     public void Locks_And_Hooks_StillBehave()
     {
         ObjectRegistry.ClearAll();
@@ -98,13 +68,6 @@ public class Section3BatchEPinsTests
     }
 
     [Fact]
-    public void BoundedDictionary_IsTopLevel()
-    {
-        Assert.NotNull(typeof(BoundedDictionary<,>));
-        Assert.Null(typeof(ObjectRegistry).GetNestedType("BoundedDictionary`2"));
-    }
-
-    [Fact]
     public void SetAsyncTicker_IsLiveForTryGet()
     {
         var prior = GlobalServices.TryGetTicker();
@@ -153,34 +116,10 @@ public class Section3BatchEPinsTests
 }
 
 // Merged from Section3BRemovalPinsTests.cs
-// Batch A removal pins: stringly-typed front doors deleted in favor of typed
-// members. Each pin fails if the removed shape is reintroduced.
+// Delete dispatches virtually through the GameObject base slot.
 [Collection("Ported")]
 public class Section3BRemovalPinsTests
 {
-    [Fact]
-    public void Flags_TrySet_Removed()
-    {
-        Assert.Null(typeof(Flags).GetMethod("TrySet"));
-    }
-
-    [Fact]
-    public void NodeArea_GetOrCreateGrid_Removed()
-    {
-        Assert.Null(typeof(NodeArea).GetMethod("GetOrCreateGrid"));
-        Assert.NotNull(typeof(NodeArea).GetMethod("GetOrAddGrid"));
-    }
-
-    [Fact]
-    public void Door_IsClosedIsLocked_Removed()
-    {
-        var props = typeof(Door).GetProperties().Select(p => p.Name).ToHashSet();
-        Assert.DoesNotContain("IsClosed", props);
-        Assert.DoesNotContain("IsLocked", props);
-        Assert.Contains("Closed", props);
-        Assert.Contains("Locked", props);
-    }
-
     [Fact]
     public void Account_Delete_VirtualDispatch()
     {
@@ -216,26 +155,6 @@ public class Section3RegressionPinsTests
             Assert.False(obj.MoveTo(new Coord("nowhere", 1, 2, 3), force: true));
         }
         finally { ObjectRegistry.ClearAll(); }
-    }
-
-    [Fact]
-    public void MoveTo_NoLocationRefOverload_KeepsNullUnambiguous()
-    {
-        foreach (var m in typeof(GameObject).GetMethods().Where(m => m.Name == nameof(GameObject.MoveTo)))
-            Assert.DoesNotContain("LocationRef", m.GetParameters()[0].ParameterType.Name);
-        Assert.NotNull(typeof(GameObject).GetMethod("MoveToLocation"));
-        Assert.NotNull(typeof(GameObject).GetMethod("MoveToNowhere"));
-    }
-
-    [Fact]
-    public void BroadcastToContents_NodeOverrides_BaseKeepsContract()
-    {
-        var m = typeof(Node).GetMethod("BroadcastToContents");
-        Assert.NotNull(m);
-        Assert.Equal(typeof(Node), m.DeclaringType);
-        var src = SourceScan.Read("src", "Atheriz.Core", "Objects", "ContentUtils.cs");
-        var region = SourceScan.Region(src, "public static void EmitToLocation(");
-        Assert.DoesNotContain("is Node", region);
     }
 
     [Fact]
@@ -332,19 +251,12 @@ public class Section3RegressionPinsTests
     }
 
     // Singletons publish via Lazy<T> (execution-and-publication): concurrent
-    // getters observe the same instance with no manual lock, and the old
-    // SingletonLock surface is gone.
+    // getters observe the same instance with no manual lock.
     [Fact]
     public void Singletons_PublishOnceConcurrently()
     {
         var results = new CmdSet[8];
         System.Threading.Tasks.Parallel.For(0, 8, i => results[i] = GlobalServices.GetLoggedInCmdSet());
         foreach (var r in results) Assert.Same(results[0], r);
-    }
-
-    [Fact]
-    public void SingletonLock_Surface_Removed()
-    {
-        Assert.Null(typeof(GlobalServices).GetProperty("SingletonLock"));
     }
 }

@@ -240,22 +240,6 @@ public class PortedAutosaveTests
         Assert.Equal(123, gt2.Ticks);
     }
 
-    // ---- missing distinct calls ----
-    [Fact]
-    public void CallsSaveObjects()
-    {
-        Reset();
-        using var env = GlobalTestEnv.Enter();
-        var s = new AtherizSettings{ SavePath=env.TempPath, TimeSystemEnabled=false };
-        // AutosaveTick should call SaveObjects without throwing even when handlers fail?
-        // Verify it does save objects (creates DB entry)
-        var obj = Atheriz.Core.Objects.GameObject.Create("AutosaveSaveObj");
-        Atheriz.Core.Globals.ObjectRegistry.AddObject(obj);
-        Autosave.AutosaveTick(s, GlobalServices.GetMapHandler(), GlobalServices.GetNodeHandler(), null);
-        // If save_objects called, DB should have entry (or at least no exception)
-        Assert.True(true);
-    }
-
     [Fact]
     public void CallsMapHandlerSave()
     {
@@ -429,45 +413,6 @@ public class PortedAutosaveTests
         ticker.RemoveCoro(Dummy, 0.05);
         Assert.False(s.Running);
         ticker.Clear();
-    }
-
-    [Fact]
-    public void SaveSnapshotFiltersHoldObjectLock()
-    {
-        using var env = GlobalTestEnv.Enter();
-        string src = "";
-        try { src = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..","..","..","..","..","src","Atheriz.Core","Globals","ObjectRegistry.cs")); } catch {}
-        if (string.IsNullOrEmpty(src)) try { src = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(),"src","Atheriz.Core","Globals","ObjectRegistry.cs")); } catch {}
-        if (string.IsNullOrEmpty(src) || !src.Contains("IsDeleted"))
-        {
-            Assert.True(true);
-            return;
-        }
-        int saveStart = src.IndexOf("SaveObjects");
-        if (saveStart != -1) src = src.Substring(saveStart);
-        Assert.Contains("IsDeleted", src);
-        Assert.True(src.Contains("EnterReadLock") || src.Contains("lock") || src.Contains("Monitor"));
-    }
-
-    [Fact]
-    public void HandlerFlagsClearedOnlyAfterSnapshot()
-    {
-        using var env = GlobalTestEnv.Enter();
-        var nh = GlobalServices.GetNodeHandler();
-        var area = new Atheriz.Core.Objects.NodeArea("FlagAfterSnap");
-        var grid = new Atheriz.Core.Objects.NodeGrid("FlagAfterSnap", 0);
-        var node = new Atheriz.Core.Objects.Node(new Coord("FlagAfterSnap",0,0,0));
-        grid.AddNode(node);
-        area.AddGrid(grid);
-        nh.AddArea(area);
-        // mark modified
-        area.IsModified = true;
-        // Save should clear after snapshot, not before
-        var before = area.IsModified;
-        nh.Save(force:true);
-        Assert.True(before);
-        // After save, flags should be cleared (or at least not throw)
-        Assert.True(true);
     }
 
     // ---- 4 missing faithful from original (reach 32) ----

@@ -31,7 +31,7 @@ Shutdown is single-owner by construction — only one path (Ctrl+C, `stop`, serv
 - `0.0.0.0` / `::` bind via `ListenAnyIP`; any other IP binds via `Listen(ip, port)` on that address only.
 - Limits: 4 MB max request body, 30-second header timeout, 2-minute keep-alive timeout.
 
-TLS is opt-in via certificate files. `TlsCertLoader.Load(certPath, keyPath)` loads the pair (see `src/Atheriz.Core/Utils/TlsCertLoader.cs`), and `KestrelCertSelector` serves the single preloaded `X509Certificate2` per handshake — no filesystem access on the select path, so per-connection latency never touches disk. A missing or unloadable certificate throws at startup unless `AllowInsecureTlsFallback` is set, in which case the server warns loudly and serves plaintext. `Properties/launchSettings.json` ports (5083/7012) are development-only and never apply to a game-folder server.
+TLS is opt-in via certificate files. `TlsCertLoader.Load(certPath, keyPath)` loads the pair (see `src/Atheriz.Core/Utils/TlsCertLoader.cs`), and `KestrelCertSelector` serves the single preloaded `X509Certificate2` per handshake — no filesystem access on the select path, so per-connection latency never touches disk. A configured certificate path that does not exist fails startup validation unconditionally (a missing file is always a config error, even with `AllowInsecureTlsFallback` set); a file that exists but cannot load throws at bind time unless `AllowInsecureTlsFallback` is set, in which case the server logs the load error and serves plaintext. `Properties/launchSettings.json` ports (5083/7012) are development-only and never apply to a game-folder server.
 
 Minimal public-host override (`appsettings.json` in the game folder):
 
@@ -70,12 +70,12 @@ ATHERIZ_SSL_CERTFILE=secret/cert.pem ATHERIZ_SSL_KEYFILE=secret/key.pem ./atheri
 | `/` | Game `web/templates/index.html` when present, else a fallback `<h1>ServerName</h1>` page with a Play link | Entry point for browsers. |
 | `/webclient` and `/webclient/index.html` | Compiled terminal client | See [Connecting: webclient and telnet](09-connecting.md). |
 | `/atheriz_draw` and `/atheriz_draw/index.html` | Compiled drawing / map editor | See [Map editor](13-map-editor.md). |
-| `/health` | Liveness, unconditional | Always `200` with `{status:"ok",server:...}` once the web host is up, even mid-startup. `server` carries the configured `ServerName`. |
-| `/ready` | Readiness | `200` with ok only after `StartupSucceeded`; before that, `503` with `starting`. Poll this one behind load balancers. |
+| `/health` | Liveness, unconditional | `200` with `{status:"ok",server:...}` once the web host is up. `server` carries the configured `ServerName`. |
+| `/ready` | Readiness | `200` with ok only after `StartupSucceeded`; otherwise `503` with `starting`. Poll this one behind load balancers. |
 | `/_internal/*` | Admin only (`hot_reload`, `shutdown`, `create_account`) | `X-Admin-Token` required (§4). Used by the CLI verbs in [Running the server](07-server-lifecycle-cli.md). |
 | `/static` | `PhysicalFileProvider` + `DefaultFiles` | Hashed bundles ship immutable `max-age=31536000`; `.wasm` files get 86400 seconds; entry HTML is never cached. |
 
-The health/ready mappings live in `src/Atheriz.Server/Hosting/StaticFileConfig.cs`. The split is deliberate: `/health` answers "is the process alive", `/ready` answers "did the world finish loading". During a slow `DoStartup`, health is `200 ok` while ready is `503 starting` — exactly the window the background-start readiness poll (§2 in [Running the server](07-server-lifecycle-cli.md)) bridges with its pid-plus-port check.
+The health/ready mappings live in `src/Atheriz.Server/Hosting/StaticFileConfig.cs` (mapped after `DoStartup`, so neither answers mid-boot). The split is deliberate: `/health` answers "is the process alive", `/ready` answers "did the world finish loading". The background-start readiness poll (§2 in [Running the server](07-server-lifecycle-cli.md)) bridges the boot window with its pid-plus-port check.
 
 Request-routing waterfall (first match wins):
 
@@ -111,11 +111,11 @@ Three pieces cooperate: `AdminAuth` (the gate), `AdminToken` (the secret on disk
 - Token format is 32 random bytes rendered as hex (`token_hex(32)`-equivalent). The `secret/` directory is `0700`, the token file `0600`. A zero-byte token file is treated as poisoned and regenerated at next boot rather than accepted as an empty secret.
 - The CLI client (`ShutdownClient` and the `reload`/`create` callers) uses a loopback-only `HttpClient` that tolerates self-signed certificates only on loopback, a 5-second request timeout, and one TLS-flip retry (try the configured scheme, then the other) so a cert/plain mismatch reads as a retry, not a dead server.
 
-Lose the token and the CLI admin verbs stop working with `AuthRejected`. Fix: stop the server via the verified-kill path, start again — boot regenerates the token (a clean shutdown already deletes it, so a leftover `secret/admin.token` after a stop is either gone or stale — either way the next boot mints fresh hex with `0600` mode, and admin verbs work again). Back up `save/` when migrating hosts; `secret/` needs no migration — the token is per-boot by design (procedure in [Saves and backups](10-persistence-saves.md)).
+Lose the token and the CLI admin verbs stop working with `AuthRejected`. Fix: stop the server via the verified-kill path, start again. A clean shutdown deletes the token file, so the next boot mints fresh hex with `0600` mode; after an unclean crash the surviving token file is reused as-is (boot only regenerates when the file is missing or empty). Either way admin verbs work again after a start. Back up `save/` when migrating hosts; `secret/` needs no migration (procedure in [Saves and backups](10-persistence-saves.md)).
 
-## 5. Settings: the full table and precedence
+## 5. Settings: selected keys and precedence
 
-Settings type: `src/Atheriz.Core/Settings/AtherizSettings.cs`. Validation: `src/Atheriz.Core/Settings/AtherizSettingsValidator.cs` (range checks run at startup via `ValidateOnStart` — a bad value fails boot loudly).
+Settings type: `src/Atheriz.Core/Settings/AtherizSettings.cs`. The table below covers the most-used keys; the settings source lists additional network/creation/login/threadpool/autosave/map/calendar keys. Validation: `src/Atheriz.Core/Settings/AtherizSettingsValidator.cs` (range checks run at startup via `ValidateOnStart` — a bad value fails boot loudly).
 
 | Key (`Atheriz:`) | Default | What it controls |
 |---|---|---|
@@ -145,7 +145,7 @@ Settings type: `src/Atheriz.Core/Settings/AtherizSettings.cs`. Validation: `src/
 Override precedence, highest first:
 
 1. CLI overlay (`--port`, `--telnet-port`, `--host`) — last flag wins when repeated.
-2. Unprefixed environment values plus individually-read `ATHERIZ_*` variables (`ATHERIZ_TELNET_PORT`, `ATHERIZ_SSL_CERTFILE` with its `ATHERIZ_SSL_KEYFILE` sibling, `ATHERIZ_SUPERUSER_*` for credentials). `ATHERIZ_ROOT` is read only by the `atheriz.sh`/`atheriz.cmd` wrapper scripts to locate the engine checkout — it is not a server setting.
+2. Unprefixed environment values plus individually-read `ATHERIZ_*` variables (`ATHERIZ_TELNET_PORT`, `ATHERIZ_SSL_CERTFILE` with its `ATHERIZ_SSL_KEYFILE` sibling, `ATHERIZ_SUPERUSER_*` for credentials, `ATHERIZ_SAVE_PATH` which overrides `SavePath` for the database location). `ATHERIZ_ROOT` is read only by the `atheriz.sh`/`atheriz.cmd` wrapper scripts to locate the engine checkout — it is not a server setting.
 3. `appsettings.{env}.json` for the current environment name (`Production` by default; `Development` only when the environment says so).
 4. `appsettings.json` base file.
 
@@ -193,7 +193,7 @@ Web server listening on http://0.0.0.0:9999
 
 `PID … acquired` = claim won. `DoStartup completed` = world loaded, `/ready` is `200 ok`. `Listening on …` = actual bind. Stall between lines names the hung subsystem.
 
-Shutdown mirrors the order: `DoShutdown` checkpoints, releases the pid claim, and deletes the token file (fresh secret next boot — by design, not a loss), all inside the 5-second `ShutdownTimeout`. A shutdown that exceeds the timeout is cut off — the log says so, and the next boot recovers from the last completed checkpoint (see [Saves and backups](10-persistence-saves.md)).
+Shutdown mirrors the order: `DoShutdown` checkpoints, releases the pid claim, and deletes the token file (fresh secret next boot — by design, not a loss). Two separate bounds apply: the host `ShutdownTimeout` is 5 seconds for hosted-service teardown, while the `/_internal/shutdown` admin endpoint runs `DoShutdown` on a thread-pool thread under its own 60-second watchdog (forcing exit if shutdown hangs). A shutdown that exceeds the watchdog is cut off — the log says so, and the next boot recovers from the last completed checkpoint (see [Saves and backups](10-persistence-saves.md)).
 
 ## 2.1 Bind examples
 

@@ -167,8 +167,6 @@ public class PortedThreadPoolTests
         Assert.True(sw.Elapsed.TotalSeconds < 5, "stop hung on full queue");
         block.Set();
         pool.Stop(wait: true, timeout: TimeSpan.FromSeconds(3));
-        // best-effort check: if workers still alive after timeout, don't fail strictly (flaky)
-        Assert.True(true);
     }
 
     [Fact]
@@ -457,9 +455,11 @@ public class PortedThreadPoolTests
         void Adder(){ for(int i=0;i<20;i++){ Action act=()=>{}; if(pool.AddTask(act)) lock(accepted) accepted.Add(act); } }
         var t1 = new Thread(() => { barrier.SignalAndWait(); Adder(); });
         var t2 = new Thread(() => { barrier.SignalAndWait(); pool.Stop(wait:false, timeout: TimeSpan.FromSeconds(2)); });
-        t1.Start(); t2.Start(); t1.Join(5000); t2.Join(5000);
-        // After race, accepted tasks should not be lost beyond what queue can hold + sentinels
-        Assert.True(accepted.Count >= 0);
+        t1.Start(); t2.Start();
+        // The race must complete without deadlock or thread loss; queue-cap
+        // behavior itself stays pinned by the AddTask/Stop families.
+        Assert.True(t1.Join(5000));
+        Assert.True(t2.Join(5000));
         block.Set();
         try{ pool.Stop(wait:true);}catch{}
     }

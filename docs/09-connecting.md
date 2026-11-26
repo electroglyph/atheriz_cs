@@ -12,7 +12,7 @@ Terminal basics:
 
 - Type a command, press Enter. Output scrolls in the text pane.
 - Up/Down recalls input history; the line keeps focus so you can keep typing during output bursts.
-- The map pane renders nearby rooms from the same map data the in-game `map` command uses. Map rendering can be toggled server-side with `MapEnabled` / `LegendEnabled` (see [Hosting and configuration](08-hosting-configuration.md)).
+- The map pane renders nearby rooms from the same map data the in-game `map` command uses. Map listener/frame registration can be toggled server-side with `MapEnabled` (it does not disable editing, storage, or every render path; see [Hosting and configuration](08-hosting-configuration.md)).
 - The audio toggle mutes or unmutes client-side sounds. The setting persists per browser.
 - If the drawing/map editor opens but the browser blocks it with a banner, allow popups for the game address and retry — the editor is a separate window and popup blockers catch it on first launch.
 
@@ -28,13 +28,13 @@ telnet localhost 4444
 
 Any telnet client works; a dedicated MUD client gives you scrollback, triggers, and keypad movement on top of the same wire. Set the client to UTF-8 — the server speaks UTF-8 in both directions and assumes your side does too.
 
-On connect the server negotiates terminal capabilities (`telnet_cs` `NegotiateAsync`, pin `0.19.0`): `DO TTYPE`, then `WILL SGA` / `WILL BINARY` / `DO NAWS`, charset off, UTF-8 both ways. No action needed on your side.
+On connect the server negotiates terminal capabilities (`telnet_cs` `NegotiateAsync`, pin `0.20.0`): `DO TTYPE`, then `WILL SGA` / `WILL BINARY` / `DO NAWS`, charset off, UTF-8 both ways. No action needed on your side.
 
 Players using a screen reader can switch to the screen-reader command once logged in — it trims map art and decorative spacing from room output while keeping exits, contents, and names intact. The full command catalog lives in [Commands: using and writing them](06-commands.md).
 
 ## 1.1 The webclient panes up close
 
-Landing page (`/` or `/webclient`) is a static shell; Play starts the game. Terminal left, map right, status strip (connection state, audio, editor button) across. Reconnect starts a new transport, same account — history clears, world resumes.
+Landing page (`/` or `/webclient`) is a static shell; Play starts the game. Terminal left, map right, status strip (connection state, audio, editor button) across. Reconnect starts a new transport, same account — world resumes; command history is browser `localStorage` (per profile/origin, shared by same-origin tabs), so it survives reload and reconnect unless storage is cleared or unavailable.
 
 ## 2.1 Telnet clients: profiles that work
 
@@ -89,7 +89,7 @@ MUD-client extras worth enabling: scrollback (thousands of lines — room text s
 
 ## 3.1 The panes and prompts in detail
 
-Terminal shows output oldest-at-top; long output pages. History is per browser tab; world state is server-side. Map re-renders on move and `map`. Audio toggle persists per browser.
+Terminal shows output oldest-at-top; long output pages. Command history is per browser profile/origin (`localStorage`, shared by same-origin tabs and retained across reload/reconnect); world state is server-side. Map re-renders on move and `map`. Audio toggle persists per browser.
 
 Names: accounts unique, case-insensitive; characters capped by `MaxCharacters` (default 5); passwords hashed, never plaintext. Rejections name the rule, never which accounts exist.
 
@@ -111,12 +111,12 @@ Bans: a banned IP is refused at connect time — the socket closes with no messa
 
 Creation throttles: too-fast `create` is rejected with wait-and-retry. Pace classroom signups or use the `create` CLI verb.
 
-Message size caps — both directions, both protocols:
+Message size caps — inbound only, with different units per protocol (outbound backpressure uses the separate pending-send byte/count limits):
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `WebsocketMaxMessageSize` | 65536 | 64 KB max per inbound WebSocket message. Oversize input closes the socket (`MessageTooBig`); the server log records the drop. |
-| `TelnetMaxLine` | 65536 | 64 KB max per telnet line. Oversize input is dropped silently; the connection stays up. |
+| `WebsocketMaxMessageSize` | 65536 | 64 KB max per inbound WebSocket message (bytes). Oversize input closes the socket (`MessageTooBig`); the server log records the drop. |
+| `TelnetMaxLine` | 65536 | Max telnet line length (characters). Oversize input is dropped silently; the connection stays up. |
 
 Log triage: `save/server.log` first, then `/health`, `ss`, `look` → `limbo` ([Running the server](07-server-lifecycle-cli.md)).
 
@@ -165,11 +165,11 @@ Character HeroOne created.
 > connect hero1 s3cretPass!
 Welcome hero1.
 Please select a character to play:
-0. HeroOne
+1. HeroOne
 
 or type 'new' to create a new character
 Enter your choice:
-> 0
+> 1
 > look
 limbo
 ...room description, exits, contents...
@@ -247,9 +247,9 @@ This section is for operators diagnosing failures and game devs extending the pi
 
 `ConnectionManager` (`src/Atheriz.Core/Network/ConnectionManager.cs`) is the protocol-agnostic registry: every live connection registers here regardless of transport. It enforces the per-IP and total caps (`MaxConnectionsPerIp`, `MaxTotalConnections` — over-cap sockets are closed at registration with the reason logged server-side), keeps per-host buckets for throttle accounting, sweeps orphans (connections whose transport died without a clean close), and dispatches parsed input to the command layer — JSON-array command envelopes on WebSocket, plain lines on telnet. Nothing protocol-specific lives here — that is the point: caps, sweep, and dispatch behave identically for web and telnet clients.
 
-`BaseConnection` owns one connection's lifetime: the inbound input queue, ordered delivery to dispatch, and disposal. On disconnect the queue drains (already-accepted input still runs) and then the session detaches — which is why `quit` is graceful but killing a socket still leaves the world consistent.
+`BaseConnection` owns one connection's lifetime: the inbound input queue, ordered delivery to dispatch, and disposal. On disconnect already-running work may finish, but queued-but-not-started input is discarded (`ClearPendingInput`) and then the session detaches — which is why `quit` is graceful but killing a socket still leaves the world consistent.
 
-WebSocket path: `src/Atheriz.Server/Hosting/WebSocketHandler.cs` (`HandleAsync`) plus `src/Atheriz.Core/Network/WebSocketProtocol.cs`. The handshake gates reject banned IPs (403, before anything else) and non-websocket upgrades (400 for malformed requests) before any game state is touched. Each accepted socket gets a `GenerateConnectionId`, is `RegisterConnection`-ed with the manager, then reads in a 64 KB fragment loop gated by `WebsocketMaxMessageSize` — an oversize message is dropped at the shared `HandleCommand` entry (log line server-side, no reply, connection stays up). Each complete message runs per-message `HandleCommand`; `Disconnect` runs in a `finally` so it cannot be skipped by an exception; `ApplicationStopping` shutdown closes all sockets during `DoShutdown`.
+WebSocket path: `src/Atheriz.Server/Hosting/WebSocketHandler.cs` (`HandleAsync`) owns the receive fragment loop plus the handshake-close behavior, and `src/Atheriz.Core/Network/WebSocketProtocol.cs` covers the connection/send side. The handshake gates reject banned IPs (403, before anything else) and non-websocket upgrades (400 for malformed requests) before any game state is touched. Each accepted socket gets a `GenerateConnectionId`, is `RegisterConnection`-ed with the manager, then reads in a fragment loop gated by `WebsocketMaxMessageSize` — an oversize message aborts the loop and closes the actual WebSocket with `MessageTooBig`. Each complete message runs per-message `HandleCommand`; `Disconnect` runs in a `finally` so it cannot be skipped by an exception; `ApplicationStopping` shutdown closes all sockets during `DoShutdown`. `ConnectionManager` only drops oversize payloads handed to it through direct calls — it never sees the socket path.
 
 Telnet path: `TelnetHostedService` (`src/Atheriz.Core/Network/TelnetHostedService.cs`, wired by `src/Atheriz.Server/Hosting/Protocols.cs`) accepts raw TCP clients in both hosting modes — headless servers still serve telnet, because the hosted service does not depend on Kestrel. Per-connection framing splits across `TelnetProtocol` (option parsing + negotiation state), `TelnetSessionReader` (bytes → lines: buffering, normalization, the 64 KB `TelnetMaxLine` gate), and `TelnetCsWriter` (buffered writes back to the socket). Bytes typed at a password prompt are consumed by authentication at the prompt/input-func layer and never enter logs or echo buffers.
 
@@ -322,7 +322,7 @@ Caps refuse, gates drop-without-a-word, throttles delay, bans exclude — four d
 
 - `src/Atheriz.Core/Network/ConnectionManager.cs` — registry, caps, orphan sweep, dispatch, host buckets.
 - `src/Atheriz.Core/Network/BaseConnection.cs` — input queue, lifetime, dispose, drain-on-disconnect.
-- `src/Atheriz.Core/Network/WebSocketProtocol.cs` — handshake gates, fragment loop, `MessageTooBig`, per-message dispatch.
+- `src/Atheriz.Core/Network/WebSocketProtocol.cs` — connection/send side (receive loop and handshake gates live in the server's `WebSocketHandler`).
 - `src/Atheriz.Core/Network/TelnetProtocol.cs` — option parsing + negotiation state.
 - `src/Atheriz.Core/Network/TelnetSessionReader.cs` — bytes to lines, normalization, line gate.
 - `src/Atheriz.Core/Network/TelnetCsWriter.cs` — buffered writes.

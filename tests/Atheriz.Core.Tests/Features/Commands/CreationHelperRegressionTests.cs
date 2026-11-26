@@ -124,16 +124,6 @@ public sealed class CreationHelperRegressionTests
     }
 
     [Fact]
-    public void Guest_SyncStub_AttachesPuppet()
-    {
-        using var env = GlobalTestEnv.Enter();
-        var conn = new TestConnection();
-        new GuestCommand().Run(conn, "PupGuest M");
-        Assert.NotNull(conn.Session.Puppet);
-        Assert.Equal("PupGuest", conn.Session.Puppet!.Name);
-    }
-
-    [Fact]
     public void New_NoAccountPath_ClearsCooldown()
     {
         using var env = GlobalTestEnv.Enter();

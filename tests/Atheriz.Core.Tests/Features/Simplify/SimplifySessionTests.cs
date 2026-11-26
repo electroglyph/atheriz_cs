@@ -5,7 +5,6 @@ using Atheriz.Core.Globals;
 using Atheriz.Core.Objects;
 using Atheriz.Core.Persistence.Dto;
 using Atheriz.Core.Settings;
-using Atheriz.Core.Tests.Features.Regression;
 using Atheriz.Core.Tests;
 using Atheriz.Core;
 using System.Reflection;
@@ -44,15 +43,6 @@ public class ConnectionScreenCountTests
         Assert.Equal(0, online);
         Assert.True(known >= online);
     }
-
-    [Fact]
-    public void Counting_UsesOneLoop_AndStaticPredicate()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "ConnectionScreen.cs");
-        Assert.Contains("static readonly Func<", src);
-        Assert.Contains("IsPcFilter", src);
-        Assert.DoesNotContain(".Count(o =>", src);
-    }
 }
 
 // Merged from ConnectionScreenProbeTests.cs
@@ -62,17 +52,6 @@ public class ConnectionScreenCountTests
 [Collection("Ported")]
 public class ConnectionScreenProbeTests
 {
-    [Fact]
-    public void ProbeCommands_AreStateless()
-    {
-        var g = new GuestCommand();
-        Assert.Equal("guest", g.Key);
-        Assert.Equal("Create a temporary guest character and enter the game.", g.Desc);
-        var c = new CreateAccountCommand();
-        Assert.Equal("create", c.Key);
-        Assert.Equal("Create a new account.", c.Desc);
-    }
-
     [Fact]
     public void Render_HintsFollowSettingsAndGate()
     {
@@ -99,17 +78,6 @@ public class ConnectionScreenProbeTests
             g.AccountCreationEnabled = oc;
             CommandDispatcher.SetSettings(new AtherizSettings());
         }
-    }
-
-    [Fact]
-    public void Probes_AreSharedStatics()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "ConnectionScreen.cs");
-        Assert.Contains("static readonly", src);
-        Assert.Contains("GuestProbe", src);
-        Assert.Contains("CreateProbe", src);
-        Assert.DoesNotContain("new Commands.UnloggedIn.GuestCommand()", src);
-        Assert.DoesNotContain("new Commands.UnloggedIn.CreateAccountCommand()", src);
     }
 }
 

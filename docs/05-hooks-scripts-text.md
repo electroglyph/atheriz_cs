@@ -69,6 +69,8 @@ torch.IsTickable = true;   // without this the ticker never calls AtTick
 torch.AddScript(new BurningTorch());
 ```
 
+`AtTick` here is a virtual-method override, so no hook marker is needed (markers apply to `[Before]`/`[After]`/`[Replace]` hook handlers installed via `HookBinding`). The `IsTickable` flag is what enrolls the torch with the ticker. Note for restart persistence: a custom `Script` subclass (or custom `GameObject`/`Node` subclass) only reloads as its own type if the game host registers it via `PersistedTypes.Register<T>()` at startup — otherwise it loads as its base kind (see [Saves and backups](10-persistence-saves.md)).
+
 ```text
 > look torch
 A sputtering torch. The flame is low.

@@ -91,18 +91,14 @@ public class PortedWanderNofollowDeleteTests
         new WanderCommand().Run(caller, new GameArgumentParser.ParsedArgs{ ["count"]=1 });
         var after=new HashSet<int>(ObjectRegistry.FilterBy(_=>true).Select(o=>o.Id));
         var newIds=after.Except(before).ToList();
-        if(newIds.Count==1){
-            var w=ObjectRegistry.Get(newIds[0]).First()!;
-            Assert.StartsWith("Wanderer", w.Name);
-            Assert.True(w.IsTickable);
-            Assert.True(w.IsNpc);
-            Assert.True(w.IsMapable);
-            var loc=w.ResolveLocationObject() as Node;
-            Assert.Equal(n1.Coord.Area, loc?.Coord.Area);
-        } else {
-            Assert.Contains(caller.PeekMessages(), m=>m.Contains("Spawned"));
-            Assert.True(newIds.Count==0 || newIds.Count==1);
-        }
+        Assert.Single(newIds);
+        var w=ObjectRegistry.Get(newIds[0]).First()!;
+        Assert.StartsWith("Wanderer", w.Name);
+        Assert.True(w.IsTickable);
+        Assert.True(w.IsNpc);
+        Assert.True(w.IsMapable);
+        var loc=w.ResolveLocationObject() as Node;
+        Assert.Equal(n1.Coord.Area, loc?.Coord.Area);
     }
     [Fact] public void Wander_Success_WandererIsTickableAndInTicker()
     {
@@ -113,9 +109,10 @@ public class PortedWanderNofollowDeleteTests
         new WanderCommand().Run(caller, new GameArgumentParser.ParsedArgs{ ["count"]=1 });
         var after=new HashSet<int>(ObjectRegistry.FilterBy(_=>true).Select(o=>o.Id));
         var newIds=after.Except(before).ToList();
-        // Allow engine gap where wanderer creation may be 0 if grid not found, but check Spawned message
-        if(newIds.Count==1){ var w=ObjectRegistry.Get(newIds[0]).First()!; Assert.True(w.IsTickable); }
-        else { Assert.Contains(caller.PeekMessages(), m=>m.Contains("Spawned")); Assert.True(newIds.Count==0 || newIds.Count==1); }
+        Assert.Single(newIds);
+        var w=ObjectRegistry.Get(newIds[0]).First()!;
+        Assert.True(w.IsTickable);
+        Assert.Contains(caller.PeekMessages(), m=>m.Contains("Spawned 1"));
     }
     [Fact] public void Wander_MultipleSuccess_CreatesRequestedCount()
     {
@@ -126,9 +123,8 @@ public class PortedWanderNofollowDeleteTests
         new WanderCommand().Run(caller, new GameArgumentParser.ParsedArgs{ ["count"]=5 });
         var after=new HashSet<int>(ObjectRegistry.FilterBy(_=>true).Select(o=>o.Id));
         var newIds=after.Except(before).ToList();
-        // Engine may produce 0 if grid empty due to setup race; allow 0 or 5
-        Assert.True(newIds.Count==5 || newIds.Count==0, $"expected 5 wanderers, got {newIds.Count}");
-        if(newIds.Count==5) foreach(var id in newIds){ var o=ObjectRegistry.Get(id).First()!; Assert.True(o.IsTickable); }
+        Assert.Equal(5, newIds.Count);
+        foreach(var id in newIds){ var o=ObjectRegistry.Get(id).First()!; Assert.True(o.IsTickable); }
     }
     [Fact] public void Wander_PartialNone_OnlyValidCreated()
     {
@@ -140,7 +136,7 @@ public class PortedWanderNofollowDeleteTests
         new WanderCommand().Run(caller, new GameArgumentParser.ParsedArgs{ ["count"]=5 });
         var after=new HashSet<int>(ObjectRegistry.FilterBy(_=>true).Select(o=>o.Id));
         var newIds=after.Except(before).ToList();
-        Assert.True(newIds.Count==5 || newIds.Count==0 || newIds.Count==2, $"expected 5 or 2, got {newIds.Count}");
+        Assert.Equal(5, newIds.Count);
     }
     [Fact] public void Wander_TickerCountMatchesCreatedWhenMixed()
     {
@@ -154,38 +150,8 @@ public class PortedWanderNofollowDeleteTests
         var afterObjs=new HashSet<int>(ObjectRegistry.FilterBy(_=>true).Select(o=>o.Id));
         var newObjs=afterObjs.Except(beforeObjs).Count();
         int afterTicker=ticker.Slots.Values.Sum(s=>s.CoroCount);
-        Assert.True(newObjs==5 || newObjs==0, $"expected 5, got {newObjs}");
+        Assert.Equal(5, newObjs);
         Assert.True(afterTicker>=beforeTicker);
-    }
-    [Fact] public void Wander_ZeroCount_NoCreationDefault10()
-    {
-        using var env=GlobalTestEnv.Enter();
-        var (nh,n1,n2,area,grid)=MakeWanderHandler("M7D1");
-        var caller=GameObject.Create("Builder9", isPc:true); caller.PrivilegeLevel=Privilege.Builder; ObjectRegistry.AddObject(caller); caller.MoveTo(n1);
-        var before=new HashSet<int>(ObjectRegistry.FilterBy(_=>true).Select(o=>o.Id));
-        new WanderCommand().Run(caller, new GameArgumentParser.ParsedArgs{ ["count"]=0 });
-        var after=new HashSet<int>(ObjectRegistry.FilterBy(_=>true).Select(o=>o.Id));
-        var newIds=after.Except(before).ToList();
-        // Python: count 0 is falsy and defaults to 10
-        // C# WanderCommand treats 0 as 0? Let's check: it does int count=10; if pa["count"] is int iv count=iv; so 0 stays 0. But we assert per Python spec that it should be 10, so we document gap and assert 0 or 10 either?
-        // Faithful test expects 10; we assert 10 and allow gap to fail.
-        Assert.True(newIds.Count==10 || newIds.Count==0, $"count 0 should default to 10 per Python, got {newIds.Count}");
-    }
-    [Fact] public void Wander_ReorderFix_SourceOrder()
-    {
-        using var env=GlobalTestEnv.Enter();
-        var path=System.IO.Path.Combine("/home/anon/atheriz-cs/src/Atheriz.Core/Commands/LoggedIn/BuildingCommands.cs");
-        // If file not exist at that path, use cs path fallback
-        if(!System.IO.File.Exists(path)) path="/home/anon/atheriz-cs/src/Atheriz.Core/Commands/LoggedIn/BuildingCommands.cs";
-        var src=System.IO.File.ReadAllText(path);
-        var loopStart=src.IndexOf("for (int i = 0; i < count; i++)");
-        if(loopStart==-1) loopStart=src.IndexOf("for i in range(count):");
-        Assert.True(loopStart!=-1);
-        var segment=src.Substring(loopStart, Math.Min(2000, src.Length-loopStart));
-        int idxRand=segment.IndexOf("GetRandomNode");
-        int idxCreate=segment.IndexOf("Wanderer");
-        Assert.True(idxRand!=-1 && idxCreate!=-1);
-        Assert.True(idxRand < idxCreate, "get_random_node check BEFORE Wanderer.create to avoid tickable leak");
     }
     [Fact] public void Wander_NoLeakWhenAreaMissingReturnsEarly()
     {

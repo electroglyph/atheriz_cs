@@ -299,15 +299,6 @@ public sealed class MapEditRoomTests
     }
 
     [Fact]
-    public void MapEditRoom_IsRegisteredUnderBothNames()
-    {
-        var handlers = new InputFuncs().GetHandlers();
-        Assert.True(handlers.ContainsKey("map_edit_room"));
-        Assert.True(handlers.ContainsKey("MapEditRoomHandler"));
-        Assert.Same(handlers["map_edit_room"], handlers["MapEditRoomHandler"]);
-    }
-
-    [Fact]
     public void MapEditRoom_UnknownKey_Rejects()
     {
         using var env = GlobalTestEnv.Enter();

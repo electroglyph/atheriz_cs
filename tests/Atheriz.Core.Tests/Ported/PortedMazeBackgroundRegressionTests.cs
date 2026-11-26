@@ -571,12 +571,11 @@ public class PortedMazeBackgroundRegressionTests
             Assert.True(got2, $"second background not sent; cmds: {string.Join(",", conn.Snapshot().Select(x=>x.Cmd))} background count {conn.Snapshot().Count(x=>x.Cmd=="background")}");
 
             var snap = conn.Snapshot();
-            var ubCount = snap.Count(x => x.Cmd == "unbackground");
             var bgCount = snap.Count(x => x.Cmd == "background");
             // Server now: unbackground via MapHandler on area change (limbo→maze1) before map,
             // background via threadpool after map. First maze may send 1 ub (new area), second maze
-            // same area sends 0. Accept 0+ to keep server-correct behavior; background is required.
-            Assert.True(ubCount >= 0, $"expected >=0 unbackground, got {ubCount} cmds: {string.Join(",", snap.Select(x=>x.Cmd))}");
+            // same area sends 0; only background is required. Unbackground ordering
+            // stays pinned by the ub-before-bg asserts below.
             Assert.True(bgCount >= 2, $"expected >=2 background, got {bgCount}");
 
             // Verify order: first unbackground before first background; second background after first

@@ -277,11 +277,6 @@ public class PortedDatabaseTests
         var obj=new DbHolder(); obj.Id=5;
         Assert.Equal(5, obj.GetDeleteOperation().Id);
     }
-    [Fact] public void DelParamsContainId()
-    {
-        var obj=new DbHolder(); obj.Id=5;
-        Assert.Equal(5, obj.GetDeleteOperation().Id);
-    }
     [Fact] public void DelOpsDoesNotChangeIsModified()
     {
         var obj=new DbHolder(); obj.Id=5; obj.IsModified=true;

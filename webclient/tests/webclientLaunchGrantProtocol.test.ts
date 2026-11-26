@@ -394,68 +394,6 @@ describe('payload boolean coercion and legend visibility', () => {
     });
 });
 
-describe('buffer flush fallback and completion', () => {
-    it('buffer.ts SequentialWriter contains fallback timer', () => {
-        const bufferPath = path.resolve(import.meta.dirname, '../src/webclient/buffer.ts');
-        const content = fs.readFileSync(bufferPath, 'utf-8');
-        expect(content).toContain('class SequentialWriter');
-        expect(content).toContain('BUFFER_WRITE_FALLBACK_MS');
-        expect(content).toContain('let settled = false');
-        expect(content).toContain('try {');
-        expect(content).toContain('this.writeChunk(chunk, done)');
-        // main.ts must route through the writer, not its own queue
-        const mainPath = path.resolve(import.meta.dirname, '../src/webclient/main.ts');
-        const main = fs.readFileSync(mainPath, 'utf-8');
-        expect(main).not.toContain('bufferQueue');
-        expect(main).not.toContain('flushBuffer');
-        expect(main).toContain('writer.enqueue');
-    });
-    it('buffer stall fallback clears writing flag after 100ms', async () => {
-        vi.useFakeTimers();
-        // simulate the fixed flushBuffer logic standalone
-        let bufferWriting = false;
-        let queue: string[] = ['chunk1', 'chunk2'];
-        let writes: string[] = [];
-        let finalSeq = '';
-        const BUFFER_FINAL = '\x1b[0m\x1b[?25h\n';
-        const mockWrite = (chunk: string, cb: () => void) => {
-            writes.push(chunk);
-            // never call cb – simulate stall (dispose)
-        };
-        function flushBuffer() {
-            if (bufferWriting || queue.length === 0) return;
-            bufferWriting = true;
-            const chunk = queue.shift();
-            if (!chunk) { bufferWriting = false; return; }
-            let settled = false;
-            const done = () => {
-                if (settled) return;
-                settled = true;
-                bufferWriting = false;
-                if (queue.length > 0) flushBuffer();
-                else finalSeq = BUFFER_FINAL;
-            };
-            try { mockWrite(chunk, done); } catch { done(); }
-            setTimeout(done, 100);
-        }
-        flushBuffer();
-        expect(bufferWriting).toBe(true);
-        expect(writes).toEqual(['chunk1']);
-        // before fallback, queue still has chunk2
-        expect(queue).toEqual(['chunk2']);
-        vi.advanceTimersByTime(100);
-        // fallback should have fired, cleared writing and flushed next chunk
-        expect(bufferWriting).toBe(true); // second chunk started
-        expect(writes).toEqual(['chunk1', 'chunk2']);
-        // second chunk also stalls, fallback after another 100ms should emit final
-        vi.advanceTimersByTime(100);
-        expect(finalSeq).toBe(BUFFER_FINAL);
-        expect(bufferWriting).toBe(false);
-        expect(queue).toEqual([]);
-        vi.useRealTimers();
-    });
-});
-
 describe('connection state and wire message validation', () => {
     it('WebSocketConnection initial state is idle', () => {
         const conn = new WebSocketConnection({ onMessage: () => undefined });

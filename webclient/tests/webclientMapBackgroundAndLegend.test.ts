@@ -16,6 +16,7 @@ describe('map background parsing', () => {
         expect(parseBackground({ color: [300, 0, 0], coords: [[0, 0]] })).toBeUndefined();
         expect(parseBackground({ color: [-1, 0, 0], coords: [[0, 0]] })).toBeUndefined();
         expect(parseBackground({ color: [NaN, 0, 0], coords: [[0, 0]] })).toBeUndefined();
+        expect(parseBackground({ color: [255, 0, 0.5], coords: [[0, 0]] })).toBeUndefined();
         expect(parseBackground({ color: [1, 2, 3, 4], coords: [[0, 0]] })).toBeUndefined();
         expect(parseBackground({ color: 'red' as unknown as number[], coords: [[0, 0]] })).toBeUndefined();
         expect(parseBackground({ color: [1, 2, 3], coords: [[0, 0]] })).toEqual({ color: [1, 2, 3], coords: [[0, 0]] });
@@ -24,7 +25,9 @@ describe('map background parsing', () => {
     it('filters non-finite coordinates', () => {
         expect(parseBackground({ color: [1, 2, 3], coords: [[NaN, 0]] })).toBeUndefined();
         expect(parseBackground({ color: [1, 2, 3], coords: [[Infinity, 0]] })).toBeUndefined();
+        expect(parseBackground({ color: [1, 2, 3], coords: [[1.5, 2]] })).toBeUndefined();
         expect(parseBackground({ color: [1, 2, 3], coords: [[0, 0], [NaN, 1]] })).toEqual({ color: [1, 2, 3], coords: [[0, 0]] });
+        expect(parseBackground({ color: [1, 2, 3], coords: [[0, 0], [1.5, 2]] })).toEqual({ color: [1, 2, 3], coords: [[0, 0]] });
     });
 
     it('handles single and array payloads consistently', () => {

@@ -17,17 +17,11 @@ dotnet run --project MyGame.Host.csproj -- start --foreground
 
 - `GameSettings.cs` — only the values that differ from the engine defaults (`ServerName`, `WebclientSyncCheck`); `SavePath`/`SecretPath` match `Atheriz.Core.Settings.AtherizSettings` and are inherited, not re-declared. It also documents the `[EntityReplacement]` pattern for games that add custom types later.
 
-`GameSettings.cs` carries `namespace MyGame;`, referencing `Atheriz.Core`. Behavior-empty `Custom*` subclasses are deliberately absent: add one back only when the game actually customizes it, with a comment saying why.
-
-Sample instance: `test/` at the repo root is a live game folder generated from this template
-(`test/test.csproj`, `save/`, `secret/`, `web/`). It is private owner code: excluded from
-`Atheriz.sln` and the main build per AGENTS.md — build it directly
-(`dotnet build test/test.csproj`) when needed. Both share `namespace MyGame`; template is the scaffold source
-(`GameTemplateGenerator` copies these stubs), sample is the runnable instance.
+`GameSettings.cs` carries the game namespace, referencing `Atheriz.Core`. Behavior-empty `Custom*` subclasses are deliberately absent: add one back only when the game actually customizes it, with a comment saying why.
 
 ## How template discovery works
 
-`Atheriz.Server.Infrastructure.GameTemplateGenerator.CreateGameFolder` scaffolds a new folder either by copying these source files (when available) or generating equivalent stubs inline. It mirrors `new.py:create_game_folder` checks: validates folder name is identifier, refuses if target exists and not empty unless `--overwrite`, creates `save/` (POSIX chmod 0o700 try/catch, no Windows ACLs), prints next-steps.
+`Atheriz.Server.Infrastructure.GameTemplateGenerator.CreateGameFolder` scaffolds a new folder by generating equivalent stubs inline (project files, `GameSettings.cs`, `HostProgram.cs`, launchers, `web/` client copy). It mirrors `new.py:create_game_folder` checks: validates folder name is identifier, prompts `Replace files? (y/n)` for a non-empty target unless `--overwrite`, creates `save/` (POSIX chmod 0o700 try/catch, no Windows ACLs), prints next-steps.
 
 `Atheriz.PluginGen` reads class and assembly `[EntityReplacement]` declarations and emits `GeneratedGameBootstrap` in the game assembly. The executable game host passes that bootstrap directly to startup, which registers replacements and persisted subtypes before loading the world without scanning assemblies or constructing game types late-bound.
 
@@ -37,7 +31,7 @@ The per-game launcher builds `MyGame.Host.csproj` and runs `MyGame.Host.dll`. A 
 
 ## Conventions
 
-- No webclient: `web/` is intentionally not scaffolded.
+- `web/` is scaffolded (templates and static files, copied from the engine baseline) — customize the game copy, never the host `wwwroot/`.
 - No Windows ACL hardening: POSIX best-effort `File.SetUnixFileMode` with `try/catch`, `wontfix` on Windows (parent ACL inherits).
 - Puppet snapshot only `is_pc`/`privilege_level` per AGENTS.md.
 - Keep `SavePath` relative (the `"save"` engine default); `PathGuards.GuardSavePath` requires absolute or in-game-folder.

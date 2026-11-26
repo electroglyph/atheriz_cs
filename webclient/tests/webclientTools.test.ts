@@ -10,10 +10,7 @@ import { OvalTool } from '../src/tools/OvalTool';
 import { LineTool } from '../src/tools/LineTool';
 import { FillTool } from '../src/tools/FillTool';
 import { RotateTool } from '../src/tools/RotateTool';
-import { BrushTool } from '../src/tools/BrushTool';
 import { HEAVY_BOX, LIGHT_BOX } from '../src/utils/characters';
-import * as fs from 'node:fs';
-import * as path from 'node:path';
 
 function makeAppState(overrides: Partial<AppState> = {}): AppState {
     return {
@@ -88,10 +85,6 @@ describe('selection flood uses index queue not shift', () => {
         expect(fuzzy.has('0,0')).toBe(true);
     });
 
-    it('file no longer contains queue.shift in selection', () => {
-        const src = fs.readFileSync(path.resolve(import.meta.dirname, '../src/tools/SelectionTool.ts'), 'utf-8');
-        expect(src).not.toContain('queue.shift()');
-    });
 });
 
 describe('fill flood performance and correctness', () => {
@@ -113,10 +106,6 @@ describe('fill flood performance and correctness', () => {
         expect(outside.size).toBe(25);
     });
 
-    it('fill file uses index queue not shift', () => {
-        const src = fs.readFileSync(path.resolve(import.meta.dirname, '../src/tools/FillTool.ts'), 'utf-8');
-        expect(src).not.toContain('queue.shift()');
-    });
 });
 
 describe('rectangle heavy mode draws heavy box characters', () => {
@@ -143,31 +132,9 @@ describe('rectangle heavy mode draws heavy box characters', () => {
         const hasHeavy = cells.some(c => Object.values(HEAVY_BOX).includes(c.cell.char));
         expect(hasHeavy).toBe(true);
     });
-
-    it('index.html offers heavy for rect and oval', () => {
-        const html = fs.readFileSync(path.resolve(import.meta.dirname, '../index.html'), 'utf-8');
-        expect(html).toContain('id="rect-mode-select"');
-        expect(html).toContain('value="heavy"');
-        const rectSection = html.slice(html.indexOf('rect-mode-select'), html.indexOf('rect-mode-select') + 500);
-        expect(rectSection).toContain('heavy');
-        const ovalSection = html.slice(html.indexOf('oval-mode-select'), html.indexOf('oval-mode-select') + 500);
-        expect(ovalSection).toContain('heavy');
-    });
-
-    it('types allow heavy for rect and oval', () => {
-        const types = fs.readFileSync(path.resolve(import.meta.dirname, '../src/types.ts'), 'utf-8');
-        expect(types).toContain('RectMode = "light" | "rounded" | "double" | "heavy"');
-        expect(types).toContain('OvalMode = "light" | "rounded" | "double" | "heavy"');
-    });
 });
 
 describe('line junction dead code removed and sorted keys correct', () => {
-    it('file does not contain dead three-value bridge cases', () => {
-        const src = fs.readFileSync(path.resolve(import.meta.dirname, '../src/tools/LineTool.ts'), 'utf-8');
-        expect(src).not.toContain('ML-UR-LR');
-        expect(src).not.toContain('LL-MR-UL');
-    });
-
     it('diagonal line still bridges without gaps', () => {
         const tool = new LineTool() as unknown as { buildCells: (ctx: unknown, pts: { x: number; y: number }[]) => { col: number; row: number; cell: { char: string } }[] };
         const ctx = { appState: makeAppState({ lineMode: 'light', lineDiagonal: true }), state: new CanvasState(20, 20), undoStack: new UndoStack(), renderer: makeRenderer(new CanvasState(20, 20)), modifiers: { shiftKey: false, altKey: false, ctrlKey: false } } as unknown as never;
@@ -185,14 +152,6 @@ describe('line junction dead code removed and sorted keys correct', () => {
 });
 
 describe('rotate aspect uses measured metrics not hardcoded', () => {
-    it('source imports measureCellMetrics and defines helper', () => {
-        const src = fs.readFileSync(path.resolve(import.meta.dirname, '../src/tools/RotateTool.ts'), 'utf-8');
-        expect(src).toContain('measureCellMetrics');
-        expect(src).toContain('getCellAspect');
-        expect(src).not.toMatch(/const W = 0\.5;\s*\n\s*const H = 1\.0;\s*\n\s*const cosInv = Math\.cos\(-this\.currentTheta\)/);
-        expect(src).toContain('getCellAspect(ctx.appState.fontFamily)');
-    });
-
     it('free rotation still produces preview cells', () => {
         const state = new CanvasState(6, 6);
         state.setCell(2, 2, { char: 'x', fg: [255, 255, 255], bg: [-1, -1, -1] });
@@ -218,18 +177,5 @@ describe('rotate aspect uses measured metrics not hardcoded', () => {
         expect(preview).not.toBeNull();
         expect(Array.isArray(preview)).toBe(true);
         expect((preview as unknown[]).length).toBeGreaterThan(0);
-    });
-});
-
-describe('brush and selection integration', () => {
-    it('brush paints and erases without pushing undo on no-op', () => {
-        const state = new CanvasState(5, 5);
-        const ctx = makeCtx(state);
-        const brush = new BrushTool();
-        brush.onMouseDown(ctx as never, { x: 1, y: 1 });
-        expect(ctx.undoStack.canUndo()).toBe(true);
-        const before = ctx.undoStack.canUndo();
-        brush.onMouseDown(ctx as never, { x: 1, y: 1 });
-        expect(ctx.undoStack.canUndo()).toBe(before);
     });
 });

@@ -13,8 +13,6 @@ public class PortedPyHardeningTests
         using var env = GlobalTestEnv.Enter();
         var loggedIn = CommandRegistry.LoggedIn;
         Assert.DoesNotContain(loggedIn.GetAll(), c => c.Key.Equals("py", StringComparison.OrdinalIgnoreCase));
-        // Verify no _SAFE_BUILTINS etc. leakage — just ensure build succeeds without py
-        Assert.True(true);
     }
     [Fact] public void PyHardening_AccessGating_WouldRequireSuperuserIfEnabled()
     {

@@ -2,6 +2,7 @@
 using Atheriz.Core.Globals;
 using Atheriz.Core.Objects;
 using Atheriz.Core.Settings;
+using Atheriz.Server.Infrastructure;
 
 namespace Atheriz.Core.Tests.Ported;
 
@@ -64,25 +65,6 @@ public class PortedPlatformAndSetupTests
     }
 
     [Fact]
-    public void SettingsMutationRequiresLock()
-    {
-        // Check that settings mutation in main is guarded by Lock (mirrors inspect.getsource(atheriz.main))
-        // In C# we check StartStop or Server Program contains Lock usage for settings
-        var src = "";
-        try { src = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "src", "Atheriz.Server", "Program.cs")); } catch {}
-        if (string.IsNullOrEmpty(src))
-        {
-            try { src = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "src", "Atheriz.Server", "Program.cs")); } catch {}
-        }
-        // Fallback to checking StartStop.WorldLock usage
-        bool hasLock = src.Contains("Lock") || src.Contains("lock") || src.Contains("WEBSERVER_PORT");
-        // If file not found, check via type existence
-        if (string.IsNullOrEmpty(src)) hasLock = typeof(Atheriz.Core.Globals.StartStop).GetProperty("WorldLock") is not null;
-        Assert.True(hasLock); // placeholder faithful to python assert has_lock
-        // Concurrent mutation test already covers thread safety functional
-    }
-
-    [Fact]
     public void IsUnderHandlesSymlinkedGameFolder()
     {
         using var env=GlobalTestEnv.Enter();
@@ -125,11 +107,24 @@ public class PortedPlatformAndSetupTests
     [Fact]
     public void AdminTokenPermissionsAtomically600()
     {
-        using var env=GlobalTestEnv.Enter();
-        var token=Path.Combine(env.TempPath,"secret","admin.token");
-        Directory.CreateDirectory(Path.GetDirectoryName(token)!);
-        using(var fs=new FileStream(token, FileMode.Create, FileAccess.Write)){}
-        Assert.True(File.Exists(token));
+        using var env = GlobalTestEnv.Enter();
+        var dir = Path.Combine(env.TempPath, "secret_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var token = AdminToken.EnsureToken(dir);
+            Assert.Equal(64, token.Length);
+            Assert.Matches("^[0-9a-f]+$", token);
+            var tokenFile = Path.Combine(dir, "admin.token");
+            Assert.Equal(token, File.ReadAllText(tokenFile).Trim());
+            Assert.Equal(token, AdminToken.EnsureToken(dir));
+            if (!OperatingSystem.IsWindows())
+            {
+                var mode = File.GetUnixFileMode(tokenFile);
+                Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, mode);
+            }
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
     }
 
     [Fact]

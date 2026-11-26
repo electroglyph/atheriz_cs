@@ -284,15 +284,6 @@ public sealed class MapCreateRoomsTests
     }
 
     [Fact]
-    public void MapCreateRooms_IsRegisteredUnderBothNames()
-    {
-        var handlers = new InputFuncs().GetHandlers();
-        Assert.True(handlers.ContainsKey("map_create_rooms"));
-        Assert.True(handlers.ContainsKey("MapCreateRoomsHandler"));
-        Assert.Same(handlers["map_create_rooms"], handlers["MapCreateRoomsHandler"]);
-    }
-
-    [Fact]
     public void MapCreateRooms_StampsRoomPlaceholderForCreatedRooms()
     {
         using var env = GlobalTestEnv.Enter();

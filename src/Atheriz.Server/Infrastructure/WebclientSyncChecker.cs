@@ -11,17 +11,47 @@ public static class WebclientSyncChecker
     {
         var dict = new Dictionary<string, string>(StringComparer.Ordinal);
         if (!Directory.Exists(root)) return dict;
-        foreach (var f in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+        // Prune excluded directories before descending so ignored trees
+        // (e.g. .git) are never enumerated. Matches the old post-filter:
+        // any file under a directory with a matching name is skipped.
+        HashSet<string>? excluded = excludeDirNames is { Count: > 0 }
+            ? new HashSet<string>(excludeDirNames, StringComparer.Ordinal)
+            : null;
+        string rootFull;
+        try { rootFull = Path.GetFullPath(root); }
+        catch { return dict; }
+        var stack = new Stack<string>();
+        stack.Push(rootFull);
+        while (stack.Count > 0)
         {
-            var rel = Path.GetRelativePath(root, f);
-            // Normalize to forward slashes like Python Path.relative_to
-            rel = rel.Replace(Path.DirectorySeparatorChar, '/');
-            if (excludeDirNames is not null && excludeDirNames.Count > 0)
+            var dir = stack.Pop();
+            string[] files;
+            string[] subdirs;
+            try
             {
-                var dir = Path.GetDirectoryName(rel)?.Replace(Path.DirectorySeparatorChar, '/');
-                if (!string.IsNullOrEmpty(dir) && dir.Split('/').Any(seg => excludeDirNames.Contains(seg))) continue;
+                files = Directory.GetFiles(dir);
+                subdirs = Directory.GetDirectories(dir);
             }
-            dict[rel] = f;
+            catch { continue; }
+            foreach (var f in files)
+            {
+                string rel;
+                try { rel = Path.GetRelativePath(rootFull, f); }
+                catch { continue; }
+                // Normalize to forward slashes like Python Path.relative_to
+                rel = rel.Replace(Path.DirectorySeparatorChar, '/');
+                if (excluded is not null)
+                {
+                    var d = Path.GetDirectoryName(rel)?.Replace(Path.DirectorySeparatorChar, '/');
+                    if (!string.IsNullOrEmpty(d) && d.Split('/').Any(seg => excluded.Contains(seg))) continue;
+                }
+                dict[rel] = f;
+            }
+            foreach (var sub in subdirs)
+            {
+                if (excluded is not null && excluded.Contains(Path.GetFileName(sub))) continue;
+                stack.Push(sub);
+            }
         }
         return dict;
     }
@@ -85,6 +115,17 @@ public static class WebclientSyncChecker
             // Try engineWeb/area/webclient; fallback for C# static at wwwroot/webclient
             var engineAreaRoot = Path.Combine(engineWeb, area, "webclient");
             var gameAreaRoot = Path.Combine(gameWeb, area, "webclient");
+            // Fast path: the static area only compares index.html when the
+            // engine ships one, so skip enumerating both trees entirely.
+            if (area == "static" && (excludeDirNames is null || excludeDirNames.Count == 0))
+            {
+                var fast = TryStaticIndexSummary(engineAreaRoot, gameAreaRoot);
+                if (fast is not null)
+                {
+                    summary[area] = fast;
+                    continue;
+                }
+            }
             var engineFiles = CollectFiles(engineAreaRoot, excludeDirNames);
             var gameFiles = CollectFiles(gameAreaRoot, excludeDirNames);
 
@@ -152,6 +193,41 @@ public static class WebclientSyncChecker
         if (summary.Values.All(v => v["missing"].Count == 0 && v["different"].Count == 0 && v["extra"].Count == 0))
             return null;
         return summary;
+    }
+
+    // Static fast path: when the engine area ships index.html, the Python
+    // parity rule narrows both sides to that single file. Hashing the two
+    // files directly avoids enumerating either tree.
+    private static Dictionary<string, List<string>>? TryStaticIndexSummary(string engineAreaRoot, string gameAreaRoot)
+    {
+        string engineIndex;
+        try { engineIndex = Path.Combine(engineAreaRoot, "index.html"); }
+        catch { return null; }
+        if (!File.Exists(engineIndex)) return null;
+        string gameIndex;
+        try { gameIndex = Path.Combine(gameAreaRoot, "index.html"); }
+        catch { return null; }
+        var missing = new List<string>();
+        var different = new List<string>();
+        if (!File.Exists(gameIndex))
+        {
+            missing.Add("index.html");
+        }
+        else
+        {
+            try
+            {
+                if (FileHash(engineIndex) != FileHash(gameIndex))
+                    different.Add("index.html");
+            }
+            catch { return null; }
+        }
+        return new Dictionary<string, List<string>>(StringComparer.Ordinal)
+        {
+            ["missing"] = missing,
+            ["different"] = different,
+            ["extra"] = new(),
+        };
     }
 
     private static string? FindEngineDrawIndex(string engineWeb, string contentRoot)

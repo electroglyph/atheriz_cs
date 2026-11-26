@@ -8,8 +8,8 @@ using Atheriz.Core.Tests;
 namespace Atheriz.Core.Tests.Features.Commands;
 
 // Type-switches replace the `is`-chains with identical branch outcomes: the
-// unlogged-in enable gates answer per verb, and quit says goodbye on every
-// caller shape.
+// unlogged-in enable gates answer per verb. Quit caller-shape close behavior
+// lives in QuitCloseTests.
 [Collection("Ported")]
 public sealed class CommandTypeSwitchTests
 {
@@ -18,12 +18,6 @@ public sealed class CommandTypeSwitchTests
         public override string Key => "zzother";
         public override bool UseParser => false;
         public override void Run(IMessageTarget caller, object? args) { }
-    }
-
-    // A caller shaped like a bare session (Session itself is not an
-    // IMessageTarget, so the test double inherits it and adds the seam).
-    private sealed class SessionCaller : Session, IMessageTarget
-    {
     }
 
     [Fact]
@@ -65,32 +59,5 @@ public sealed class CommandTypeSwitchTests
             CommandDispatcher.SetSettings(new AtherizSettings());
             g.AccountCreationEnabled = oa; g.CharCreationEnabled = oc; g.GuestEnabled = og;
         }
-    }
-
-    [Fact]
-    public void QuitCommand_Run_SaysGoodbye_ForGameObject()
-    {
-        var puppet = new GameObject { Name = "Hero" };
-        puppet.ClearMessages();
-        new Atheriz.Core.Commands.LoggedIn.QuitCommand().Run(puppet, null);
-        Assert.Contains("Goodbye!", puppet.PeekMessages());
-    }
-
-    [Fact]
-    public void QuitCommand_Run_ClosesConnection_ForSessionCaller()
-    {
-        var conn = new TestConnection();
-        var sess = new SessionCaller { Connection = conn };
-        new Atheriz.Core.Commands.LoggedIn.QuitCommand().Run(sess, null);
-        Assert.True(conn.Closed);
-    }
-
-    [Fact]
-    public void QuitCommand_Run_SaysGoodbye_AndCloses_ForConnection()
-    {
-        var conn = new TestConnection();
-        new Atheriz.Core.Commands.LoggedIn.QuitCommand().Run(conn, null);
-        Assert.True(conn.Closed);
-        Assert.Contains(conn.Sent, s => s.Cmd == "text");
     }
 }

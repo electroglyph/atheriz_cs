@@ -103,8 +103,9 @@ public class PortedSessionTests
         using var env = GlobalTestEnv.Enter();
         var acc = Account.Create("alice2", "pw1234567");
         var s = new Session(account: acc);
-        s.AtDisconnect(); // should not throw
-        Assert.True(true);
+        var ex = Record.Exception(() => s.AtDisconnect());
+        Assert.Null(ex);
+        Assert.True(s.Closed);
     }
     [Fact] public void AtDisconnectBothPuppetAndAccount()
     {

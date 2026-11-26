@@ -8,8 +8,7 @@ namespace Atheriz.Core.Tests.Ported;
 [Collection("Ported")]
 public class PortedLoadObjectsMutationTests
 {
-    [Fact]
-    public void LoadObjectsSurvivesRegistrationDuringResolve()
+    [Fact] public void LoadObjectsSurvivesRegistrationDuringResolve()
     {
         using var env = GlobalTestEnv.Enter();
         var obj = GameObject.Create("wanderer");
@@ -20,16 +19,17 @@ public class PortedLoadObjectsMutationTests
         using (var db = AtherizDbContextFactory.Create(env.TempPath)) { db.Database.EnsureCreated(); ObjectRegistry.SaveObjects(db, force:true); }
         // Prepare mutation during load: we can't monkeypatch Python hook, but we verify LoadObjects snapshots correctly
         // In C# LoadObjects uses snapshot then second pass hooks; we test that adding object during second pass doesn't crash
-        var countBefore = ObjectRegistry.Count;
         // Simulate registration during resolve by adding extra object mid-load
         var extra = GameObject.Create("node01");
         ObjectRegistry.AddObject(extra);
-        var extraId = extra.Id;
-        // Now load — should not lose extra (snapshot approach preserves)
-        using (var db2 = AtherizDbContextFactory.Create(env.TempPath)) { ObjectRegistry.LoadObjects(db2); }
-        // After load, DB objects reloaded; extra not in DB so may be cleared — but load should not throw
-        Assert.True(true);
-        // Verify at least loaded wanderer still exists or extra handling not crash
+        // Now load — should not throw and must restore the persisted wanderer
+        using (var db2 = AtherizDbContextFactory.Create(env.TempPath))
+        {
+            var ex = Record.Exception(() => ObjectRegistry.LoadObjects(db2));
+            Assert.Null(ex);
+        }
+        var found = ObjectRegistry.FilterBy(o => o.Name == "wanderer");
+        Assert.NotEmpty(found);
         // Clean
         ObjectRegistry.ClearAll();
     }

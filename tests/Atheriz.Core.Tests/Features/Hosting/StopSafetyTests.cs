@@ -8,6 +8,7 @@ using Atheriz.Core.Settings;
 using Atheriz.Core.Tests;
 using Atheriz.Server.Cli;
 using Atheriz.Server.Infrastructure;
+using Atheriz.Core.Tests.Features.Regression;
 
 namespace Atheriz.Core.Tests.Features.Hosting;
 
@@ -288,7 +289,7 @@ public class StopSafetyTests
         // graceful request aborts rather than escalates, and no listener
         // scan discovers victims — a listening port without an owner is
         // reported.
-        var src = File.ReadAllText("/home/anon/atheriz-cs/src/Atheriz.Server/Cli/StopHandler.cs");
+        var src = SourceScan.Read("src", "Atheriz.Server", "Cli", "StopHandler.cs");
         Assert.Contains("IsServerProcess(pid)", src);
         Assert.Contains("IsProcessListeningOnPort(pid", src);
         Assert.Contains("AuthRejected", src);
@@ -320,7 +321,7 @@ public class StopSafetyTests
     {
         // Structural pin: every pid-file delete in stop goes through the
         // owner-verified release, never a raw File.Delete.
-        var src = File.ReadAllText("/home/anon/atheriz-cs/src/Atheriz.Server/Cli/StopHandler.cs");
+        var src = SourceScan.Read("src", "Atheriz.Server", "Cli", "StopHandler.cs");
         Assert.DoesNotContain("File.Delete(pidFilePath)", src);
         Assert.DoesNotContain("File.Delete(pf)", src);
         Assert.Contains("ReleaseIfOwner", src);
@@ -348,7 +349,7 @@ public class StopSafetyTests
         // Structural pin: the per-PID check must fail closed (false) when
         // verification is unavailable — never degrade to the global port
         // check, which would let `stop` signal an unverified process.
-        var src = File.ReadAllText("/home/anon/atheriz-cs/src/Atheriz.Server/Infrastructure/PidFile.cs");
+        var src = SourceScan.Read("src", "Atheriz.Server", "Infrastructure", "PidFile.cs");
         var start = src.IndexOf("public static bool IsProcessListeningOnPort", StringComparison.Ordinal);
         var end = src.IndexOf("public static string LocateServerPidFile", StringComparison.Ordinal);
         var body = src.Substring(start, end - start);

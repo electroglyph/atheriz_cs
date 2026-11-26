@@ -242,7 +242,7 @@ function Invoke-Atheriz {
     $publishDll = Join-Path $projectRoot 'publish/Atheriz.Server.dll'
 
     if ($null -eq (Get-Command dotnet -ErrorAction SilentlyContinue)) {
-        Write-Stderr 'error: dotnet SDK 10.0.100+ required (see global.json, dotnet --version)'
+        Write-Stderr 'error: dotnet SDK 11.0.100+ required (see global.json, dotnet --version)'
         Fail-Run 1
         return
     }

@@ -73,24 +73,4 @@ public class MenuRunnerSessionTests
         Assert.Equal("key", MenuEngine.NormalizeKey("Key"));
         Assert.Equal("", MenuEngine.NormalizeKey("   "));
     }
-
-    [Fact]
-    public void NormalizeKey_DefinedOnceAndReusedByBuildChoicesAndHandle()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Menu.cs");
-        Assert.Equal(1, SourceScan.Count(src, "NormalizeKey(string"));
-        Assert.Contains("NormalizeKey(c.Key)", src);
-        Assert.Contains("NormalizeKey(input)", src);
-        Assert.DoesNotContain("inp.ToLowerInvariant().Trim()", src);
-        Assert.DoesNotContain("c.Key.ToLowerInvariant().Trim()", src);
-    }
-
-    [Fact]
-    public void Resolve_SingleBranchWithoutLegacyCases()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Menu.cs");
-        Assert.Equal(1, SourceScan.Count(src, "is Commands.ISessionProvider"));
-        Assert.DoesNotContain("is Session ", src);
-        Assert.DoesNotContain("is GameObject go", src);
-    }
 }

@@ -1,4 +1,3 @@
-using Atheriz.Core.Tests.Features.Regression;
 using Atheriz.Server.Cli;
 using Atheriz.Server.Infrastructure;
 using System.Diagnostics;
@@ -60,54 +59,6 @@ public class HostTlsFallbackAdminJsonTests
         var body = """{"status":"ok"}""";
         Assert.Equal(body, GetMessage(NewResponse(body)));
     }
-
-    [Fact]
-    public void Shutdown_UsesTlsFallbackRetry_WithEmptyDefault()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Server", "Cli", "ShutdownClient.cs");
-        var region = SourceScan.Region(src, "internal static async Task<ShutdownRequestResult> TryRequestShutdownAsync(");
-        Assert.Contains("PostAdminWithTlsFallbackAsync", region);
-        Assert.Contains("GetStatus(\"\")", region);
-    }
-
-    [Fact]
-    public void Create_And_Reload_KeepTheirOwnDefaults()
-    {
-        var create = SourceScan.Read("src", "Atheriz.Server", "Cli", "CreateHandler.cs");
-        Assert.Contains("PostAdminWithTlsFallbackAsync", create);
-        Assert.Contains("GetStatus(\"error\")", create);
-        var reload = SourceScan.Read("src", "Atheriz.Server", "Cli", "ReloadHandler.cs");
-        Assert.Contains("PostAdminWithTlsFallbackAsync", reload);
-        Assert.Contains("GetStatus(\"ok\")", reload);
-    }
-}
-
-// Merged from KestrelFallbackGuardTests.cs
-// One fail-closed core for both cert-failure paths: a configured cert that
-// cannot serve must never silently serve plaintext holding the admin token.
-// Paths keep their own messages and warning prints.
-[Collection("Ported")]
-public class KestrelFallbackGuardTests
-{
-    [Fact]
-    public void FallbackDecision_LivesInOneHelper()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Server", "Hosting", "KestrelConfig.cs");
-        Assert.Equal(1, SourceScan.Count(src, "void ThrowIfNoFallbackOrWarn("));
-        Assert.Equal(2, SourceScan.Count(src, "ThrowIfNoFallbackOrWarn(") - 1);
-        Assert.Equal(1, SourceScan.Count(src, "void ConfigureEndpoint("));
-    }
-
-    [Fact]
-    public void BothFailurePaths_StayFailClosed_WithOwnMessages()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Server", "Hosting", "KestrelConfig.cs");
-        Assert.Contains("SSL cert configured but not found", src);
-        Assert.Contains("SSL cert configured but unloadable", src);
-        Assert.Contains("refusing insecure fallback", src);
-        Assert.Contains("WARNING: SSL cert file not found", src);
-        Assert.Contains("SSL load failed for", src);
-    }
 }
 
 // Merged from EngineDirResolverTests.cs
@@ -118,24 +69,6 @@ public class KestrelFallbackGuardTests
 [Collection("Ported")]
 public class EngineDirResolverTests
 {
-    [Fact]
-    public void EngineProbe_DefinedOnce_DelegatedTwice()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Server", "Infrastructure", "AssetPathResolver.cs");
-        Assert.Equal(1, SourceScan.Count(src, "private static string? ResolveEngineDir("));
-        Assert.Contains("ResolveEngineDir(\"wwwroot\"", src);
-        Assert.Contains("ResolveEngineDir(Path.Combine(\"web\", \"templates\")", src);
-    }
-
-    [Fact]
-    public void ResolveTemplates_HasNoDeadPostCheck()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Server", "Infrastructure", "AssetPathResolver.cs");
-        var region = SourceScan.Region(src, "public static string? ResolveTemplates(");
-        Assert.DoesNotContain("Directory.Exists(engineTemplates)", region);
-        Assert.Contains("ResolveCandidates(", region);
-    }
-
     [Fact]
     public void ResolveCandidates_FirstExistingWins_SkipsBlanks()
     {
@@ -170,16 +103,6 @@ public class PidFileCompatOverloadTests
         }
         finally { try { Directory.Delete(dir, true); } catch { } }
     }
-
-    [Fact]
-    public void Release_UsesOwnerVerifiedDelete()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Server", "Infrastructure", "PidFile.cs");
-        var region = SourceScan.Region(src, "public void Release()");
-        Assert.Contains("ReleaseIfOwner(PidPath, _ownClaim)", region);
-        Assert.Equal(1, SourceScan.Count(src, "public static string LocateServerPidFile(string savePath)"));
-        Assert.Equal(1, SourceScan.Count(src, "public static string LocateServerPidFile(int port, string savePath)"));
-    }
 }
 
 // Merged from PidFileReadFunnelTests.cs
@@ -213,28 +136,6 @@ public class PidFileReadFunnelTests
             Assert.Null(TryReadPid(Path.Combine(dir, "missing.pid")));
         }
         finally { try { Directory.Delete(dir, true); } catch { } }
-    }
-
-    [Fact]
-    public void Probes_FunnelThroughSharedRead()
-    {
-        foreach (var file in new[] { "Cli/ResetHandler.cs", "Cli/RestartHandler.cs", "Cli/StopHandler.cs" })
-        {
-            var src = SourceScan.Read("src", "Atheriz.Server", file);
-            Assert.True(src.Contains("TryReadPid(") || src.Contains("TryReadClaim("),
-                $"{file} must read the pid file through the shared claim reader");
-            Assert.DoesNotContain("File.ReadAllText(pid", src);
-        }
-        var create = SourceScan.Read("src", "Atheriz.Server", "Cli", "CreateHandler.cs");
-        Assert.Contains("IsLiveClaim(", create);
-        var gen = SourceScan.Read("src", "Atheriz.Server", "Infrastructure", "GameTemplateGenerator.cs");
-        var region = SourceScan.Region(gen, "private static bool IsLiveServerFolder(");
-        Assert.Contains("IsLiveClaim(", region);
-        Assert.DoesNotContain("File.ReadAllText", region);
-        var pid = SourceScan.Read("src", "Atheriz.Server", "Infrastructure", "PidFile.cs");
-        Assert.Equal(1, SourceScan.Count(pid, "internal static PidClaim? TryReadClaim("));
-        Assert.Equal(1, SourceScan.Count(pid, "internal static int? TryReadPid("));
-        Assert.Equal(1, SourceScan.Count(pid, "internal static bool IsLiveClaim("));
     }
 }
 
@@ -273,14 +174,6 @@ public class PortWaitStateTests
         int port = FreePort();
         var m = typeof(RestartHandler).GetMethod("WaitForPortFreeAsync", BindingFlags.NonPublic | BindingFlags.Static)!;
         Assert.True(await (Task<bool>)m.Invoke(null, [port, TimeSpan.FromSeconds(1)])!);
-    }
-
-    [Fact]
-    public void FreeWrapper_IsThinPolarityAdapter()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Server", "Cli", "RestartHandler.cs");
-        Assert.Equal(1, SourceScan.Count(src, "internal static async Task<bool> WaitForPortStateAsync("));
-        Assert.Contains("wantUp: false", src);
     }
 }
 
@@ -395,17 +288,6 @@ public class VerifiedKillFunnelTests
             Assert.False(File.Exists(pidFile));
         }
         finally { try { Directory.Delete(dir, true); } catch { } }
-    }
-
-    [Fact]
-    public void StopPath_UsesTheFunnel()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Server", "Cli", "StopHandler.cs");
-        Assert.Equal(1, SourceScan.Count(src, "internal static async Task<int> KillVerifiedPidAsync(int pid, int port, string pidFilePath, bool force = false)"));
-        Assert.Equal(2, SourceScan.Count(src, "KillVerifiedPidAsync(")); // def + pid-file call site
-        Assert.Contains("KillVerifiedPidAsync(pid.Value, port, pidFilePath, force)", src);
-        Assert.Contains("IsProcessListeningOnPort(pid, port)", src);
-        Assert.DoesNotContain("pidFilePath: null", src);
     }
 
     [Fact]
@@ -575,56 +457,5 @@ public class TokenFileEmptySemanticsTests
             Assert.Equal("Token file not found.", AdminToken.CheckAdmin(Path.Combine(dir, "nodir"), "127.0.0.1", "anything", "test"));
         }
         finally { try { Directory.Delete(dir, true); } catch { } }
-    }
-
-    [Fact]
-    public void TokenRead_LivesInOneHelper_PreservingEmpty()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Server", "Infrastructure", "AdminToken.cs");
-        Assert.Equal(1, SourceScan.Count(src, "internal static string? TryReadTokenFile("));
-        Assert.Contains("Empty is NOT mapped", src);
-    }
-}
-
-// Merged from StaticRouteHelperTests.cs
-// One no-cache trio, one first-existing-file helper, single draw/webclient
-// alias registrations (duplicate slash/no-slash patterns threw
-// AmbiguousMatchException), default documents for directory URLs, and one
-// merged immutable-cache condition.
-[Collection("Ported")]
-public class StaticRouteHelperTests
-{
-    [Fact]
-    public void NoCacheTrio_DefinedOnce_UsedThrice()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Server", "Hosting", "StaticFileConfig.cs");
-        Assert.Equal(1, SourceScan.Count(src, "private static void SetNoCache("));
-        Assert.Equal(4, SourceScan.Count(src, "SetNoCache(")); // def + 3 entry-HTML shapes
-        Assert.Contains("no-cache, no-store, must-revalidate", src);
-    }
-
-    [Fact]
-    public void EntryFiles_SingleRoot_NoTemplateFallback()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Server", "Hosting", "StaticFileConfig.cs");
-        Assert.DoesNotContain("templatesCandidate", src);
-        Assert.DoesNotContain("FirstExisting(", src);
-        Assert.Contains("staticCandidate", src);
-    }
-
-    [Fact]
-    public void DrawAliases_SingleRegistrations_ImmutableMerged()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Server", "Hosting", "StaticFileConfig.cs");
-        // No slash/no-slash duplicate route pairs (AmbiguousMatchException);
-        // the served spellings are pinned behaviorally by ServerHostingDirectTests.
-        Assert.DoesNotContain("foreach (var route in", src);
-        Assert.Contains("app.MapGet(\"/atheriz_draw\", ServeDraw);", src);
-        Assert.Contains("app.MapGet(\"/atheriz_draw/index.html\", ServeDraw);", src);
-        Assert.Contains("app.MapGet(\"/webclient\", () => Results.Redirect(\"/webclient/index.html\"));", src);
-        Assert.Contains("app.UseDefaultFiles(", src);
-        Assert.Contains("||", SourceScan.Region(src, "bool immutable ="));
-        Assert.Contains("public, max-age=31536000, immutable", src);
-        Assert.Contains("public, max-age=86400", src);
     }
 }

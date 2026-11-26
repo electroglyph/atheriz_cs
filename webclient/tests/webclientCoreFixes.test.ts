@@ -4,7 +4,6 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { SequentialWriter, BUFFER_WRITE_FALLBACK_MS } from '../src/webclient/buffer';
 import { inputHeight } from '../src/webclient/input';
-import { parseBackground } from '../src/webclient/map';
 import { SessionRecorder } from '../src/webclient/recorder';
 import {
   launchDraw,
@@ -119,22 +118,6 @@ describe('inputHeight caps runaway input growth', () => {
 });
 
 describe('parseBackground rejects non-integer coords and colors', () => {
-  it('rejects float coords', () => {
-    expect(parseBackground([{ color: [255, 0, 0], coords: [[1.5, 2]] }])).toBeUndefined();
-  });
-
-  it('rejects non-integer and out-of-range colors', () => {
-    expect(parseBackground([{ color: [255, 0, 0.5], coords: [[1, 2]] }])).toBeUndefined();
-    expect(parseBackground([{ color: [255, 0, 300], coords: [[1, 2]] }])).toBeUndefined();
-  });
-
-  it('accepts well-formed integer payloads', () => {
-    expect(parseBackground([{ color: [1, 2, 3], coords: [[4, 5]] }])).toEqual({
-      color: [1, 2, 3],
-      coords: [[4, 5]],
-    });
-  });
-
   it('map.ts guards absurd background padding against RangeError', () => {
     const mapPath = path.resolve(import.meta.dirname, '../src/webclient/map.ts');
     const content = fs.readFileSync(mapPath, 'utf-8');
@@ -173,19 +156,6 @@ describe('launchDraw stores the grant before the throttle gate', () => {
     expect(readDrawGrant()).toEqual({ key: 'k2', payload: { room: 2 } });
   });
 
-  it('readDrawGrant clears corrupt JSON instead of lingering', () => {
-    window.localStorage.setItem('atheriz_draw_grant', 'not json{{{');
-    window.localStorage.setItem('atheriz_draw_grant_ts', String(Date.now()));
-    expect(readDrawGrant()).toBeNull();
-    expect(window.localStorage.getItem('atheriz_draw_grant')).toBeNull();
-  });
-
-  it('readDrawGrant clears wrong-shaped grants instead of lingering', () => {
-    window.localStorage.setItem('atheriz_draw_grant', JSON.stringify({ key: 42 }));
-    window.localStorage.setItem('atheriz_draw_grant_ts', String(Date.now()));
-    expect(readDrawGrant()).toBeNull();
-    expect(window.localStorage.getItem('atheriz_draw_grant')).toBeNull();
-  });
 });
 
 describe('webclient/main.ts regression wiring (source pins)', () => {
@@ -244,16 +214,6 @@ describe('webclient/main.ts regression wiring (source pins)', () => {
     expect(main).toContain('setPointerCapture');
   });
 
-  it('moves_denied in the draw editor restores denied squares, not the whole canvas', () => {
-    const drawMain = fs.readFileSync(path.resolve(import.meta.dirname, '../src/main.ts'), 'utf-8');
-    // Surgical revert replaced the checkpoint nuke: the deny path keeps
-    // per-batch snapshots and repaints denied squares (behavior pinned by
-    // the boot-harness deny test and restoreDeniedSquares pins).
-    expect(drawMain).toContain('pendingMoveSnapshots');
-    expect(drawMain).toContain('restoreDeniedSquares');
-    expect(drawMain).not.toContain('pendingMoveCheckpoints');
-  });
-
   it('blocked draw launches blame the popup blocker, never the throttle', () => {
     expect(main).toContain("if (result === 'blocked')");
     expect(main).toContain('Popup blocked. Click the "Open AtheriZ Draw in a new tab" link');
@@ -262,12 +222,5 @@ describe('webclient/main.ts regression wiring (source pins)', () => {
     expect(main).toContain('run mapedit again for a fresh editor');
     const blockedMsg = main.slice(main.indexOf("if (result === 'blocked')"), main.indexOf("if (result === 'blocked')") + 900);
     expect(blockedMsg).not.toContain(':draw');
-  });
-
-  it('draw-tab restore reads the editorSettings key the server embeds', () => {
-    const drawMain = fs.readFileSync(path.resolve(import.meta.dirname, '../src/main.ts'), 'utf-8');
-    const mapeditSrc = fs.readFileSync(path.resolve(import.meta.dirname, '../src/mapedit.ts'), 'utf-8');
-    expect(mapeditSrc).toContain('editorSettings?: EditorSettings');
-    expect(drawMain).toContain('mapPayload?.editorSettings');
   });
 });

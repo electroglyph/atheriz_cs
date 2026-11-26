@@ -13,8 +13,11 @@ public class PortedReloadTests
         var ticker = GlobalServices.GetAsyncTicker();
         gt.Start(ticker);
         Assert.True(ticker.Slots.Count > 0);
-        StartStop.DoReload(ticker: ticker);
-        Assert.True(ticker.Slots.Count >= 0);
+        // Reload must not throw with a running clock; re-registration itself
+        // stays pinned by ReloadReRegistersTimeTicker and
+        // ReregisterTicks_TickableNode_RegisteredOnce.
+        var ex = Record.Exception(() => StartStop.DoReload(ticker: ticker));
+        Assert.Null(ex);
         gt.Stop(ticker);
     }
     [Fact] public void Reload_KeepsAutosave()
@@ -24,7 +27,10 @@ public class PortedReloadTests
         var settings = new Atheriz.Core.Settings.AtherizSettings { AutosaveMinutes = 5 };
         Autosave.StartAutosave(ticker, settings);
         StartStop.DoReload(ticker: ticker, settings: settings);
-        Assert.True(ticker.Slots.Count >= 0);
+        // DoReload restarts autosave when AutosaveMinutes != 0, so the tick
+        // must be present after reload — not merely a non-negative count.
+        Assert.Contains(ticker.Slots.Values,
+            s => s.Coros.Any(d => d.Method.Name.Contains("AutosaveTick")));
         Autosave.StopAutosave(ticker);
     }
     [Fact] public void Reload_BootsMissingGameTimeFromPassedSettings()

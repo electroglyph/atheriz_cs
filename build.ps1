@@ -459,7 +459,7 @@ function Invoke-AtherizBuild {
         return
     }
     if ($null -eq (Get-Command dotnet -ErrorAction SilentlyContinue)) {
-        Write-Stderr 'error: dotnet 10.0.100+ required'
+        Write-Stderr 'error: dotnet 11.0.100+ required'
         Fail-Build 1
         return
     }

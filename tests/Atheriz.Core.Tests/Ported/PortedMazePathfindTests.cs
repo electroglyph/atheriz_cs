@@ -78,7 +78,7 @@ public class PortedMazePathfindTests
     {
         var m = MazeCommand.CreateMaze(5,5);
         Assert.IsType<Dictionary<(int,int), List<(int,int)>>>(m);
-        foreach(var k in m.Keys) Assert.True(true);
+        Assert.NotEmpty(m);
     }
     [Fact] public void CreateMapReturnsMapAndGrid()
     {

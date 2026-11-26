@@ -11,7 +11,7 @@ Follow this page top to bottom and you end with a running game: the server liste
 | Need | Version | Check | Notes |
 |---|---|---|---|
 | .NET SDK | 11.0.100 or newer (`global.json` pins `11.0.100`, `latestFeature`) | `dotnet --version` | Required for everything. |
-| Node + npm | Node 18+ | `node --version`, `npm --version` | Only needed to build the webclient. |
+| Node + npm | Node 20.19+ / 22.12+ | `node --version`, `npm --version` | Only needed to build the webclient (Vite 8 floor). |
 
 On Arch: `sudo pacman -S dotnet-sdk aspnet-targeting-pack nodejs npm` (`aspnet-targeting-pack` is required: without it the `Atheriz.Server` web project fails at restore with `NETSDK1226: Prune Package data not found`).
 
@@ -19,7 +19,7 @@ Verify the toolchain before building:
 
 ```bash
 dotnet --version   # expect 11.0.100 or newer
-node --version     # expect 18+
+node --version     # expect 20.19+ or 22.12+
 ```
 
 Windows notes: use `build.cmd` instead of `build.sh` and `atheriz.cmd` instead of `atheriz.sh`. Both `build.cmd` and `build.sh` build the engine `Release` configuration only. The commands below show the `.sh` form; the `.cmd` form takes the same arguments.
@@ -44,7 +44,7 @@ You can also build with plain `dotnet`:
 dotnet build Atheriz.sln -c Release
 ```
 
-Key packages (exact pins in `Directory.Packages.props`): `System.CommandLine` 2.0.0 for the CLI, `telnet_cs` 0.19.0 for the telnet server. Run `./atheriz.sh --help` to see every CLI command and its flags.
+Key packages (exact pins in `Directory.Packages.props`): `System.CommandLine` 3.0.0 for the CLI, `telnet_cs` 0.20.0 for the telnet server. Run `./atheriz.sh --help` to see every CLI command and its flags.
 
 ## 4. Your first game
 
@@ -84,7 +84,7 @@ When you are done, stop the server from the game folder:
 
 ## 5. Health and readiness
 
-`/health` is liveness: it always returns `200` with `{"status":"ok",server:...}`, where `server` carries the `ServerName`. `/ready` returns `ok` only after startup completes, and `503` with `starting` while the server is still booting.
+`/health` is liveness: once the web host is up it returns `200` with `{"status":"ok",server:...}`, where `server` carries the `ServerName`. `/ready` returns `ok` only after startup completes, and `503` with `starting` if startup failed or is shutting down. Neither answers while the server is still starting — the HTTP listener is mapped only after `DoStartup` finishes, so a starting server refuses connections until then.
 
 ```bash
 curl --max-time 5 http://localhost:9999/health
@@ -92,7 +92,7 @@ curl --max-time 5 http://localhost:9999/ready
 ss -lptn 'sport = :9999'
 ```
 
-`curl /health` should print `{"status":"ok",server:...}`; `ss` should show a LISTEN row for port `9999`. `/health` = process alive; `/ready` = boot finished (`ok`, else `503 starting`). Gate scripts and `create` calls on `/ready`, not `/health`.
+`curl /health` should print `{"status":"ok",server:...}`; `ss` should show a LISTEN row for port `9999`. `/health` = process alive and web host up; `/ready` = boot finished (`ok`, else `503 starting`). Gate scripts and `create` calls on `/ready`, not `/health`. Note the web host itself only comes up after `DoStartup` finishes, so neither endpoint answers mid-boot — connection refused means the server is still starting (or dead); check the log.
 
 On any issue, read the game folder's `save/server.log` first. A healthy boot ends with `DoStartup completed`; a log stuck at `Starting` means startup hung before the world was ready. If the port is held by a leftover process, stop it via `./atheriz.sh stop` (or remove the stale claim with `kill $(cat save/server.pid)` only after confirming the server is truly dead). The ordered triage checklist (log → health → socket → `look` → pid claim) is in [Running the server](07-server-lifecycle-cli.md).
 
@@ -116,7 +116,7 @@ docs/                    # these docs
 - `webclient/` is the source of the browser client; built output ships inside the host and per-game `web/` folders.
 - `atheriz.sh` / `atheriz.cmd` forward to the engine server DLL (Release preferred, Debug fallback); per-game copies do the same from inside game folders.
 - `build.sh` wraps the webclient build plus `dotnet build`; per-game `build.sh` rebuilds the game plugin and redeploys `web/`.
-- `docs/` holds these guides; the .NET 10 upgrade record sits alongside them.
+- `docs/` holds these guides; version history lives in the [changelog](../CHANGELOG.md) (current engine 0.51.0.0).
 
 ## 7. Configuration in 30 seconds
 
@@ -127,12 +127,12 @@ Ports and paths live in `src/Atheriz.Server/appsettings.json` under the `Atheriz
 | `SavePath` | `save` | World database and logs, inside the game folder. |
 | `SecretPath` | `secret` | Admin token, inside the game folder. |
 | `ServerName` | `AtheriZ` | Shown on `/health` and the connection banner. |
-| `ServerHostname` | `localhost` | Default host used when resolving binds. |
+| `ServerHostname` | `localhost` | Unused legacy key — nothing binds from it. Binds use the interface keys / `--host` (see [Hosting and configuration](08-hosting-configuration.md)). |
 | `WebserverPort` | `9999` | Web port (`0.0.0.0:9999`). |
 | `TelnetPort` | `4444` | Telnet port (`0.0.0.0:4444`). |
 | `MaxCharacters` | `5` | Characters allowed per account. |
 | `MapEnabled` | `true` | Serve the map view. |
-| `LegendEnabled` | `true` | Serve the map legend. |
+| `LegendEnabled` | `true` | No engine render gate reads this key — legend display is client-side. |
 
 CLI flags (`--port`, `--host`, `--telnet-port`) and `ATHERIZ_*` environment variables override these without editing the file — for example, a custom web port for one run:
 
@@ -142,7 +142,7 @@ CLI flags (`--port`, `--host`, `--telnet-port`) and `ATHERIZ_*` environment vari
 
 The `ATHERIZ_SUPERUSER_USERNAME` / `ATHERIZ_SUPERUSER_PASSWORD` variables are honored anywhere initial credentials are resolved — `new` and the seed paths such as `reset` — so the same non-interactive export works for scripted wipes.
 
-Full precedence (CLI overlay, then `ATHERIZ_*` variables, then environment-specific JSON, then `appsettings.json`) plus TLS certificates and the per-game `web/` overrides are in [Hosting and configuration](08-hosting-configuration.md). Port and host changes need a `restart`, not a `reload` — `reload` rebuilds game code and reports restart-required (engine code, settings, and web files need `restart` plus the rebuild). The `MapEnabled` / `LegendEnabled` toggles control the map view and legend the client shows; maps themselves are built in [World and maps](04-world-maps.md) and drawn in [Map editor](13-map-editor.md).
+Full precedence (CLI overlay, then `ATHERIZ_*` variables, then environment-specific JSON, then `appsettings.json`) plus TLS certificates and the per-game `web/` overrides are in [Hosting and configuration](08-hosting-configuration.md). Port and host changes need a `restart`, not a `reload` — `reload` rebuilds game code and reports restart-required (engine code, settings, and web files need `restart` plus the rebuild). The `MapEnabled` / `LegendEnabled` toggles control the map view and legend the client shows; maps themselves are built in [World and maps](04-world-maps.md) and drawn in [Map editor](13-map-editor.md). (`MapEnabled` gates client listener/frame registration; it does not disable editing, storage, or every render path. `LegendEnabled` has no engine render gate — legend display is client-side.)
 
 If a game-folder command fails with `Cannot determine save path ...` (or `... secret path ...`), the current directory is not a game folder — `cd` into the folder `new` created (the one holding the game `.csproj` and `GameSettings.cs`) and retry.
 

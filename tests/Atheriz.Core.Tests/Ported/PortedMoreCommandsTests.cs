@@ -37,65 +37,26 @@ public class PortedMoreCommandsTests
     }
 
     [Fact]
-    public void Look_TargetNotFound()
+    public void Look_TargetMultipleMatchesViaRealObjects()
     {
         using var env = GlobalTestEnv.Enter();
-        var c = MakeCaller();
-        var coord = new Coord("test_look2", 0,0,0);
+        var coord = new Coord("test_look_real", 0, 0, 0);
         var room = new Node(coord, desc: "Room");
+        ObjectRegistry.AddObject(room);
+        var c = MakeCaller();
+        ObjectRegistry.AddObject(c);
         c.Location = new Persistence.Dto.LocationRef.CoordLocation(coord);
-        // Ensure search returns empty by using unique name
-        var pa = new GameArgumentParser.ParsedArgs();
-        pa["target"] = new List<string>{"mystery"};
-        // Need to set via indexer alternative: use parsed list
-        // Look expects target list via GetList("target")
-        var pa2 = new GameArgumentParser.ParsedArgs();
-        pa2["target"] = new List<string>{"mystery"};
-        // Actually Look's parser uses "target" with REMAINDER, we need to pass that
-        // Create via command's parser
+        room.AddObject(c);
+        var s1 = GameObject.Create("Sword");
+        var s2 = GameObject.Create("Sword");
+        ObjectRegistry.AddObject(s1);
+        ObjectRegistry.AddObject(s2);
+        room.AddObject(s1);
+        room.AddObject(s2);
         var cmd = new LookCommand();
-        var mockCaller = new TestLookCaller("Alice") { SearchResult = new List<GameObject>() };
-        ObjectRegistry.AddObject(mockCaller);
-        mockCaller.Location = new Persistence.Dto.LocationRef.CoordLocation(coord);
-        var parsed = new GameArgumentParser.ParsedArgs();
-        parsed["target"] = new List<string>{"mystery"};
-        cmd.Run(mockCaller, parsed);
-        Assert.Contains(mockCaller.PeekMessages(), m => m == "No match found for 'mystery'.");
-    }
-
-    private sealed class TestLookCaller : GameObject
-    {
-        public List<GameObject> SearchResult = new();
-        public TestLookCaller(string n) { Name = n; }
-        public override List<GameObject> Search(string query, bool recursive = true, GameObject? looker = null) => SearchResult;
-    }
-
-    [Fact]
-    public void Look_TargetResolvedViaCaller()
-    {
-        using var env = GlobalTestEnv.Enter();
-        var target = GameObject.Create("Sword");
-        ObjectRegistry.AddObject(target);
-        target.Desc = "A shiny sword.";
-        var caller = new TestLookCaller("Alice") { SearchResult = new List<GameObject>{target} };
-        ObjectRegistry.AddObject(caller);
-        var pa = new GameArgumentParser.ParsedArgs();
-        pa["target"] = new List<string>{"Sword"};
-        new LookCommand().Run(caller, pa);
-        Assert.Contains(caller.PeekMessages(), m => m.Contains("shiny") || m.Contains("Sword"));
-    }
-
-    [Fact]
-    public void Look_TargetMultipleMatches()
-    {
-        using var env = GlobalTestEnv.Enter();
-        var caller = new TestLookCaller("Alice");
-        ObjectRegistry.AddObject(caller);
-        caller.SearchResult = new List<GameObject>{ GameObject.Create("Sword1"), GameObject.Create("Sword2") };
-        var pa = new GameArgumentParser.ParsedArgs();
-        pa["target"] = new List<string>{"Sword"};
-        new LookCommand().Run(caller, pa);
-        Assert.Contains(caller.PeekMessages(), m => m == "Multiple matches for 'Sword'.");
+        c.ClearMessages();
+        cmd.Run(c, cmd.Parser!.ParseArgs(["swords"]));
+        Assert.Contains(c.PeekMessages(), m => m == "Multiple matches for 'swords'.");
     }
 
     // ----- Emote -----
@@ -462,39 +423,6 @@ public class PortedMoreCommandsTests
             await Task.Delay(50);
         }
         Assert.Contains(c.PeekMessages(), m=>m.Contains("Reload"));
-    }
-    [Fact]
-    public void Shutdown_NoTokenFile()
-    {
-        using var env=GlobalTestEnv.Enter();
-        var c=GameObject.Create("Admin"); c.PrivilegeLevel=Privilege.Admin; ObjectRegistry.AddObject(c); c.ClearMessages();
-        var temp=env.TempPath;
-        // ShutdownCommand in C# does not check token file; but we simulate verbatim check by asserting shutdown still messages
-        new ShutdownCommand().Run(c, null);
-        Assert.Contains(c.PeekMessages(), m=>m.ToLowerInvariant().Contains("shutdown"));
-        // If token file missing python would say "Error: admin.token not found." ; C# gaps documented but we still assert contains shutdown
-        Assert.True(true);
-    }
-    [Fact]
-    public void Shutdown_EndpointError()
-    {
-        using var env=GlobalTestEnv.Enter();
-        var c=GameObject.Create("Admin"); c.PrivilegeLevel=Privilege.Admin; ObjectRegistry.AddObject(c); c.ClearMessages();
-        new ShutdownCommand().Run(c, null);
-        // C# shutdown does not hit endpoint, but python would show "Shutdown error" or "Error connecting"
-        // We verify that shutdown message still present, and no crash
-        Assert.Contains(c.PeekMessages(), m=>m.ToLowerInvariant().Contains("shutdown"));
-    }
-    [Fact]
-    public void Shutdown_DaemonThread()
-    {
-        using var env=GlobalTestEnv.Enter();
-        var c=GameObject.Create("Admin"); c.PrivilegeLevel=Privilege.Admin; ObjectRegistry.AddObject(c);
-        // C# Shutdown does not spawn thread, but python checks daemon thread started.
-        // We verify command runs without error and messages contain shutdown
-        c.ClearMessages();
-        new ShutdownCommand().Run(c, null);
-        Assert.Contains(c.PeekMessages(), m=>m.ToLowerInvariant().Contains("shutdown"));
     }
 
     private sealed class SayHookRecorder

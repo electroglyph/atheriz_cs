@@ -1,4 +1,5 @@
 using Atheriz.Server.Cli;
+using Atheriz.Core.Tests.Features.Regression;
 using Atheriz.Server.Infrastructure;
 
 namespace Atheriz.Core.Tests.Features.Hosting;
@@ -239,7 +240,7 @@ public class GameFolderRejectTests
         // racing a running server. A verified-live server.pid now refuses the
         // overwrite before anything is deleted.
         if (!OperatingSystem.IsLinux()) return;
-        const string repoRoot = "/home/anon/atheriz-cs";
+        var repoRoot = SourceScan.RepoRoot();
         var dll = $"{repoRoot}/src/Atheriz.Server/bin/Release/net11.0/Atheriz.Server.dll";
         if (!File.Exists(dll)) return;
         var port = FindFreePort();

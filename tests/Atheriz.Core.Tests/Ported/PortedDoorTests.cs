@@ -53,17 +53,6 @@ public class PortedDoorTests
         return nh;
     }
 
-    // ==================== Parser Tests ====================
-    // test_door.py:99 test_door_command_attributes
-    [Fact] public void DoorCommandAttributes() // test_door.py:99
-    {
-        using var env = GlobalTestEnv.Enter();
-        var cmd = new DoorCommand();
-        Assert.Equal("door", cmd.Key);
-        Assert.Equal("Building", cmd.Category);
-        Assert.True(cmd.UseParser);
-    }
-
     // test_door.py:106 test_door_command_parser_setup
     [Fact] public void DoorCommandParserSetup() // test_door.py:106
     {

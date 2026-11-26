@@ -7,6 +7,7 @@ using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
+using Atheriz.Core.Tests.Features.Regression;
 
 namespace Atheriz.Core.Tests.Ported;
 
@@ -64,7 +65,7 @@ public class PortedMazeBackgroundWsIntegrationTests
     public async Task Maze_Ws_BackgroundChangesMap()
     {
         if(!OperatingSystem.IsLinux()) return;
-        var repoRoot="/home/anon/atheriz-cs";
+        var repoRoot=SourceScan.RepoRoot();
         var dll=$"{repoRoot}/src/Atheriz.Server/bin/Release/net11.0/Atheriz.Server.dll";
         if(!File.Exists(dll)) return;
         int port=FreePort(), telnetPort=FreePort();

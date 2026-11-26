@@ -65,23 +65,9 @@ describe('map centering around player', () => {
         const rows = [...output.matchAll(/\x1b\[(\d+);\d+H/g)].map((m) => Number(m[1]));
         expect(Math.min(...rows)).toBeGreaterThanOrEqual(1);
     });
-
-    it('keeps legend inside pane and clamps legend row', () => {
-        const legend = Array.from({ length: 5 }, (_, i) => ({ symbol: 'x', desc: `Exit ${i}` }));
-        const payload = { map: 'ab\ncd\nef\ngh', max_y: 3, legend } as unknown as Parameters<typeof renderMap>[0];
-        const output = renderMap(payload, 20, 6);
-        const rows = [...output.matchAll(/\x1b\[(\d+);\d+H/g)].map((m) => Number(m[1]));
-        expect(Math.max(...rows)).toBeLessThanOrEqual(6);
-    });
 });
 
 describe('map client integration for first draw', () => {
-    it('defers rendering when pane has no size', () => {
-        const mapPath = path.resolve(import.meta.dirname, '../src/webclient/map.ts');
-        const mapContent = fs.readFileSync(mapPath, 'utf-8');
-        expect(mapContent).toContain('if (columns <= 0 || rows <= 0) return');
-    });
-
     it('schedules fitting on map pane visibility and defers first map until sized', () => {
         const mainPath = path.resolve(import.meta.dirname, '../src/webclient/main.ts');
         const content = fs.readFileSync(mainPath, 'utf-8');

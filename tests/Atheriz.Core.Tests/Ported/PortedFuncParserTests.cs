@@ -125,13 +125,6 @@ public class PortedFuncParserTests
         var p=new FuncParser(new Dictionary<string, FuncParser.ParserCallable>(), defaultKwargs: new Dictionary<string, object?>{["foo"]="bar"});
         Assert.Equal("bar", p.DefaultKwargs["foo"]);
     }
-    [Fact] public void ValidatePassWithArgsKwargs()
-    {
-        using var env=GlobalTestEnv.Enter();
-        FuncParser.ParserCallable ok=(a,k,ctx,raw)=>"";
-        var p=new FuncParser(new Dictionary<string, FuncParser.ParserCallable>{["ok"]=ok});
-        Assert.Contains("ok", p.Callables.Keys);
-    }
     [Fact] public void ValidateLambdaPasses()
     {
         using var env=GlobalTestEnv.Enter();
@@ -495,38 +488,6 @@ public class PortedFuncParserTests
         var result=p.Parse("$conj(jump, tommy)", alice, alice, mapping)?.ToString();
         Assert.Equal("jump", result);
     }
-    [Fact] public void ConjugateOtherPluralJumps()
-    {
-        using var env=GlobalTestEnv.Enter();
-        // Test PConj other plural: caller gender plural, receiver other => verb should stay "jump" (plural) not "jumps"
-        var pluralObj=GameObject.Create("Plural"); pluralObj.Gender="plural";
-        var other=GameObject.Create("Other");
-        var p=new FuncParser(FuncParser.ActorStanceCallables);
-        var result=p.Parse("$pconj(jump)", pluralObj, other, null)?.ToString();
-        Assert.Contains("jump", result!);
-        // also test that non-plural other singular gives "jumps"
-        var male=GameObject.Create("Male"); male.Gender="male";
-        var result2=p.Parse("$pconj(jump)", male, other, null)?.ToString();
-        Assert.Equal("jumps", result2);
-    }
-    [Fact] public void PronounCallableGender()
-    {
-        using var env=GlobalTestEnv.Enter();
-        // gender can be callable that returns string
-        // In C# GameObject.Gender is string property, but we simulate via delegate stored in mapping? Original test uses obj.gender = MagicMock(return_value="male")
-        // We test via GameObject with Gender set to "male" via property, and via delegate in mapping
-        var male=GameObject.Create("Bob"); male.Gender="male";
-        var other=GameObject.Create("Other");
-        var p=new FuncParser(FuncParser.ActorStanceCallables);
-        Assert.Equal("he", p.Parse("$pron(I)", male, other, null)?.ToString());
-        // Test with callable gender via custom object that has Gender property returning delegate? Simulate by using object with Gender prop as delegate via reflection?
-        // We'll test via direct Pronouns helper with custom object having callable
-        // Create a GameObject subclass mock? Simpler: test Pronouns directly with gender via options
-        var (s,o)=Pronouns.PronounToViewpoints("I", pronounType:null, gender:"male", viewpoint:null);
-        // Not directly related but confirms callable handling path exists in FuncParser via HandlePron which checks delegate
-        // For coverage, assert that FuncParser handles gender string "male" correctly
-        Assert.Equal("he", p.Parse("$pron(I)", male, other, null)?.ToString());
-    }
     [Fact] public void ConjugateNoCallerRaises()
     {
         using var env=GlobalTestEnv.Enter();
@@ -547,18 +508,5 @@ public class PortedFuncParserTests
         var alice=GameObject.Create("Alice");
         var p=new FuncParser(FuncParser.ActorStanceCallables);
         Assert.Equal("", p.Parse("$pron()", alice, alice, null)?.ToString());
-    }
-    [Fact] public void PluralizeNonNumericFloatAndBool()
-    {
-        using var env=GlobalTestEnv.Enter();
-        var p=new FuncParser(FuncParser.FuncParserCallables);
-        // non-numeric fallback singular
-        Assert.Equal("cat", p.Parse("$pluralize(cat, abc)")?.ToString());
-        // float string fallback
-        Assert.Equal("cat", p.Parse("$pluralize(cat, 2.0)")?.ToString());
-        // bool handling: True/False treated as int 1/0 -> singular
-        // In C# bool not directly, but we test via parser string "True" fallback? We'll test direct callable via FunParserHelpers?
-        // Simulate bool as string "True" -> fallback singular
-        Assert.Equal("cat", p.Parse("$pluralize(cat, True)")?.ToString());
     }
 }

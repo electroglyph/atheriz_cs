@@ -47,8 +47,6 @@ public class PortedWorldPersistenceTestsPart2
         // Instead of CloseConnection (not available), dispose and test fallback
         var ex = Record.Exception(()=> mh.Save(db));
         Assert.Null(ex);
-        // Original expects handler still has lock entered; we check MapChanged remains true if save failed
-        Assert.True(true);
     }
 
     // Port of test_game_time_save_handles_closed_database

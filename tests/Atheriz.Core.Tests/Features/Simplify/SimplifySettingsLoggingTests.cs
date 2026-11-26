@@ -67,14 +67,6 @@ public class LoggerEchoAppendTests
             try { Directory.Delete(dir, true); } catch { }
         }
     }
-
-    [Fact]
-    public void EchoAndAppend_DefinedOnce_RobustCollapsed()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Logger.cs");
-        Assert.Equal(1, SourceScan.Count(src, "private static void EchoAndAppend("));
-        Assert.Equal(1, SourceScan.Count(src, "public static void LogRobust("));
-    }
 }
 
 // Merged from LoggerLevelMapTests.cs
@@ -117,15 +109,6 @@ public class LoggerLevelMapTests
             try { Directory.Delete(dir, true); } catch { }
         }
     }
-
-    [Fact]
-    public void LevelMap_BuiltOnce_LocksStaySplit()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Logger.cs");
-        Assert.Contains("FrozenDictionary<string, LogLevel> LevelMap", src);
-        Assert.Contains("ToFrozenDictionary(StringComparer.OrdinalIgnoreCase)", src);
-        Assert.DoesNotContain("var map = new Dictionary<string, LogLevel>", src);
-    }
 }
 
 // Merged from SettingsCleanupTests.cs
@@ -134,15 +117,6 @@ public class LoggerLevelMapTests
 // cert validation (crypto load happens once at host startup).
 public class SettingsCleanupTests
 {
-    [Fact]
-    public void Global_IsLockFreePublish_WithNullGuard()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Settings", "AtherizSettings.cs");
-        Assert.DoesNotContain("_globalLock", src);
-        Assert.DoesNotContain("static AtherizSettings Default", src);
-        Assert.Contains("Volatile.Read(ref _global)", src);
-    }
-
     [Fact]
     public void Global_RoundTrips_AndRejectsNull()
     {
@@ -156,15 +130,6 @@ public class SettingsCleanupTests
             Assert.NotNull(AtherizSettings.Global);
         }
         finally { AtherizSettings.Global = original; }
-    }
-
-    [Fact]
-    public void Validator_HasNoClosureFramework_AndNoCryptoLoad()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Settings", "AtherizSettingsValidator.cs");
-        Assert.DoesNotContain("FailWhen(", src);
-        Assert.DoesNotContain("CollectGuard(", src);
-        Assert.DoesNotContain("TlsCertLoader", src);
     }
 
     [Fact]
@@ -258,42 +223,6 @@ public class ValidatorCollectorTests
     }
 }
 
-// Merged from SetupStagesTests.cs
-// World setup takes one options record and runs in named stages —
-// directories, salt, registry reset, limbo build, credentials, checkpoint —
-// instead of one 290-line method with five positional strings.
-public class SetupStagesTests
-{
-    [Fact]
-    public void Setup_TakesOptionsRecord()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "IGameSetup.cs");
-        Assert.Contains("public sealed record SetupOptions(", src);
-        Assert.Contains("void DoSetup(SetupOptions options);", src);
-        Assert.DoesNotContain("DoSetup(string savePath", src);
-    }
-
-    [Fact]
-    public void DoSetup_RunsNamedStages()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "InitialSetup.cs");
-        Assert.Contains("PrepareDirectories(options.SavePath, options.SecretPath)", src);
-        Assert.Contains("ResetWorldState(absSecret)", src);
-        Assert.Contains("BuildLimboWorld(settings)", src);
-        Assert.Contains("ResolveCredentials(options)", src);
-        Assert.Contains("PersistSeed(world, settings, creds, absSave, absSecret)", src);
-        Assert.Contains("SeedAccount(world, settings, creds, absSecret, db)", src);
-    }
-
-    [Fact]
-    public void DoSetup_HasNoPositionalStringOverloads()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "InitialSetup.cs");
-        Assert.DoesNotContain("string? username", src);
-        Assert.DoesNotContain("TextReader? input", src);
-    }
-}
-
 // Merged from TlsCertLoaderChainTests.cs
 // Single-attempt load: fatal crypto errors rethrow, missing key files fail
 // fast, and an unloadable file fails loudly.
@@ -359,12 +288,5 @@ public class DotWaitNativeSplitTests
         Assert.True(p!.WaitForExit(15000));
         await ProcessHelper.TerminateAsync(p).WaitAsync(TimeSpan.FromSeconds(10));
         Assert.True(p.HasExited);
-    }
-
-    [Fact]
-    public void Waits_AreQuiet_NoDotProgress()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Server", "Cli", "ProcessHelper.cs");
-        Assert.DoesNotContain("Console.Write(\".\")", src);
     }
 }

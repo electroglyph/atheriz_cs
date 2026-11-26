@@ -309,16 +309,6 @@ public class CommandRegressionTests
         Assert.Equal("-5.", args.GetString("val"));
     }
 
-    // RemoveByTag collects and deletes atomically under one lock.
-    [Fact]
-    public void RemoveByTag_CollectsAndDeletesUnderSingleLock()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Commands", "CmdSet.cs");
-        var region = SourceScan.Region(src, "public virtual void RemoveByTag(");
-        Assert.Equal(1, SourceScan.Count(region, "lock (_lock)"));
-        Assert.Equal(1, SourceScan.Count(region, "kv.Value.Tag == tag"));
-    }
-
     // GetAll must not return per-alias duplicates (Distinct trap).
     [Fact]
     public void GetAll_HasNoAliasDuplicates()
@@ -459,16 +449,6 @@ public class CommandRegressionTests
             Assert.Contains(conn.Sent, s => s.Cmd.Contains("not enabled", StringComparison.Ordinal) || s.Args.Any(a => a?.ToString()?.Contains("not enabled", StringComparison.Ordinal) == true) || s.Kwargs.Any(kv => kv.Value?.ToString()?.Contains("not enabled", StringComparison.Ordinal) == true));
         }
         finally { Reset(); }
-    }
-
-    // "ME" already resolves via ContentUtils.Search's lowercase-then-compare, so the
-    // case-sensitive `raw == "me"` fast path has no behavioral delta — the
-    // residual issue is the inconsistent comparison itself.
-    [Fact]
-    public void MeComparison_IsCaseInsensitive()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Commands", "CommandHelpers.cs");
-        Assert.DoesNotContain("raw == \"me\"", src);
     }
 
     // LocalVerbSets must include the location's own ExternalCmdSet.
@@ -774,19 +754,6 @@ public class CommandRegressionTests
         Assert.NotEqual(CreationCooldownHelper.RateKey(a), CreationCooldownHelper.RateKey(b));
     }
 
-    // AtServerStop fires exactly once, from the server shutdown path after
-    // the shutdown is confirmed — never eagerly from the shutdown command
-    // (the old eager call ran every hook a second time, and ran them even
-    // when the request then failed).
-    [Fact]
-    public void ServerStop_RunsAfterConfirmation()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Commands", "LoggedIn", "AdminCommands.cs");
-        Assert.DoesNotContain("ServerEvents.AtServerStop()", src);
-        var stop = SourceScan.Read("src", "Atheriz.Core", "Globals", "StartStop.cs");
-        Assert.Contains("ShutdownStep(\"at_server_stop\"", stop);
-    }
-
     // reload must not block on async work and must surface first causes.
     [Fact]
     public void Reload_DoesNotBlockOrSwallow()
@@ -797,54 +764,12 @@ public class CommandRegressionTests
         Assert.True(region.IndexOf("GetServerChannel()", StringComparison.Ordinal) > region.IndexOf("try", StringComparison.Ordinal));
     }
 
-    // unknown-command suggestions mirror help: candidates pass the Hide/Access
-    // gate (no hidden/off-limits oracle) with the verbatim "Command ... not found" shape.
-    [Fact]
-    public void Suggestions_MatchNonePy()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Commands", "LoggedIn", "InfoCommands.cs");
-        Assert.Contains("!c.Hide", src);
-        Assert.Contains("c.Access(", src);
-        Assert.DoesNotContain("Huh?", src);
-        Assert.Contains("did you mean:", src);
-        var unlogged = SourceScan.Read("src", "Atheriz.Core", "Commands", "UnloggedIn", "NoneCommand.cs");
-        Assert.DoesNotContain("Huh?", unlogged);
-        Assert.Contains("did you mean:", unlogged);
-    }
-
     // stuck wanderers must not fail silently every tick.
     [Fact]
     public void WanderFailure_IsSurfaced()
     {
         var src = SourceScan.Read("src", "Atheriz.Core", "Commands", "LoggedIn", "BuildingCommands.cs");
         Assert.Contains("if (!MoveTo(node", src);
-    }
-
-    // logged-in quit must close raw connections like the twin.
-    [Fact]
-    public void LoggedInQuit_ClosesConnection()
-    {
-        Reset();
-        try
-        {
-            var conn = new TestConnection();
-            new Atheriz.Core.Commands.LoggedIn.QuitCommand().Run(conn, null);
-            Assert.True(conn.Closed);
-        }
-        finally { Reset(); }
-    }
-
-    // HandleInputAsync distinguishes keep-going from exit: unknown keys,
-    // null input, callbacks and gotos stay (true); an exhausted choice
-    // list or a terminal choice ends the menu (false). The old Run housed
-    // this; the async split moved it here.
-    [Fact]
-    public void MenuRun_DistinguishesOutcomes()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Menu.cs");
-        var region = SourceScan.Region(src, "public async Task<bool> HandleInputAsync(");
-        Assert.Contains("return true", region);
-        Assert.Contains("return false", region);
     }
 
     // Capture-after-call is safe; cancel is token-guarded.
@@ -904,23 +829,6 @@ public class CommandRegressionTests
         finally { Reset(); }
     }
 
-    // one location resolve per message.
-    [Fact]
-    public void DoorDirection_ResolvesOnce()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Commands", "LoggedIn", "MovementCommands.cs");
-        var region = SourceScan.Region(src, "protected sealed override void RunPuppet(");
-        Assert.Equal(1, SourceScan.Count(region, "ResolveLocationObject()"));
-    }
-
-    // help aliases label is uniform.
-    [Fact]
-    public void HelpAliasesLabel_IsUniform()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Commands", "Command.cs");
-        Assert.DoesNotContain("aliases:", src);
-    }
-
     // usage reflects positionals; file overloads honor file.
     [Fact]
     public void HelpUsage_ReflectsPositionals()
@@ -962,32 +870,4 @@ public class CommandRegressionTests
         Assert.Equal("", locks[0]);
     }
 
-    // nullable settings parameter (dead ??= fallback removed).
-    [Fact]
-    public void RenderSettings_IsNullable()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "ConnectionScreen.cs");
-        Assert.Contains("AtherizSettings? settings", src);
-    }
-
-    // Async-only MenuEngine has one render path: the ctor stores the async
-    // start node without rendering (no sync-ctor _Render); every node —
-    // first, goto, or stay — renders through the single RenderAsync.
-    [Fact]
-    public void MenuEngine_HasSingleRenderPath()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Menu.cs");
-        Assert.Equal(1, SourceScan.Count(src, "public async Task RenderAsync()"));
-        var wiring = SourceScan.Region(src, "CurrentNode { get; private set; }");
-        Assert.Contains("= start", wiring);
-        Assert.DoesNotContain("RenderAsync", wiring);
-    }
-
-    // one spelling for the prompt-with-timeout loop.
-    [Fact]
-    public void PromptTimeout_HasSingleSpelling()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "MenuPrompt.cs");
-        Assert.DoesNotContain("class MenuHelper", src);
-    }
 }

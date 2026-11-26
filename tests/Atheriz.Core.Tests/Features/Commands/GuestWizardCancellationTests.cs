@@ -14,25 +14,6 @@ namespace Atheriz.Core.Tests.Features.Commands;
 public sealed class GuestWizardCancellationTests
 {
     [Fact]
-    public async Task GuestRunAsync_CancelledToken_ReturnsWithoutThrowing()
-    {
-        using var env = GlobalTestEnv.Enter();
-        var orig = AtherizSettings.Global.GuestEnabled;
-        AtherizSettings.Global.GuestEnabled = true;
-        try
-        {
-            var conn = new TestConnection("batchd-guest");
-            using var cts = new CancellationTokenSource();
-            cts.Cancel();
-            var ex = await Record.ExceptionAsync(() =>
-                new GuestCommand().RunAsync(conn, cts.Token).WaitAsync(TimeSpan.FromSeconds(10)));
-            Assert.Null(ex);
-            Assert.Null(conn.Session.InputFuture);
-        }
-        finally { AtherizSettings.Global.GuestEnabled = orig; }
-    }
-
-    [Fact]
     public async Task GuestRunAsync_CancelledToken_ReturnsPromptly()
     {
         // An already-cancelled token ends the guest wizard quietly: the first
@@ -54,6 +35,7 @@ public sealed class GuestWizardCancellationTests
             var sent = string.Join("\n", conn.Sent.SelectMany(t => t.Args.Select(a => a?.ToString() ?? "")));
             Assert.Contains("Name cannot be empty.", sent);
             Assert.Null(conn.Session.Puppet);
+            Assert.Null(conn.Session.InputFuture);
         }
         finally
         {

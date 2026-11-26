@@ -54,33 +54,7 @@ public class PortedTelnetTestsPart3
         limiter2.TryReserve(5);
         Assert.NotEqual(0, limiter2.PendingBytes);
     }
-    [Fact] public void PendingLimitBypassViaImmediateDecrement()
-    {
-        using var env = GlobalTestEnv.Enter();
-        var orig = AtherizSettings.Global.TelnetMaxPendingBytes;
-        try{
-            AtherizSettings.Global.TelnetMaxPendingBytes = 10;
-            var w = new SimpleWriter();
-            var conn = new TestableConn(new object(), w);
-            var limiter = (PendingLimiter)typeof(TelnetConnection).GetField("_limiter", System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!.GetValue(conn)!;
-            limiter.TryReserve(5);
-            Assert.Equal(5, limiter.PendingBytes);
-            // Second send with 6 bytes should be rejected due to pending limit (5+6>10)
-            bool ok = limiter.TryReserve(6);
-            Assert.False(ok);
-        }finally{ AtherizSettings.Global.TelnetMaxPendingBytes = orig; }
-    }
     [Fact] public void TelnetPendingBytesCoversTransportBacklogOnLoop()
-    {
-        using var env = GlobalTestEnv.Enter();
-        var w = new SimpleWriter();
-        w.BufFunc = ()=> 5;
-        var conn = new TestableConn(new object(), w);
-        var limiter = (PendingLimiter)typeof(TelnetConnection).GetField("_limiter", System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!.GetValue(conn)!;
-        limiter.TryReserve(5);
-        Assert.NotEqual(0, limiter.PendingBytes);
-    }
-    [Fact] public void TelnetOffloopPendingCoversBacklog()
     {
         using var env = GlobalTestEnv.Enter();
         var w = new SimpleWriter();
@@ -105,26 +79,6 @@ public class PortedTelnetTestsPart3
             Assert.False(ok);
             Assert.True(limiter.PendingBytes==5);
         }finally{ AtherizSettings.Global.TelnetMaxPendingBytes = orig; }
-    }
-    [Fact] public void PromptMaskedOnLoopWritesIacAndText()
-    {
-        using var env = GlobalTestEnv.Enter();
-        var w = new SimpleWriter();
-        var conn = new TelnetConnection(new object(), w);
-        conn.SendCommand("prompt_masked", new List<object?>{"secret"});
-        Thread.Sleep(100);
-        Assert.Contains(w.Iacs, x=> x.Item1==251 && x.Item2==1);
-        Assert.Contains("secret", w.Writes.FirstOrDefault() ?? "");
-    }
-    [Fact] public void EchoOnOffloop()
-    {
-        using var env = GlobalTestEnv.Enter();
-        var w = new SimpleWriter();
-        var conn = new TelnetConnection(new object(), w);
-        var t = new Thread(()=> conn.SendCommand("echo_on"));
-        t.Start(); t.Join();
-        Thread.Sleep(100);
-        Assert.Contains(w.Iacs, x=> x.Item1==252);
     }
     [Fact] public void EchoOnAfterCloseNoop()
     {

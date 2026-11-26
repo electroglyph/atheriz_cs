@@ -65,8 +65,6 @@ public class PortedUnloggedinCommandsTests
         using var env = GlobalTestEnv.Enter();
         var cmd = CommandRegistry.UnloggedIn.GetAll().FirstOrDefault(c=>c.Key=="guest");
         Assert.NotNull(cmd);
-        // Guest command should be present but guest_enabled false would show disabled
-        Assert.True(true);
     }
     [Fact] public void Create_Disabled_Msg()
     {

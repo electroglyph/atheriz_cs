@@ -63,6 +63,7 @@ public class WanderCommandTests
             Assert.NotNull(job);
             job!.Func(job.Caller, job.Args);
             var msgs = string.Join("\n", builder.PeekMessages());
+            Assert.Contains("Count must be a positive number.", msgs);
             Assert.DoesNotContain("Spawned 0", msgs);
             Assert.Empty(ObjectRegistry.FilterBy(o => o.IsNpc));
         }

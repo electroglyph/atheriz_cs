@@ -1,4 +1,5 @@
 using Atheriz.Server.Infrastructure;
+using Atheriz.Core.Tests.Features.Regression;
 
 namespace Atheriz.Core.Tests.Features.Hosting;
 
@@ -28,7 +29,7 @@ public class RestartSafetyTests
     {
         // Structural pin: the stop-failure and port-held paths return before
         // any spawn, and a stuck verified server is SIGKILLed past the grace.
-        var src = File.ReadAllText("/home/anon/atheriz-cs/src/Atheriz.Server/Cli/RestartHandler.cs");
+        var src = SourceScan.Read("src", "Atheriz.Server", "Cli", "RestartHandler.cs");
         Assert.Contains("aborting restart", src);
         Assert.Contains("Kill(entireProcessTree", src);
         // The escalation re-verifies the claim (pid + recorded time) before

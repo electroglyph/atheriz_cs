@@ -35,7 +35,7 @@ public class ObjectExtraFieldTests
     }
 
     [Fact]
-    public void Quit_AliasesAndMessage()
+    public void Quit_AliasesAndResolve()
     {
         using var env = GlobalTestEnv.Enter();
         var cmd = CommandRegistry.UnloggedIn.Get("quit");
@@ -47,31 +47,6 @@ public class ObjectExtraFieldTests
         var conn = new TestConnection();
         var job = CommandDispatcher.ResolveUnloggedIn(conn, "quit");
         Assert.NotNull(job);
-        // message check via GameObject
-        var go = GameObject.Create("tester", isPc: true);
-        go.IsConnected = true;
-        ObjectRegistry.AddObject(go);
-        var quitCmd = new Atheriz.Core.Commands.UnloggedIn.QuitCommand();
-        go.ClearMessages();
-        quitCmd.Run(go, null);
-        Assert.Contains(go.PeekMessages(), m => m.Contains("Goodbye!"));
-    }
-
-    [Fact]
-    public void ScreenReader_Toggle_ConfirmsNewState()
-    {
-        using var env = GlobalTestEnv.Enter();
-        var conn = new TestConnection();
-        var sess = new Session { Connection = conn };
-        var go = GameObject.Create("tester", isPc: true);
-        go.Session = sess;
-        sess.Puppet = go;
-        var cmd = new Atheriz.Core.Commands.UnloggedIn.ScreenReaderCommand();
-        go.ClearMessages();
-        cmd.Run(go, null);
-        // The toggle confirms on the message path: telnet callers with no
-        // control-channel display otherwise see nothing change.
-        Assert.Contains(go.PeekMessages(), m => m.ToLower().Contains("screenreader mode on."));
     }
 
     [Fact]

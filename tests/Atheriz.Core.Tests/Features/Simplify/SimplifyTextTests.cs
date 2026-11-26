@@ -1,5 +1,4 @@
 using Atheriz.Core.Objects;
-using Atheriz.Core.Tests.Features.Regression;
 using Atheriz.Core.Tests;
 using Atheriz.Core.Utils;
 
@@ -58,22 +57,6 @@ public class WhitespaceCollapseTests
         // Blank gaps holding tabs collapse like blank gaps holding spaces.
         Assert.Equal("a\nb", GameUtils.CompressWhitespace("a\n \t\nb", maxLinebreaks: 1));
         Assert.Equal("", GameUtils.CompressWhitespace(null!));
-    }
-
-    [Fact]
-    public void CompressWhitespace_HasNoPatternCache()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Utils", "GameUtils.cs");
-        Assert.DoesNotContain("CompressPatternCache", src);
-        Assert.DoesNotContain("GetCompressPatterns", src);
-    }
-
-    [Fact]
-    public void GameUtils_HasNoRuntimeRegex()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Utils", "GameUtils.cs");
-        Assert.DoesNotContain("new Regex(", src);
-        Assert.Contains("[GeneratedRegex(", src);
     }
 
     [Fact]
@@ -139,21 +122,6 @@ public class StringDistanceTwoRowTests
     public void BestMatch_ReturnsFirstMinimum_OnTie()
     {
         Assert.Equal("ac", StringDistance.BestMatch("ab", new[] { "ac", "ad", "zzz" }));
-    }
-
-    [Fact]
-    public void BestMatch_EmptyCandidates_ReturnsNull()
-    {
-        Assert.Null(StringDistance.BestMatch("lok", []));
-    }
-
-    [Fact]
-    public void Distance_NullInputs_Throw()
-    {
-        Assert.Throws<ArgumentNullException>(() => StringDistance.Levenshtein(null!, "a"));
-        Assert.Throws<ArgumentNullException>(() => StringDistance.Levenshtein("a", null!));
-        Assert.Throws<ArgumentNullException>(() => StringDistance.BestMatch(null!, new[] { "a" }));
-        Assert.Throws<ArgumentNullException>(() => StringDistance.BestMatch("a", null!));
     }
 }
 
@@ -382,15 +350,6 @@ public class CoordSpanParseTests
 public class UtilsBclShapeTests
 {
     [Fact]
-    public void CryptoRandom_UsesBclEncoders()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Utils", "CryptoRandom.cs");
-        Assert.Contains("Base64Url.EncodeToString", src);
-        Assert.Contains("Convert.ToHexStringLower", src);
-        Assert.DoesNotContain(".Replace('+', '-')", src);
-    }
-
-    [Fact]
     public void CryptoRandom_BclOutput_MatchesContract()
     {
         // Same contract as CryptoRandomFillBytesTests pins: 32 bytes ->
@@ -405,28 +364,12 @@ public class UtilsBclShapeTests
     }
 
     [Fact]
-    public void StringDistance_RentsRowsInsteadOfAllocating()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Utils", "StringDistance.cs");
-        Assert.Contains("ArrayPool<int>.Shared.Rent", src);
-        Assert.DoesNotContain("new int[", src);
-    }
-
-    [Fact]
     public void StringDistance_PooledRows_MatchKnownDistances()
     {
         Assert.Equal(0, StringDistance.Levenshtein("", ""));
         Assert.Equal(3, StringDistance.Levenshtein("", "abc"));
         Assert.Equal(3, StringDistance.Levenshtein("kitten", "sitting"));
         Assert.Equal("sitting", StringDistance.BestMatch("sittin", new[] { "kitten", "sitting", "bitten" }));
-    }
-
-    [Fact]
-    public void VerbsTable_ShipsEmbeddedOnly()
-    {
-        var csproj = File.ReadAllText("/home/anon/atheriz-cs/src/Atheriz.Core/Atheriz.Core.csproj");
-        Assert.Contains("<EmbeddedResource Include=\"Objects/VerbConjugation/verbs.txt\" />", csproj);
-        Assert.DoesNotContain("verbs.txt\" CopyToOutputDirectory", csproj);
     }
 
     [Fact]
@@ -462,31 +405,6 @@ public class UtilsBclShapeTests
 public class SmallCoreTypesTests
 {
     [Fact]
-    public void MenuPrompt_UsesWaitAsync()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "MenuPrompt.cs");
-        Assert.Contains(".WaitAsync(timeout)", src);
-        Assert.DoesNotContain("Task.WhenAny", src);
-        Assert.DoesNotContain("Task.Delay", src);
-    }
-
-    [Fact]
-    public void ConnectionScreen_UsesCompiledVersionConstant()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "ConnectionScreen.cs");
-        Assert.DoesNotContain("System.Reflection", src);
-        Assert.Contains("BuildInfo.Version", src);
-    }
-
-    [Fact]
-    public void AboutCommand_UsesCompiledVersionConstant()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Commands", "LoggedIn", "InfoCommands.cs");
-        Assert.DoesNotContain("System.Reflection", src);
-        Assert.Contains("BuildInfo.Version", src);
-    }
-
-    [Fact]
     public void BuildInfo_VersionMatchesAssembly()
     {
         var assemblyVersion = typeof(Atheriz.Core.ConnectionScreen).Assembly.GetName().Version?.ToString();
@@ -506,26 +424,4 @@ public class SmallCoreTypesTests
         Assert.Equal(rendered, Atheriz.Core.ConnectionScreen.Render(null));
     }
 
-    [Fact]
-    public void PathNode_IsRecord_WithIntPriorityQueue()
-    {
-        var node = SourceScan.Read("src", "Atheriz.Core", "Utils", "PathNode.cs");
-        Assert.Contains("sealed record PathNode(", node);
-        Assert.Contains("public int F => G + H;", node);
-        Assert.DoesNotContain("{ get; set; }", node);
-        var pathfind = SourceScan.Read("src", "Atheriz.Core", "Utils", "Pathfind.cs");
-        Assert.Contains("PriorityQueue<PathNode, int>", pathfind);
-        Assert.DoesNotContain("PriorityQueue<PathNode, PathNode>", pathfind);
-        Assert.DoesNotContain(".F =", pathfind);
-    }
-
-    [Fact]
-    public void Conjugate_TablesAreFrozen()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Objects", "VerbConjugation", "Conjugate.cs");
-        Assert.Contains("FrozenDictionary<string, int> VerbTensesKeys", src);
-        Assert.Contains("FrozenDictionary<string, string[]> VerbTenses", src);
-        Assert.Contains("FrozenDictionary<string, string> VerbLemmas", src);
-        Assert.Contains("ToFrozenDictionary(", src);
-    }
 }

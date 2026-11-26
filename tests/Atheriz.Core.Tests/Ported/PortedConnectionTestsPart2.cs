@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using System.Net.WebSockets;
 using System.Text.Json;
+using Atheriz.Core.Tests.Features.Regression;
 
 namespace Atheriz.Core.Tests.Ported;
 
@@ -401,7 +402,7 @@ public class PortedConnectionTestsPart2
         using var env = GlobalTestEnv.Enter();
         var src = typeof(ConnectionManager).GetMethod("Disconnect")!.GetMethodBody()!.GetILAsByteArray();
         // Instead inspect source via reflection on file? Use source string check via reading file
-        var path = "/home/anon/atheriz-cs/src/Atheriz.Core/Network/ConnectionManager.cs";
+        var path = Path.Combine(SourceScan.RepoRoot(), "src", "Atheriz.Core", "Network", "ConnectionManager.cs");
         var txt = System.IO.File.ReadAllText(path);
         Assert.DoesNotContain("for cid, conn in self._connections", txt);
         Assert.Contains("_connToId", txt);
@@ -413,7 +414,7 @@ public class PortedConnectionTestsPart2
         // RegisterConnection rewrites RegisteredHost under the same
         // lock, so an outside read can pair the counter decrement with the
         // next connection's host.
-        var txt = System.IO.File.ReadAllText("/home/anon/atheriz-cs/src/Atheriz.Core/Network/ConnectionManager.cs");
+        var txt = SourceScan.Read("src", "Atheriz.Core", "Network", "ConnectionManager.cs");
         var start = txt.IndexOf("public virtual void Disconnect(BaseConnection connection)", StringComparison.Ordinal);
         Assert.True(start >= 0);
         var end = txt.IndexOf("private void DoSessionDisconnect", StringComparison.Ordinal);

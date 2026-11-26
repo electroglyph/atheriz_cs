@@ -158,7 +158,6 @@ public class PortedVerbPronounTests
         Assert.Equal("subject pronoun", Pronouns.Aliases["s"]); Assert.Equal("subject pronoun", Pronouns.Aliases["subject"]); Assert.Equal("object pronoun", Pronouns.Aliases["object"]); Assert.Equal("possessive adjective", Pronouns.Aliases["adjective"]); Assert.Equal("possessive pronoun", Pronouns.Aliases["pronoun"]);
     }
     [Fact] public void PronounToViewpointsEmpty(){ Assert.Equal("", Pronouns.PronounToViewpoints("").firstSecond); Assert.Equal("xyzzy", Pronouns.PronounToViewpoints("xyzzy").firstSecond); Assert.Equal("xyzzy", Pronouns.PronounToViewpoints("xyzzy").third); Assert.Equal("nope", Pronouns.PronounToViewpoints("nope").firstSecond); }
-    [Fact] public void PronounI(){ var (s,o)=Pronouns.PronounToViewpoints("I"); Assert.Equal("I", s); Assert.Equal("it", o); }
     [Fact] public void PronounMeNeutral(){ var (s,o)=Pronouns.PronounToViewpoints("me"); Assert.Equal("it", o); }
     [Fact] public void PronounUsPlural(){ var (s,o)=Pronouns.PronounToViewpoints("us"); Assert.Equal("them", o); }
     [Fact] public void PronounUsPluralExplicit(){ var (s,o)=Pronouns.PronounToViewpoints("us", gender:"plural"); Assert.Equal("them", o); }
@@ -181,7 +180,6 @@ public class PortedVerbPronounTests
         // Should preserve case: Her -> Your? Check
         Assert.Equal("You", Pronouns.PronounToViewpoints("Her", "2nd").firstSecond);
     }
-    [Fact] public void CapsPreservedObserverLowerH(){ var (s,o)=Pronouns.PronounToViewpoints("her", "2nd"); Assert.Equal("her", o); }
     [Fact] public void LowercaseInputUnchanged(){ var (s,o)=Pronouns.PronounToViewpoints("her", "2nd"); Assert.Equal("her", o); }
     [Fact] public void AliasesSpOpPaPp(){
         var (s1,o1)=Pronouns.PronounToViewpoints("him", "sp"); Assert.Equal("him", o1); // sp alias
@@ -190,7 +188,6 @@ public class PortedVerbPronounTests
         var (s4,o4)=Pronouns.PronounToViewpoints("his", "pp"); Assert.Equal("his", o4);
         var (s5,o5)=Pronouns.PronounToViewpoints("him", "m"); Assert.Equal("him", o5);
     }
-    [Fact] public void OptionsAliasMale(){ var (s,o)=Pronouns.PronounToViewpoints("him", "m"); Assert.Equal("him", o); }
     [Fact] public void OptionsAliasFemale2nd(){ var (s,o)=Pronouns.PronounToViewpoints("her", "f 2nd"); Assert.Equal("her", o); Assert.Equal("you", s); }
     [Fact] public void OptionsAliasPlural3rd(){ var (s,o)=Pronouns.PronounToViewpoints("they", "p"); Assert.Equal("they", o); }
     [Fact] public void OptionsAliasPronounTypeSubject(){ var (s,o)=Pronouns.PronounToViewpoints("you", "subject"); Assert.IsType<string>(o); }
@@ -199,7 +196,6 @@ public class PortedVerbPronounTests
     [Fact] public void OptionsAliasSp(){ var (s,o)=Pronouns.PronounToViewpoints("I", "sp"); Assert.Equal("I", s); } // sp alias for subject pronoun
     [Fact] public void ExplicitPronounTypeKwarg(){ var (s,o)=Pronouns.PronounToViewpoints("her", pronounType:"possessive adjective"); Assert.Equal("your", s); Assert.Equal("her", o); }
     [Fact] public void ExplicitViewpointKwarg(){ var (s,o)=Pronouns.PronounToViewpoints("him", viewpoint:"1st person"); Assert.Equal("me", s); Assert.Equal("him", o); }
-    [Fact] public void ExplicitGenderKwarg(){ var (s,o)=Pronouns.PronounToViewpoints("us", gender:"plural"); Assert.Equal("them", o); }
     [Fact] public void ExplicitGenderMaleFemaleNeutralPlural(){
         var (s1,o1)=Pronouns.PronounToViewpoints("he", gender:"male"); Assert.Equal("he", o1);
         var (s2,o2)=Pronouns.PronounToViewpoints("she", gender:"female"); Assert.Equal("she", o2);
