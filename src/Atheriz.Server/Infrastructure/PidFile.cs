@@ -524,17 +524,17 @@ public sealed class PidFile : IDisposable
         // (split-brain guard: never delete-and-retry into a bound port).
         // The delete steps stay at the call sites — they genuinely differ
         // (announced + terminal failure vs silent swallow + retry).
-        (string? refusal, bool staleRetry) StaleVerdict()
+        (string? refusal, bool staleRetry, PidClaim? staleClaim) StaleVerdict()
         {
             PidClaim? oldClaim = TryReadClaim(pidPath);
             if (oldClaim is PidClaim claim && ClaimNamesLiveServer(claim))
             {
-                if (FreshLiveClaimWentStale(pidPath, claim)) return (null, true);
-                return ($"{AlreadyRunningMessagePrefix} {claim.Pid}", false);
+                if (FreshLiveClaimWentStale(pidPath, claim)) return (null, true, null);
+                return ($"{AlreadyRunningMessagePrefix} {claim.Pid}", false, null);
             }
             if (IsPortListening(webserverPort))
-                return ($"Port {webserverPort} still listening; refusing to overwrite PID file for an unverified process.", false);
-            return (null, false);
+                return ($"Port {webserverPort} still listening; refusing to overwrite PID file for an unverified process.", false, null);
+            return (null, false, oldClaim);
         }
         for (int attempt = 0; attempt < 3; attempt++)
         {
@@ -543,15 +543,26 @@ public sealed class PidFile : IDisposable
             {
                 // Verdict shared with the FileExists retry path (live rival /
                 // bound port refused inside StaleVerdict).
-                var (refusal, staleRetry) = StaleVerdict();
+                var (refusal, staleRetry, staleClaim) = StaleVerdict();
                 if (staleRetry) continue;
                 if (refusal is not null) { reason = refusal; return false; }
 
                 // Remove stale — atheriz.py:495. (No age/starting branch: the
                 // live-PID check above already returned for a server process, so
                 // any "just created" file reaching here is stale by definition.)
-                try { File.Delete(pidPath); AtherizLogger.LogInformation("Removing stale PID file."); }
-                catch (Exception ex) { reason = $"Failed to remove stale PID file: {ex.Message}"; return false; }
+                // Verified against the inspected claim: a rival that claimed
+                // between the verdict and this delete keeps its file and we
+                // retry instead of deleting the winner.
+                if (!TryRemoveStaleClaim(pidPath, staleClaim))
+                {
+                    // A rival claimed meanwhile when the file no longer holds
+                    // the inspected claim: retry and re-read. Otherwise the
+                    // removal itself failed — abort as before.
+                    if (TryReadClaim(pidPath) != staleClaim) continue;
+                    reason = "Failed to remove stale PID file.";
+                    return false;
+                }
+                AtherizLogger.LogInformation("Removing stale PID file.");
             }
 
             try
@@ -575,14 +586,15 @@ public sealed class PidFile : IDisposable
                 // Same verdict as the first stale check (live rival / bound
                 // port refused inside StaleVerdict); only the delete-and-
                 // retry tail below differs.
-                var (refusal, staleRetry) = StaleVerdict();
-                if (staleRetry) continue;
-                if (refusal is not null) { reason = refusal; return false; }
+                var (refusal2, staleRetry2, staleClaim2) = StaleVerdict();
+                if (staleRetry2) continue;
+                if (refusal2 is not null) { reason = refusal2; return false; }
 
                 // No age gate: a live rival PID returned "already running"
                 // above, so anything reaching here is stale by definition —
-                // delete and retry.
-                try { File.Delete(pidPath); } catch { }
+                // remove only when it still holds the inspected claim (a
+                // rival winner keeps its file) and retry.
+                TryRemoveStaleClaim(pidPath, staleClaim2);
                 if (attempt == 2)
                 {
                     reason = "Failed to acquire PID file after retries";
@@ -708,6 +720,52 @@ public sealed class PidFile : IDisposable
             catch
             {
                 // A successor claimed pidPath meanwhile: our copy is stale.
+                try { File.Delete(sidecar); } catch { }
+            }
+            return false;
+        }
+        catch
+        {
+            try
+            {
+                if (File.Exists(sidecar) && !File.Exists(pidPath)) File.Move(sidecar, pidPath);
+                else if (File.Exists(sidecar)) File.Delete(sidecar);
+            }
+            catch { }
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Verified stale removal for the acquire path: deletes <paramref name="pidPath"/>
+    /// only when it still holds exactly <paramref name="expected"/> — the stale
+    /// claim the verdict was made on. A rival that claimed between the verdict
+    /// and this delete keeps its file (this returns false so the caller retries
+    /// and re-reads), instead of losing its fresh claim to a blind delete that
+    /// lets two starters proceed against one save directory.
+    /// </summary>
+    internal static bool TryRemoveStaleClaim(string pidPath, PidClaim? expected)
+    {
+        // Unique sidecar per call: same-process racers must not share one.
+        string sidecar = $"{pidPath}.removing-{Environment.ProcessId}-{Guid.NewGuid():N}";
+        try
+        {
+            if (!File.Exists(pidPath)) return true;
+            try { File.Move(pidPath, sidecar); }
+            catch { return false; }
+        }
+        catch { return false; }
+        try
+        {
+            if (TryReadClaim(sidecar) == expected)
+            {
+                try { File.Delete(sidecar); } catch { }
+                return true;
+            }
+            try { File.Move(sidecar, pidPath); }
+            catch
+            {
+                // A rival claimed pidPath meanwhile: our moved copy is stale.
                 try { File.Delete(sidecar); } catch { }
             }
             return false;
