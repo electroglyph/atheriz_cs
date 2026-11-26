@@ -30,6 +30,12 @@ Webclient release notes live in `webclient/CHANGELOG.md`.
 - Room exits no longer fire from another room; a stale installed exit refuses instead of teleporting.
 - Zero and negative tick intervals clamp to one second so a bad interval cannot spin the ticker.
 - Checkpoint journal marks and dirty checks use the bounded write gate so a held gate fails after 30 seconds instead of hanging past the checkpoint timeout.
+- Creation wizards release their cooldown reservation when the prompt is cancelled or the connection drops, so a follow-up attempt is not rate-limited.
+- Looking through a linked exit respects the destination view lock; a denied destination reads as no match instead of revealing its description.
+- Deleting an object also clears its map listener and mapable presence so deleted ids no longer linger in map state.
+- Menu prompts end promptly when cancelled instead of waiting out the full prompt timeout.
+- A throwing sound pre-hook is logged with its message while the sound still plays as before.
+- Build staleness checks fail closed: a source tree that cannot be fully inspected reports that a build is needed instead of looking up to date.
 
 ## [0.50.0.0] - 2026-11-20
 
