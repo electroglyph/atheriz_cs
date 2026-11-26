@@ -929,8 +929,9 @@ public sealed class ChardeleteCommand : LoggedInCommand
         if (target is null) { CommandHelpers.MsgCouldNotFind(go, text); return; }
         if (target == go) { go.Msg("You cannot delete the character you are playing."); return; }
         if (!confirm) { go.Msg($"To delete {target.Name}, run 'chardelete --confirm {target.Name}'."); return; }
+        var deleted = target.Delete(go);
+        if (deleted is null) { go.Msg("Deletion aborted."); return; }
         acc.RemoveCharacter(target);
-        target.Delete(go);
         go.Msg($"Deleted character {target.Name}.");
     }
 }
