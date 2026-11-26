@@ -4,6 +4,12 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [Unreleased]
+
+### Server
+
+- Startup banners now print dialable loopback links (`127.0.0.1`, `[::1]`) instead of the bind-any addresses `0.0.0.0`/`::`, and both URLs are emitted as OSC 8 hyperlinks so the `ws://…/ws` line is clickable in supporting terminals like the `http://…` line already was.
+
 ## [0.51.0.0] - 2026-11-26
 
 ### Engine

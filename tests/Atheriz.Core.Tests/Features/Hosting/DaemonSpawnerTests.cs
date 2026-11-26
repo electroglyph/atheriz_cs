@@ -44,9 +44,37 @@ public sealed class DaemonSpawnerTests
             SslCertFile = null,
             SslKeyFile = null,
         });
-        Assert.Contains("Web server listening on http://0.0.0.0:9999", lines);
-        Assert.Contains("WebSocket server available at ws://0.0.0.0:9999/ws", lines);
+        // Bind-any is not dialable: banners show loopback links instead.
+        Assert.Contains(lines, l => l.Contains("http://127.0.0.1:9999", StringComparison.Ordinal));
+        Assert.Contains(lines, l => l.Contains("ws://127.0.0.1:9999/ws", StringComparison.Ordinal) && l.Contains("]8;;", StringComparison.Ordinal));
+        Assert.DoesNotContain(lines, l => l.Contains("0.0.0.0", StringComparison.Ordinal));
         Assert.Contains("SSL is disabled (set SSL_CERTFILE to enable)", lines);
+    }
+
+    [Fact]
+    public void BannerFormatter_MapsIpv6AnyToLoopback()
+    {
+        var lines = ServerHost.FormatBannerLines(new AtherizSettings
+        {
+            WebserverInterface = "::",
+            SslCertFile = null,
+            SslKeyFile = null,
+        });
+        Assert.Contains(lines, l => l.Contains("[::1]", StringComparison.Ordinal));
+        Assert.DoesNotContain(lines, l => l.Contains("ws://[::]", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void BannerFormatter_KeepsExplicitHost()
+    {
+        var lines = ServerHost.FormatBannerLines(new AtherizSettings
+        {
+            WebserverInterface = "192.168.1.10",
+            WebserverPort = 9999,
+            SslCertFile = null,
+            SslKeyFile = null,
+        });
+        Assert.Contains(lines, l => l.Contains("ws://192.168.1.10:9999/ws", StringComparison.Ordinal));
     }
 
     [Fact]

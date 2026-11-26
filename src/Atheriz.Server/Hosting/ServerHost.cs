@@ -1,3 +1,4 @@
+using System.Net;
 using Atheriz.Core.Network;
 using Atheriz.Core.Plugins;
 using Atheriz.Server.Cli;
@@ -193,7 +194,9 @@ public static class ServerHost
     public static string[] FormatBannerLines(AtherizSettings settings)
     {
         var lines = new List<string>();
-        var displayHost = settings.WebserverInterface;
+        // 0.0.0.0 and :: are bind-any addresses, not dialable URLs. Show
+        // loopback so the printed http/ws links actually connect locally.
+        var displayHost = ToConnectHost(settings.WebserverInterface);
         if (displayHost.Contains(':')) displayHost = $"[{displayHost}]";
         var scheme = "http";
         if (!string.IsNullOrEmpty(settings.SslCertFile) && File.Exists(settings.SslCertFile ?? string.Empty))
@@ -203,8 +206,8 @@ public static class ServerHost
             try { Atheriz.Core.Utils.TlsCertLoader.Load(settings.SslCertFile!, settings.SslKeyFile)?.Dispose(); scheme = "https"; }
             catch when (settings.AllowInsecureTlsFallback) { scheme = "http"; }
         }
-        lines.Add($"Web server listening on {scheme}://{displayHost}:{settings.WebserverPort}");
-        if (settings.WebsocketEnabled) { var wssScheme = scheme == "https" ? "wss" : "ws"; lines.Add($"WebSocket server available at {wssScheme}://{displayHost}:{settings.WebserverPort}/ws"); }
+        lines.Add($"Web server listening on {ToLink($"{scheme}://{displayHost}:{settings.WebserverPort}")}");
+        if (settings.WebsocketEnabled) { var wssScheme = scheme == "https" ? "wss" : "ws"; lines.Add($"WebSocket server available at {ToLink($"{wssScheme}://{displayHost}:{settings.WebserverPort}/ws")}"); }
         if (!string.IsNullOrEmpty(settings.SslCertFile))
         {
             lines.Add($"SSL is enabled (cert: {settings.SslCertFile})");
@@ -215,4 +218,24 @@ public static class ServerHost
         else lines.Add("SSL is disabled (set SSL_CERTFILE to enable)");
         return [.. lines];
     }
+
+    // Bind-any addresses are not dialable, so banners show loopback: the
+    // printed links connect locally instead of to 0.0.0.0 or ::.
+    internal static string ToConnectHost(string? host)
+    {
+        if (string.IsNullOrWhiteSpace(host)) return "127.0.0.1";
+        var trimmed = host.Trim();
+        if (IPAddress.TryParse(trimmed, out var ip))
+        {
+            if (ip.Equals(IPAddress.Any)) return "127.0.0.1";
+            if (ip.Equals(IPAddress.IPv6Any)) return "::1";
+        }
+        return trimmed;
+    }
+
+    // OSC 8 hyperlink: terminals linkify http(s) on sight but ignore ws(s),
+    // so the ws banner is never clickable on its own. Wrapping keeps the
+    // visible text identical while making the URL clickable in terminals
+    // that support OSC 8; others fall back to showing the plain URL text.
+    internal static string ToLink(string url) => $"\x1b]8;;{url}\x1b\\{url}\x1b]8;;\x1b\\";
 }

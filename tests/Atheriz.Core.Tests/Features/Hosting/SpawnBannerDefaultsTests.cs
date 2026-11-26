@@ -20,7 +20,8 @@ public class SpawnBannerDefaultsTests
     public void BannerDefaults_MatchFreshInstance()
     {
         // The banner shows fresh-instance values (no shared singleton reads).
+        // Bind-any is not dialable, so the banner shows the loopback link.
         var lines = Atheriz.Server.Hosting.ServerHost.FormatBannerLines(new AtherizSettings());
-        Assert.Contains("Web server listening on http://0.0.0.0:9999", lines);
+        Assert.Contains(lines, l => l.Contains("http://127.0.0.1:9999", StringComparison.Ordinal));
     }
 }

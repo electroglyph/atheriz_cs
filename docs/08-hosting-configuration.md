@@ -188,10 +188,10 @@ Expected output spine (game-specific lines vary, the anchors do not):
 PID 1234 acquired at save/server.pid
 Admin token ensured at secret/admin.token
 DoStartup completed
-Web server listening on http://0.0.0.0:9999
+Web server listening on http://127.0.0.1:9999
 ```
 
-`PID … acquired` = claim won. `DoStartup completed` = world loaded, `/ready` is `200 ok`. `Listening on …` = actual bind. Stall between lines names the hung subsystem.
+`PID … acquired` = claim won. `DoStartup completed` = world loaded, `/ready` is `200 ok`. `Listening on …` = where to connect: bind-any interfaces (`0.0.0.0`, `::`) are shown as loopback (`127.0.0.1`, `[::1]`) because the bind address itself is not dialable. Stall between lines names the hung subsystem.
 
 Shutdown mirrors the order: `DoShutdown` checkpoints, releases the pid claim, and deletes the token file (fresh secret next boot — by design, not a loss). Two separate bounds apply: the host `ShutdownTimeout` is 5 seconds for hosted-service teardown, while the `/_internal/shutdown` admin endpoint runs `DoShutdown` on a thread-pool thread under its own 60-second watchdog (forcing exit if shutdown hangs). A shutdown that exceeds the watchdog is cut off — the log says so, and the next boot recovers from the last completed checkpoint (see [Saves and backups](10-persistence-saves.md)).
 
