@@ -29,7 +29,17 @@ public sealed class GameTokenService
         {
             if (!_tokens.TryGetValue(token, out accountId)) return null;
         }
-        return ObjectRegistry.GetSingle(accountId) as Account;
+        var account = ObjectRegistry.GetSingle(accountId) as Account;
+        if (account is null) return null;
+        // A ban or delete after mint must not leave a working bearer token
+        // behind: banned and deleted accounts fail closed here, and the now
+        // useless token is dropped so reuse never succeeds later.
+        if (account.IsDeleted || account.IsBanned)
+        {
+            lock (_lock) _tokens.Remove(token);
+            return null;
+        }
+        return account;
     }
 
     public void Revoke(string token)
