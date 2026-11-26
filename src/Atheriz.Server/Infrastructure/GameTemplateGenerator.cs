@@ -5,11 +5,18 @@ namespace Atheriz.Server.Infrastructure;
 // metadata only to format C# declaration text (compile-time-style codegen
 // shape, like a source generator) — never to invoke or inspect live objects.
 // This is legitimate codegen, not runtime reflection.
-public static class GameTemplateGenerator
+public static partial class GameTemplateGenerator
 {
+    [GeneratedRegex("^[A-Za-z_][A-Za-z0-9_]*$")]
+    private static partial Regex ValidIdPattern();
     private static readonly HashSet<string> Keywords = new(StringComparer.Ordinal)
     {"False","None","True","and","as","assert","async","await","break","class","continue","def","del","elif","else","except","finally","for","from","global","if","import","in","is","lambda","nonlocal","not","or","pass","raise","return","try","while","with","yield","abstract","base","bool","byte","case","catch","char","checked","const","decimal","default","delegate","do","double","enum","event","explicit","extern","false","fixed","float","foreach","goto","implicit","int","interface","internal","lock","long","namespace","new","null","object","operator","out","override","params","private","protected","public","readonly","ref","sbyte","sealed","short","sizeof","stackalloc","static","string","struct","switch","this","throw","true","typeof","uint","ulong","unchecked","unsafe","ushort","using","virtual","void","volatile"};
-    private static bool IsValidId(string n) => !string.IsNullOrEmpty(n) && n != "." && !char.IsDigit(n[0]) && Regex.IsMatch(n, @"^[A-Za-z_][A-Za-z0-9_]*$") && !Keywords.Contains(n);
+    private static bool IsValidId(string n) => !string.IsNullOrEmpty(n) && n != "." && !char.IsDigit(n[0]) && ValidIdPattern().IsMatch(n) && !Keywords.Contains(n);
+    // Filesystem paths interpolated into generated .csproj XML must be
+    // escaped: a raw &, <, >, quote, or apostrophe otherwise emits malformed
+    // project XML that restore/build cannot read.
+    private static string EscapeXmlAttribute(string value)
+        => System.Security.SecurityElement.Escape(value) ?? string.Empty;
     public static bool CreateGameFolder(string targetPath, string gameName, bool overwrite = false, bool setupWorld = true)
         => CreateInternal(targetPath, gameName, overwrite, setupWorld);
     public static bool CreateGameFolder(string targetPath, bool overwrite = false, bool setupWorld = true)
@@ -306,16 +313,16 @@ public static class GameTemplateGenerator
         // the scaffold always references a resolvable Atheriz.Core.
         var coreVersion = typeof(Atheriz.Core.Globals.ObjectRegistry).Assembly.GetName().Version?.ToString(3) ?? "1.0.0";
         string refXml;
-        if (coreFound) refXml = $"""<ProjectReference Include="{coreRef}" />""";
+        if (coreFound) refXml = $"""<ProjectReference Include="{EscapeXmlAttribute(coreRef)}" />""";
         else refXml = $"""<PackageReference Include="Atheriz.Core" Version="{coreVersion}" />""";
         string hookGenRefXml = coreFound
-            ? $"""<ProjectReference Include="{hookGenRef}" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />"""
+            ? $"""<ProjectReference Include="{EscapeXmlAttribute(hookGenRef)}" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />"""
             : $"""<PackageReference Include="Atheriz.HookGen" Version="{coreVersion}" PrivateAssets="all" />""";
         string pluginGenRefXml = coreFound
-            ? $"""<ProjectReference Include="{pluginGenRef}" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />"""
+            ? $"""<ProjectReference Include="{EscapeXmlAttribute(pluginGenRef)}" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />"""
             : $"""<PackageReference Include="Atheriz.PluginGen" Version="{coreVersion}" PrivateAssets="all" />""";
         string serverRefXml = coreFound
-            ? $"""<ProjectReference Include="{serverRef}" />"""
+            ? $"""<ProjectReference Include="{EscapeXmlAttribute(serverRef)}" />"""
             : $"""<PackageReference Include="Atheriz.Server" Version="{coreVersion}" />""";
         var csproj = $"""
             <Project Sdk="Microsoft.NET.Sdk">
