@@ -59,6 +59,7 @@ public sealed class AsyncTicker
     // resolution and running semantics.
     private void AddCore(Delegate coro, TimeSpan interval)
     {
+        if (interval <= TimeSpan.Zero) interval = TimeSpan.FromSeconds(1);
         lock (_lock)
         {
             var slot = GetOrCreateSlot(interval);
@@ -69,6 +70,7 @@ public sealed class AsyncTicker
 
     private void RemoveCore(Delegate coro, TimeSpan interval)
     {
+        if (interval <= TimeSpan.Zero) interval = TimeSpan.FromSeconds(1);
         double key = QuantizeKey(interval);
         lock (_lock)
         {

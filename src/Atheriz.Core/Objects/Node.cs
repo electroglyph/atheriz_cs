@@ -266,14 +266,15 @@ public partial class Node : GameObject
             SyncRoot.EnterWriteLock();
             try
             {
+                double clamped = value <= 0 ? 1.0 : value;
                 double old = base.TickSeconds;
-                bool doSwap = IsTickable && value != old;
-                base.TickSeconds = value;
+                bool doSwap = IsTickable && clamped != old;
+                base.TickSeconds = clamped;
                 if (doSwap)
                 {
                     var at = Globals.GlobalServices.TryGetTicker();
                     at?.RemoveCoro(AtTick, old);
-                    at?.AddCoro(AtTick, value);
+                    at?.AddCoro(AtTick, clamped);
                 }
             }
             finally { SyncRoot.ExitWriteLock(); }

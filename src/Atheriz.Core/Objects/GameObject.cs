@@ -253,7 +253,7 @@ public partial class GameObject : IMessageTarget, ISessionProvider
     public bool ToggleMapEnabled() => Write(() => { _mapEnabled = !_mapEnabled; _flags.IsModified = true; return _mapEnabled; });
     public double? LastMapTime { get => Read(ref _lastMapTime); set => Write(() => _lastMapTime = value); }
     public string Gender { get => Read(ref _gender); set => SetModified(ref _gender, value); }
-    public virtual double TickSeconds { get => Read(ref _tickSeconds); set => Write(() => { _tickSeconds = value; _flags.IsModified = true; }); }
+    public virtual double TickSeconds { get => Read(ref _tickSeconds); set => Write(() => { _tickSeconds = value <= 0 ? 1.0 : value; _flags.IsModified = true; }); }
 
     public virtual Dictionary<(int X, int Y), string> AtPreMapRender(Dictionary<(int X, int Y), string> grid)
     {
