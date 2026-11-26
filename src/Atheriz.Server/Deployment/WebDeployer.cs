@@ -41,6 +41,23 @@ public static class WebDeployer
             err.WriteLine($"Build output not found at {distRoot}; run `npm run build` first in webclient/");
             return 1;
         }
+        // Pre-flight before touching the live site: every required input
+        // must be present before the old output is cleaned, so a partial
+        // dist or a missing template aborts with the working deployment
+        // still in place instead of deleting good files first. The missing
+        // messages match the staging errors below (now unreachable for
+        // these inputs).
+        if (!File.Exists(engineTemplateFile))
+        {
+            err.WriteLine($"Engine landing template not found at {engineTemplateFile}");
+            return 1;
+        }
+        var missing = MissingStageInput(distRoot);
+        if (missing is not null)
+        {
+            err.WriteLine($"error: {missing}");
+            return 1;
+        }
         var staticRoot = Path.Combine(gameWebRoot, "static");
         Directory.CreateDirectory(staticRoot);
         try
@@ -54,13 +71,24 @@ public static class WebDeployer
             err.WriteLine($"error: {ex.Message}");
             return 1;
         }
-        if (!File.Exists(engineTemplateFile))
-        {
-            err.WriteLine($"Engine landing template not found at {engineTemplateFile}");
-            return 1;
-        }
         SyncLandingTemplate(engineTemplateFile, gameWebRoot, log);
         return 0;
+    }
+
+    // Required staging inputs: everything StageDist copies unconditionally.
+    // Returns the staging error text for the first missing input, or null
+    // when staging can proceed.
+    internal static string? MissingStageInput(string distRoot)
+    {
+        if (!Directory.Exists(Path.Combine(distRoot, "assets")))
+            return $"Missing build directory: {Path.Combine(distRoot, "assets")}";
+        var webclientIndex = Path.Combine(distRoot, "webclient", "index.html");
+        if (!File.Exists(webclientIndex))
+            return $"Missing build file: {webclientIndex}";
+        var drawIndex = Path.Combine(distRoot, "index.html");
+        if (!File.Exists(drawIndex))
+            return $"Missing build file: {drawIndex}";
+        return null;
     }
 
     // The webclient checkout behind a dist/ dir: dist's parent when it
