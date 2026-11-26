@@ -132,7 +132,7 @@ public sealed class MenuEngine(object? caller, Func<MenuContext, Task<(string, L
             {
                 ct.ThrowIfCancellationRequested();
                 var wait = timeout ?? TimeSpan.FromSeconds(AtherizSettings.Global.MenuPromptTimeout);
-                var inp = await MenuPrompt.PromptWithTimeoutAsync(session, Display, wait).ConfigureAwait(false);
+                var inp = await MenuPrompt.PromptWithTimeoutAsync(session, Display, wait, ct).ConfigureAwait(false);
                 if (inp is null) break;
                 try
                 {
