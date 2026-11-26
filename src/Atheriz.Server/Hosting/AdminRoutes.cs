@@ -64,7 +64,10 @@ public static class AdminRoutes
                     AtherizLogger.LogError("[HotReload] Reload exceeded 60s watchdog; continuing in background.");
                     return AdminError("Reload timed out after 60s; still running in background.");
                 }
-                return AdminOk(await work.ConfigureAwait(false));
+                var message = await work.ConfigureAwait(false);
+                // A failed build aborts server-side with its message: report
+                // it as an error, not a success, so the CLI exits non-zero.
+                return IsReloadFailureMessage(message) ? AdminError(message) : AdminOk(message);
             }
             catch (Exception ex)
             {
@@ -178,6 +181,17 @@ public static class AdminRoutes
             }
         }).RequireAuthorization(AdminAuthServices.Policy);
     }
+
+    /// <summary>
+    /// Whether a hot-reload result message reports a failed build rather
+    /// than a successful check: the reloader's abort ("Reload aborted: ...")
+    /// and exception ("Reload failed: ...") shapes must surface as errors
+    /// so callers exit non-zero, while restart-required and up-to-date
+    /// messages stay successes.
+    /// </summary>
+    internal static bool IsReloadFailureMessage(string? message) =>
+        message is not null && (message.StartsWith("Reload aborted:", StringComparison.Ordinal)
+            || message.StartsWith("Reload failed:", StringComparison.Ordinal));
 
     /// <summary>
     /// Typed create_account body. Property names match the JSON contract.
