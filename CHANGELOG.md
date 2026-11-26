@@ -37,6 +37,15 @@ Webclient release notes live in `webclient/CHANGELOG.md`.
 - A throwing sound pre-hook is logged with its message while the sound still plays as before.
 - Build staleness checks fail closed: a source tree that cannot be fully inspected reports that a build is needed instead of looking up to date.
 
+### Server
+
+- Admin bearer tokens stop authorizing once their account is banned or deleted; the dead token is dropped on first reuse.
+- A failed game build during reload reports an error instead of success, so the CLI exits non-zero.
+- Concurrent starters no longer both claim one save directory: stale pid removal verifies the file still holds the inspected claim, so a rival winner's fresh claim survives.
+- Restart aborts when the running server refuses the shutdown request instead of waiting on and killing a live server the operator was not authorized to stop.
+- Server-log streams use a bounded per-viewer queue that drops the oldest buffered lines, so a slow viewer cannot grow memory without bound.
+- Deploying the webclient validates the template and all required build outputs before cleaning, so a failed deploy leaves the working site in place.
+
 ## [0.50.0.0] - 2026-11-20
 
 - `dig` up/down now copies the wall style of the destination level. A
