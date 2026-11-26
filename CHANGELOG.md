@@ -45,6 +45,7 @@ Webclient release notes live in `webclient/CHANGELOG.md`.
 - Restart aborts when the running server refuses the shutdown request instead of waiting on and killing a live server the operator was not authorized to stop.
 - Server-log streams use a bounded per-viewer queue that drops the oldest buffered lines, so a slow viewer cannot grow memory without bound.
 - Deploying the webclient validates the template and all required build outputs before cleaning, so a failed deploy leaves the working site in place.
+- Generated game projects escape filesystem paths in project references, so engine checkouts containing `&`, `<`, `>`, quotes, or apostrophes still scaffold valid project XML.
 
 ## [0.50.0.0] - 2026-11-20
 
