@@ -105,21 +105,168 @@ if errorlevel 1 (
 exit /b 0
 
 :run_dll
-if exist "%SERVER_DLL_RELEASE%" (
-  dotnet "%SERVER_DLL_RELEASE%" %*
-  exit /b %errorlevel%
-)
-if exist "%SERVER_DLL_DEBUG%" (
-  dotnet "%SERVER_DLL_DEBUG%" %*
-  exit /b %errorlevel%
-)
-if exist "%PUBLISH_DLL%" (
-  dotnet "%PUBLISH_DLL%" %*
-  exit /b %errorlevel%
-)
+REM `new` lands the shell in the created game on success, so it runs as a
+REM child (never exec); every other verb continues below. Labels (not
+REM nested blocks) keep %errorlevel% expansion exact at execution time.
+if /i "%~1"=="new" goto :run_new
+if exist "%SERVER_DLL_RELEASE%" goto :run_dll_release
+if exist "%SERVER_DLL_DEBUG%" goto :run_dll_debug
+if exist "%PUBLISH_DLL%" goto :run_dll_publish
+goto :no_dll
+:run_dll_release
+dotnet "%SERVER_DLL_RELEASE%" %*
+set "ATHERIZ_RC=%errorlevel%"
+if "%ATHERIZ_RC%"=="0" call :cd_after_new %*
+exit /b %ATHERIZ_RC%
+:run_dll_debug
+dotnet "%SERVER_DLL_DEBUG%" %*
+set "ATHERIZ_RC=%errorlevel%"
+if "%ATHERIZ_RC%"=="0" call :cd_after_new %*
+exit /b %ATHERIZ_RC%
+:run_dll_publish
+dotnet "%PUBLISH_DLL%" %*
+set "ATHERIZ_RC=%errorlevel%"
+if "%ATHERIZ_RC%"=="0" call :cd_after_new %*
+exit /b %ATHERIZ_RC%
 
 :no_dll
 echo note: no built Atheriz.Server.dll found — building via dotnet run --project (will be slower) 1>&2
 echo hint: run build.cmd to pre-build webclient + engine 1>&2
 dotnet run --project "%SERVER_PROJ%" -- %*
-exit /b %errorlevel%
+set "ATHERIZ_RC=%errorlevel%"
+if "%ATHERIZ_RC%"=="0" call :cd_after_new %*
+exit /b %ATHERIZ_RC%
+
+:run_new
+REM Child-run `new` (never exec): DLL when built, dotnet-run otherwise,
+REM then cd into the created game on success.
+set "ATHERIZ_RC=0"
+if exist "%SERVER_DLL_RELEASE%" goto :run_new_dll
+if exist "%SERVER_DLL_DEBUG%" goto :run_new_debug
+if exist "%PUBLISH_DLL%" goto :run_new_publish
+goto :run_new_project
+:run_new_dll
+dotnet "%SERVER_DLL_RELEASE%" %*
+if errorlevel 1 set "ATHERIZ_RC=1"
+goto :after_new_run
+:run_new_debug
+dotnet "%SERVER_DLL_DEBUG%" %*
+if errorlevel 1 set "ATHERIZ_RC=1"
+goto :after_new_run
+:run_new_publish
+dotnet "%PUBLISH_DLL%" %*
+if errorlevel 1 set "ATHERIZ_RC=1"
+goto :after_new_run
+:run_new_project
+echo note: no built Atheriz.Server.dll found — building via dotnet run --project (will be slower) 1>&2
+echo hint: run build.cmd to pre-build webclient + engine 1>&2
+dotnet run --project "%SERVER_PROJ%" -- %*
+if errorlevel 1 set "ATHERIZ_RC=1"
+goto :after_new_run
+:after_new_run
+if "%ATHERIZ_RC%"=="0" call :cd_after_new %*
+exit /b %ATHERIZ_RC%
+
+:cd_after_new
+REM Only `new` moves the shell; every other verb returns immediately.
+REM Finds the folder (first bare token after the verb, skipping flags and
+REM flag values) and cds there on success. Batch files run by the
+REM interactive interpreter share it, so cd persists for the normal
+REM `atheriz new <folder>` use. (A `cmd /c` child still cannot move its
+REM parent; nothing can fix that.)
+if /i not "%~1"=="new" exit /b 0
+set "CD_DIR="
+set "CD_SKIP="
+set "CD_GOT_VERB="
+for %%A in (%*) do call :cd_pick "%%~A"
+set "CD_GOT_VERB="
+set "CD_SKIP="
+set "CD_T="
+if not defined CD_DIR exit /b 0
+if not exist "%CD_DIR%\" exit /b 0
+cd /d "%CD_DIR%"
+set "CD_DIR="
+exit /b 0
+:cd_pick
+if not defined CD_GOT_VERB (
+  set "CD_GOT_VERB=1"
+  exit /b 0
+)
+if defined CD_SKIP (
+  set "CD_SKIP="
+  exit /b 0
+)
+if defined CD_DIR exit /b 0
+if "%~1"=="--port" (
+  set "CD_SKIP=1"
+  exit /b 0
+)
+if "%~1"=="-p" (
+  set "CD_SKIP=1"
+  exit /b 0
+)
+if "%~1"=="--host" (
+  set "CD_SKIP=1"
+  exit /b 0
+)
+if "%~1"=="--telnet-port" (
+  set "CD_SKIP=1"
+  exit /b 0
+)
+set "CD_T=%~1"
+if "%CD_T:~0,1%"=="-" exit /b 0
+set "CD_DIR=%~1"
+exit /b 0
+
+:cd_after_new
+
+:cd_after_new
+REM Only `new` moves the shell; every other verb returns immediately.
+REM Finds the folder (first bare token after the verb, skipping flags and
+REM flag values) and cds there on success. Batch files run by the
+REM interactive interpreter share it, so cd persists for the normal
+REM `atheriz new <folder>` use. (A `cmd /c` child still cannot move its
+REM parent; nothing can fix that.)
+if /i not "%~1"=="new" exit /b 0
+set "CD_DIR="
+set "CD_SKIP="
+set "CD_GOT_VERB="
+for %%A in (%*) do call :cd_pick "%%~A"
+set "CD_GOT_VERB="
+set "CD_SKIP="
+set "CD_T="
+if not defined CD_DIR exit /b 0
+if not exist "%CD_DIR%\" exit /b 0
+cd /d "%CD_DIR%"
+set "CD_DIR="
+exit /b 0
+:cd_pick
+if not defined CD_GOT_VERB (
+  set "CD_GOT_VERB=1"
+  exit /b 0
+)
+if defined CD_SKIP (
+  set "CD_SKIP="
+  exit /b 0
+)
+if defined CD_DIR exit /b 0
+if "%~1"=="--port" (
+  set "CD_SKIP=1"
+  exit /b 0
+)
+if "%~1"=="-p" (
+  set "CD_SKIP=1"
+  exit /b 0
+)
+if "%~1"=="--host" (
+  set "CD_SKIP=1"
+  exit /b 0
+)
+if "%~1"=="--telnet-port" (
+  set "CD_SKIP=1"
+  exit /b 0
+)
+set "CD_T=%~1"
+if "%CD_T:~0,1%"=="-" exit /b 0
+set "CD_DIR=%~1"
+exit /b 0

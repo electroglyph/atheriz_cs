@@ -3,6 +3,85 @@
 # Mirrors atheriz/atheriz.py:1559 CLI: start|stop|restart|reload|reset|create|new|test
 # Usage: ./atheriz.sh [--help] [start|new|create|...]
 # Engine requires webclient — run ./build.sh first on fresh clone
+# `new` moves your shell into the created game on success — sourced
+# (`source ./atheriz.sh new <folder>`, bash/zsh) or plain execution —
+# except a plain executed .sh cannot move its parent (child-process
+# boundary), so that one only prints the follow-up. Sourced invocations
+# run the real command in a child, then land the same way.
+__atheriz_land_in_new_game() {
+  # $1 is the `new` verb. Resolves its folder into $__atheriz_landed_dir
+  # (empty when absent) and cds there when it exists. The cd is real for
+  # the sourced parent; for an executed child it just stages the subshell
+  # below (a child cwd dies with it, so it never moves the operator).
+  # Flags and flag values are skipped; the first bare token wins.
+  shift
+  __atheriz_landed_dir=""
+  __atheriz_skip=0
+  __atheriz_a=""
+  for __atheriz_a in "$@"; do
+    if [ $__atheriz_skip -eq 1 ]; then __atheriz_skip=0; continue; fi
+    case "$__atheriz_a" in
+      --port|-p|--host|--telnet-port) __atheriz_skip=1 ;;
+      -*) ;;
+      *) __atheriz_landed_dir="$__atheriz_a"; break ;;
+    esac
+  done
+  unset __atheriz_a __atheriz_skip || true
+  if [ -n "$__atheriz_landed_dir" ] && [ -d "$__atheriz_landed_dir" ]; then cd -- "$__atheriz_landed_dir" 2>/dev/null || true; fi
+}
+__atheriz_saw_foreground() {
+  # True when `new` was asked to stay in-process: a Ctrl-C'd foreground
+  # server exits nonzero, but its operator watched the outcome, so the
+  # folder is still a good place to land.
+  for __atheriz_f in "$@"; do
+    case "$__atheriz_f" in
+      --foreground|-f) return 0 ;;
+    esac
+  done
+  return 1
+}
+__atheriz_new_shell() {
+  # Prints the path of an interactive shell for the `new` subshell: the
+  # parent shell's own binary first (same shell back), then $SHELL.
+  # Empty when nothing usable is found.
+  __atheriz_pcomm=""
+  if [ -r "/proc/$PPID/exe" ]; then
+    __atheriz_pcomm="$(readlink "/proc/$PPID/exe" 2>/dev/null || true)"
+  fi
+  if [ -z "$__atheriz_pcomm" ] && command -v ps >/dev/null 2>&1; then
+    __atheriz_pcomm="$(ps -p "$PPID" -o comm= 2>/dev/null | tr -d '[:space:]' || true)"
+  fi
+  case "$__atheriz_pcomm" in
+    *fish) echo fish ;;
+    *bash) echo bash ;;
+    *zsh) echo zsh ;;
+    *)
+      if [ -n "${SHELL:-}" ] && command -v "$SHELL" >/dev/null 2>&1; then echo "$SHELL"; fi
+      ;;
+  esac
+  unset __atheriz_pcomm || true
+}
+if [ -n "${BASH_SOURCE:-}" ] && [ "${BASH_SOURCE[0]}" != "$0" ]; then
+  __atheriz_me="${BASH_SOURCE[0]}"
+  __atheriz_sh=bash
+elif [ -n "${ZSH_VERSION:-}" ]; then
+  __atheriz_me="$(eval 'echo ${(%):-%x}')"
+  __atheriz_sh=zsh
+  if [ "$__atheriz_me" = "$0" ]; then __atheriz_me=""; fi
+else
+  __atheriz_me=""
+  __atheriz_sh=bash
+fi
+if [ -n "${__atheriz_me:-}" ] && [ -f "$__atheriz_me" ]; then
+  ATHERIZ_SOURCED_CHILD=1 "$__atheriz_sh" "$__atheriz_me" "$@"
+  __atheriz_src_rc=$?
+  if [ $__atheriz_src_rc -eq 0 ] && [ "${1:-}" = "new" ]; then
+    __atheriz_land_in_new_game "$@"
+  fi
+  unset __atheriz_me __atheriz_sh __atheriz_landed_dir || true
+  return $__atheriz_src_rc
+fi
+unset __atheriz_me __atheriz_sh __atheriz_src_rc __atheriz_landed_dir 2>/dev/null || true
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -40,6 +119,22 @@ run_via_dll() {
 
 run_via_project() {
   exec dotnet run --project "$SERVER_PROJ" -- "$@"
+}
+
+# Runs the server command as a CHILD (never exec), returning its code.
+# Used only for `new`, which must survive the child to cd into the
+# created game afterwards. Every other verb keeps execing above/below.
+run_child() {
+  for dll in "$SERVER_DLL_RELEASE" "$SERVER_DLL_DEBUG" "$PUBLISH_DLL"; do
+    if [ -f "$dll" ]; then
+      dotnet "$dll" "$@" || return $?
+      return 0
+    fi
+  done
+  echo "note: no built Atheriz.Server.dll found — building via dotnet run --project (will be slower)" >&2
+  echo "hint: run ./build.sh to pre-build webclient + engine" >&2
+  dotnet run --project "$SERVER_PROJ" -- "$@" || return $?
+  return 0
 }
 
 # --- webclient staleness handling ---
@@ -150,6 +245,25 @@ case "${1:-}" in
     fi
     ;;
 esac
+if [ "${1:-}" = "new" ]; then
+  # `new` drops you in the created game on success: this child cannot move
+  # your shell, so on an interactive terminal it execs a fresh shell rooted
+  # there instead — `exit` takes you back to the shell you ran this from.
+  # Non-tty runs (scripts, CI), test harnesses (ATHERIZ_NO_SUBSHELL), and
+  # the sourced-child run just report the exit code.
+  __atheriz_new_rc=0
+  __atheriz_came_from="$PWD"
+  run_child "$@" || __atheriz_new_rc=$?
+  __atheriz_land_in_new_game "$@"
+  if [ -n "$__atheriz_landed_dir" ] && [ -z "${ATHERIZ_SOURCED_CHILD:-}" ] && [ -z "${ATHERIZ_NO_SUBSHELL:-}" ] && [ -t 0 ] && { [ $__atheriz_new_rc -eq 0 ] || __atheriz_saw_foreground "$@"; }; then
+    __atheriz_sh="$(__atheriz_new_shell)"
+    if [ -n "$__atheriz_sh" ] && command -v "$__atheriz_sh" >/dev/null 2>&1; then
+      echo "Entering a new $__atheriz_sh in $__atheriz_landed_dir (exit to return to $__atheriz_came_from)..."
+      exec "$__atheriz_sh"
+    fi
+  fi
+  exit $__atheriz_new_rc
+fi
 if have_dll; then
   run_via_dll "$@"
   exit $?

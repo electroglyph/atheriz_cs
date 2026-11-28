@@ -4,6 +4,15 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.52.0.0] - 2026-11-28
+
+### Engine
+
+- `new` drops you in the created game on success: plain `./atheriz.sh new <folder>` execs a fresh shell rooted there on interactive terminals (`exit` returns you), `source ./atheriz.sh new <folder>` (bash/zsh) moves your shell directly, as do plain `./atheriz.cmd new` / `./atheriz.ps1 new` and the new `atheriz.fish` wrapper (`source ./atheriz.fish`, then `atheriz new <folder>`). Scripts and CI (no tty) only get the follow-up line. Per-game launchers and fresh scaffolds (including `atheriz.fish`) carry the same behavior.
+- The startup banner shows the WebSocket endpoint with the http(s) scheme instead of ws(s): terminals linkify it, and a plain GET on `/ws` answers 400, so the link is both clickable and a live-server check.
+- Per-game launchers no longer require a built game host for bootstrap-free commands: with no host binary (a fresh `new` scaffolds but never builds one), `stop`, `reload`, `create`, `deploy`, and `test` fall through to the engine launcher, while game-code commands (`start`, `restart`, `reset`, `new`, `setup`, `takeover`) still refuse with the build hint.
+- The `new` success banner and startup line name the `cd` follow-up explicitly, and engine `atheriz.cmd` run paths report the server's exit code instead of a stale parse-time `%errorlevel%`.
+
 ## [0.51.0.0] - 2026-11-26
 
 ### Engine

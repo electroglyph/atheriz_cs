@@ -223,6 +223,47 @@ function Test-StagedEntry {
     return $false
 }
 
+function Move-ToNewGame {
+    <#
+    .SYNOPSIS
+        cd into a freshly created game folder after a successful `new`.
+    .DESCRIPTION
+        Only the `new` verb moves the location, and only on success. The
+        folder is the first bare token after the verb (flags and flag
+        values skipped). Set-Location in a script persists for the
+        interactive caller, so `./atheriz.ps1 new <folder>` lands there.
+    #>
+    param([string[]] $ServerArgs)
+
+    if (($null -eq $ServerArgs) -or ($ServerArgs.Count -lt 2)) {
+        return
+    }
+    if ($ServerArgs[0].ToLowerInvariant() -ne 'new') {
+        return
+    }
+    $valueFlags = @('--port', '-p', '--host', '--telnet-port')
+    $skip = $false
+    $dir = ''
+    foreach ($a in $ServerArgs[1..($ServerArgs.Count - 1)]) {
+        if ($skip) {
+            $skip = $false
+            continue
+        }
+        if ($a -in $valueFlags) {
+            $skip = $true
+            continue
+        }
+        if ($a.StartsWith('-')) {
+            continue
+        }
+        $dir = $a
+        break
+    }
+    if (($dir -ne '') -and (Test-Path $dir -PathType Container)) {
+        Set-Location $dir
+    }
+}
+
 function Invoke-Atheriz {
     <#
     .SYNOPSIS
@@ -316,6 +357,9 @@ function Invoke-Atheriz {
                     & dotnet $d @ServerArgs
                 }
                 Fail-Run $LASTEXITCODE
+                if ($script:AtherizExitCode -eq 0) {
+                    Move-ToNewGame -ServerArgs $ServerArgs
+                }
                 return
             }
         }
@@ -330,6 +374,9 @@ function Invoke-Atheriz {
         & dotnet run --project $serverProj -- @ServerArgs
     }
     Fail-Run $LASTEXITCODE
+    if ($script:AtherizExitCode -eq 0) {
+        Move-ToNewGame -ServerArgs $ServerArgs
+    }
     return
 }
 

@@ -62,6 +62,8 @@ cd /tmp/MyGame
 ./atheriz.sh start --foreground                 # runs on 0.0.0.0:9999 (web) + 0.0.0.0:4444 (telnet)
 ```
 
+`new` drops you in the created game on success, so the `cd` above is only needed off-terminal: `./atheriz.sh new` execs a fresh shell rooted there on interactive terminals (`exit` returns you; `source ./atheriz.sh new ...` moves bash/zsh directly instead). `./atheriz.cmd new` and `./atheriz.ps1 new` move you directly, and fish users get `source ./atheriz.fish` once, then plain `atheriz new`.
+
 `new` prompts for superuser credentials unless the `ATHERIZ_SUPERUSER_USERNAME` / `ATHERIZ_SUPERUSER_PASSWORD` environment variables are set. `create` adds an account and character to the game: `create <account> <character> <password>` — the superuser from `new` can log in and play directly, and each further `create` adds another account. `start` launches the server; `stop` shuts it down, `reload` rebuilds stale game code and reports whether a restart is required to load it (game code only — engine edits and settings need `restart`), and `reset` wipes the world and reseeds it (always prompts `[y/N]`, no force flag). Full detail is in [Running the server](07-server-lifecycle-cli.md).
 
 Now open the webclient at `http://localhost:9999/` (or `/webclient`), log in as `myaccount`, select `MyChar`, and type:

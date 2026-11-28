@@ -46,7 +46,7 @@ public sealed class DaemonSpawnerTests
         });
         // Bind-any is not dialable: banners show loopback links instead.
         Assert.Contains(lines, l => l.Contains("http://127.0.0.1:9999", StringComparison.Ordinal));
-        Assert.Contains(lines, l => l.Contains("ws://127.0.0.1:9999/ws", StringComparison.Ordinal) && l.Contains("]8;;", StringComparison.Ordinal));
+        Assert.Contains(lines, l => l.Contains("http://127.0.0.1:9999/ws", StringComparison.Ordinal) && l.Contains("]8;;", StringComparison.Ordinal));
         Assert.DoesNotContain(lines, l => l.Contains("0.0.0.0", StringComparison.Ordinal));
         Assert.Contains("SSL is disabled (set SSL_CERTFILE to enable)", lines);
     }
@@ -74,7 +74,23 @@ public sealed class DaemonSpawnerTests
             SslCertFile = null,
             SslKeyFile = null,
         });
-        Assert.Contains(lines, l => l.Contains("ws://192.168.1.10:9999/ws", StringComparison.Ordinal));
+        Assert.Contains(lines, l => l.Contains("http://192.168.1.10:9999/ws", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void BannerFormatter_NeverPrintsWsScheme()
+    {
+        // Terminals do not linkify ws(s), so the banner shows the endpoint
+        // with the http(s) scheme; no ws:// or wss:// may remain.
+        var lines = ServerHost.FormatBannerLines(new AtherizSettings
+        {
+            WebserverInterface = "0.0.0.0",
+            WebserverPort = 9999,
+            SslCertFile = null,
+            SslKeyFile = null,
+        });
+        Assert.DoesNotContain(lines, l => l.Contains("ws://", StringComparison.Ordinal));
+        Assert.DoesNotContain(lines, l => l.Contains("wss://", StringComparison.Ordinal));
     }
 
     [Fact]

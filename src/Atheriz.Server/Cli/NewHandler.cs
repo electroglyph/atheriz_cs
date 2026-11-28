@@ -16,8 +16,10 @@ public static class NewHandler
 
         if (!foreground) return await DaemonSpawner.SpawnStart(folderAbs, port, host, telnetPort).ConfigureAwait(false);
 
-        // Foreground start resolves the game folder from the process CWD.
-        Console.WriteLine($"\nChanging directory to '{folder}'...");
+        // Foreground start resolves the game folder from the process CWD: only
+        // this process moves there — the operator's shell stays where it
+        // was, so name the follow-up explicitly instead of implying a cd.
+        Console.WriteLine($"\nStarting server from '{folder}' (land there with: cd '{folder}')...");
         try { Directory.SetCurrentDirectory(folderAbs); } catch (Exception ex) { Console.Error.WriteLine($"Failed to change directory: {ex.Message}"); return 1; }
         StopHandler.InvalidateEffectiveSettings();
         Console.WriteLine("Starting server...");

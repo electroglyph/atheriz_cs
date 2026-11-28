@@ -207,7 +207,12 @@ public static class ServerHost
             catch when (settings.AllowInsecureTlsFallback) { scheme = "http"; }
         }
         lines.Add($"Web server listening on {ToLink($"{scheme}://{displayHost}:{settings.WebserverPort}")}");
-        if (settings.WebsocketEnabled) { var wssScheme = scheme == "https" ? "wss" : "ws"; lines.Add($"WebSocket server available at {ToLink($"{wssScheme}://{displayHost}:{settings.WebserverPort}/ws")}"); }
+        // The WebSocket endpoint is shown with the http(s) scheme, not
+        // ws(s): terminals linkify http(s) on sight but ignore ws(s), and a
+        // plain GET on /ws answers 400, so the link is both clickable and
+        // a live-server check. The webclient builds its ws(s) URL from this
+        // same host/port/path.
+        if (settings.WebsocketEnabled) lines.Add($"WebSocket server available at {ToLink($"{scheme}://{displayHost}:{settings.WebserverPort}/ws")}");
         if (!string.IsNullOrEmpty(settings.SslCertFile))
         {
             lines.Add($"SSL is enabled (cert: {settings.SslCertFile})");
@@ -233,9 +238,9 @@ public static class ServerHost
         return trimmed;
     }
 
-    // OSC 8 hyperlink: terminals linkify http(s) on sight but ignore ws(s),
-    // so the ws banner is never clickable on its own. Wrapping keeps the
-    // visible text identical while making the URL clickable in terminals
-    // that support OSC 8; others fall back to showing the plain URL text.
+    // OSC 8 hyperlink: terminals linkify http(s) on sight, so wrapping
+    // keeps the visible text identical while making the URL clickable even
+    // where the terminal would otherwise only linkify a bare domain.
+    // Terminals without OSC 8 fall back to showing the plain URL text.
     internal static string ToLink(string url) => $"\x1b]8;;{url}\x1b\\{url}\x1b]8;;\x1b\\";
 }

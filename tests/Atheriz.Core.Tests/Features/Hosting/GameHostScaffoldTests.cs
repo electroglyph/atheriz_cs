@@ -86,4 +86,72 @@ public class GameHostScaffoldTests
             try { Directory.Delete(root, recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public void Scaffold_LaunchersFallBackToEngineWhenHostUnbuilt()
+    {
+        // A fresh `new` scaffolds the host project but never builds it, so a
+        // bootstrap-free command (stop) must reach the engine instead of
+        // refusing with "run ./build.sh first" — only game-code commands
+        // (start/restart/reset/new/setup/takeover) keep the hard error.
+        using var env = GlobalTestEnv.Enter();
+        var oldUser = Environment.GetEnvironmentVariable("ATHERIZ_SUPERUSER_USERNAME");
+        var oldPassword = Environment.GetEnvironmentVariable("ATHERIZ_SUPERUSER_PASSWORD");
+        Environment.SetEnvironmentVariable("ATHERIZ_SUPERUSER_USERNAME", "hostadmin");
+        Environment.SetEnvironmentVariable("ATHERIZ_SUPERUSER_PASSWORD", "hostPass123");
+        var root = Path.Combine(Path.GetTempPath(), "atheriz_host_fallback_" + Guid.NewGuid().ToString("N"));
+        var folder = Path.Combine(root, "hostgame");
+        try
+        {
+            Assert.True(GameTemplateGenerator.CreateGameFolder(folder, "hostgame", overwrite: true));
+
+            var sh = File.ReadAllText(Path.Combine(folder, "atheriz.sh"));
+            Assert.Contains("start|restart|reset|new|setup|takeover", sh, StringComparison.Ordinal);
+            Assert.Contains("on the engine", sh, StringComparison.Ordinal);
+
+            var cmd = File.ReadAllText(Path.Combine(folder, "atheriz.cmd"));
+            Assert.Contains("NEEDS_HOST", cmd, StringComparison.Ordinal);
+            Assert.Contains("on the engine", cmd, StringComparison.Ordinal);
+
+            var ps1 = File.ReadAllText(Path.Combine(folder, "atheriz.ps1"));
+            Assert.Contains("'start', 'restart', 'reset', 'new', 'setup', 'takeover'", ps1, StringComparison.Ordinal);
+            Assert.Contains("on the engine", ps1, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("ATHERIZ_SUPERUSER_USERNAME", oldUser);
+            Environment.SetEnvironmentVariable("ATHERIZ_SUPERUSER_PASSWORD", oldPassword);
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void Scaffold_SuccessBannerNamesNextCdStep()
+    {
+        // `new` cannot move the operator's shell (child-process boundary),
+        // so the banner must say so and name the follow-up explicitly.
+        using var env = GlobalTestEnv.Enter();
+        var oldUser = Environment.GetEnvironmentVariable("ATHERIZ_SUPERUSER_USERNAME");
+        var oldPassword = Environment.GetEnvironmentVariable("ATHERIZ_SUPERUSER_PASSWORD");
+        Environment.SetEnvironmentVariable("ATHERIZ_SUPERUSER_USERNAME", "hostadmin");
+        Environment.SetEnvironmentVariable("ATHERIZ_SUPERUSER_PASSWORD", "hostPass123");
+        var root = Path.Combine(Path.GetTempPath(), "atheriz_host_cdhint_" + Guid.NewGuid().ToString("N"));
+        var folder = Path.Combine(root, "hostgame");
+        var previous = Console.Out;
+        var capture = new StringWriter();
+        try
+        {
+            Console.SetOut(capture);
+            Assert.True(GameTemplateGenerator.CreateGameFolder(folder, "hostgame", overwrite: true));
+            var output = capture.ToString();
+            Assert.Contains("land in it with: cd ", output, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Console.SetOut(previous);
+            Environment.SetEnvironmentVariable("ATHERIZ_SUPERUSER_USERNAME", oldUser);
+            Environment.SetEnvironmentVariable("ATHERIZ_SUPERUSER_PASSWORD", oldPassword);
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
 }
