@@ -44,11 +44,14 @@ if ! command -v dotnet >/dev/null 2>&1; then
   exit 1
 fi
 
-# --- hash webclient/src + config (yes to webclient/src per request) ---
+# --- hash webclient/src + fonts + config (yes to webclient/src per request) ---
 compute_src_hash() {
-  # Hash all files under webclient/src plus vite/package config — sorted, like vite.config.ts webclientHash
+  # Hash all files under webclient/src and webclient/fonts plus vite/package
+  # config — sorted, like vite.config.ts webclientHash. The fonts ship
+  # verbatim into the bundle (content-hashed asset names) and the static
+  # fonts/ copy, so a font-only change must invalidate the hash too.
   # Excludes gfonts (output, not input) and dist/node_modules
-  find "$WEBCLIENT_DIR/src" "$WEBCLIENT_DIR/vite.config.ts" "$WEBCLIENT_DIR/package.json" "$WEBCLIENT_DIR/package-lock.json" "$WEBCLIENT_DIR/tsconfig.json" \
+  find "$WEBCLIENT_DIR/src" "$WEBCLIENT_DIR/fonts" "$WEBCLIENT_DIR/vite.config.ts" "$WEBCLIENT_DIR/package.json" "$WEBCLIENT_DIR/package-lock.json" "$WEBCLIENT_DIR/tsconfig.json" \
     -type f -print0 2>/dev/null | sort -z | xargs -0 sha256sum 2>/dev/null | sha256sum | cut -d' ' -f1
 }
 

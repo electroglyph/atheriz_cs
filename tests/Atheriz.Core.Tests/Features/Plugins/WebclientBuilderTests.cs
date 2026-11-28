@@ -78,6 +78,27 @@ public class WebclientBuilderTests
     }
 
     [Fact]
+    public void DistIsStale_TouchedFont_IsStale()
+    {
+        // Fonts ship verbatim into the bundle and the static fonts/ copy:
+        // a font-only change must read as stale, or old glyphs keep serving.
+        var root = StageWebclientRoot("wcb_font_", withDist: true);
+        try
+        {
+            var wc = Path.Combine(root, "webclient");
+            var fontsDir = Path.Combine(wc, "fonts");
+            Directory.CreateDirectory(fontsDir);
+            var font = Path.Combine(fontsDir, "glyphs.ttf");
+            File.WriteAllBytes(font, [1, 2, 3, 4]);
+            File.SetLastWriteTimeUtc(font,
+                File.GetLastWriteTimeUtc(Path.Combine(wc, "dist", "assets", "webclient-abc123.js")) + TimeSpan.FromSeconds(5));
+            Assert.True(WebclientBuilder.DistIsStale(wc, out var reason));
+            Assert.Contains("glyphs.ttf", reason);
+        }
+        finally { try { Directory.Delete(root, true); } catch { } }
+    }
+
+    [Fact]
     public async Task EnsureWebclientDeployed_FreshTree_NeverRunsNpm()
     {
         var root = StageWebclientRoot("wcb_nonpm_", withDist: true);

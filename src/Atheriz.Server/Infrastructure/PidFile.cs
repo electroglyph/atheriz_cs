@@ -33,6 +33,8 @@ public sealed class PidFile : IDisposable
     /// test host (which loads <c>Atheriz.Server.dll</c>). For dotnet-hosted processes we
     /// additionally require the command line to mention Atheriz, so `stop` can never
     /// terminate an unverified process on pid reuse.
+    /// Game servers run as typed hosts (<c>&lt;Game&gt;.Host.dll</c>), so that shape
+    /// is trusted too.
     /// Also guards zombie via HasExited (nearest C# equiv).
     /// </summary>
     public static bool IsServerProcess(int pid)
@@ -64,6 +66,9 @@ public sealed class PidFile : IDisposable
                     : fileName;
                 if (stem is "atheriz.server" or "atheriz")
                     return true;
+                // Single-file host publishes (<Game>.Host[.exe]); the dot rules out myhost.
+                if (stem.Length > ".host".Length && stem.EndsWith(".host", StringComparison.Ordinal))
+                    return true;
                 // Any other shape passes only with command-line evidence
                 // naming the server assembly itself — the same strictness the
                 // dotnet branch always applied. A bare "Atheriz" substring is
@@ -86,7 +91,9 @@ public sealed class PidFile : IDisposable
 
     /// <summary>
     /// Reads <c>/proc/{pid}/cmdline</c> and reports whether it names the server
-    /// assembly (<c>Atheriz.Server.dll</c>).
+    /// assembly (<c>Atheriz.Server.dll</c>) or a typed game host
+    /// (<c>&lt;Game&gt;.Host.dll</c>). The dot is load-bearing: a bare
+    /// "host.dll" substring is NOT trusted.
     /// Non-Linux or unreadable → false (fail closed).
     /// </summary>
     private static bool HasServerCmdline(int pid)
@@ -96,7 +103,8 @@ public sealed class PidFile : IDisposable
             var cmdline = $"/proc/{pid}/cmdline";
             if (!File.Exists(cmdline)) return false;
             var text = File.ReadAllText(cmdline);
-            return text.Contains("Atheriz.Server.dll", StringComparison.OrdinalIgnoreCase);
+            return text.Contains("Atheriz.Server.dll", StringComparison.OrdinalIgnoreCase)
+                || text.Contains(".Host.dll", StringComparison.OrdinalIgnoreCase);
         }
         catch { return false; }
     }

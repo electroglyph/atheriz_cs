@@ -106,6 +106,10 @@ public static class WebclientBuilder
             }
             Scan(Path.Combine(webclientRoot, "src"));
             Scan(Path.Combine(webclientRoot, "public"));
+            // Fonts ship verbatim into the bundle (content-hashed asset
+            // names) and the static fonts/ copy: a font-only change must
+            // read as stale, or the old glyphs keep serving.
+            Scan(Path.Combine(webclientRoot, "fonts"));
             foreach (var name in new[] { "package.json", "package-lock.json", "vite.config.ts", "tsconfig.json", "tsconfig.tests.json", "index.html" })
             {
                 if (newer is not null) break;

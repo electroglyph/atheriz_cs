@@ -58,7 +58,7 @@ if /i "%~1"=="create" set "DO_WEB_CHECK=src"
 if not defined DO_WEB_CHECK goto :run_dll
 REM L1: same hash inputs as build.cmd
 set "SRC_HASH="
-for /f "delims=" %%h in ('powershell -NoProfile -Command "$hash=''; $files=@(Get-ChildItem -Recurse -File '%WEBCLIENT_DIR%\src', '%WEBCLIENT_DIR%\vite.config.ts', '%WEBCLIENT_DIR%\package.json' -ErrorAction SilentlyContinue | Sort-Object FullName); $sha=[System.Security.Cryptography.SHA256]::Create(); foreach($f in $files){ $bytes=[System.IO.File]::ReadAllBytes($f.FullName); $null=$sha.TransformBlock($bytes,0,$bytes.Length,$null,$null)}; $sha.TransformFinalBlock([byte[]]::new(0),0,0) | Out-Null; [System.BitConverter]::ToString($sha.Hash).Replace('-','').ToLower()"') do set "SRC_HASH=%%h"
+for /f "delims=" %%h in ('powershell -NoProfile -Command "$hash=''; $files=@(Get-ChildItem -Recurse -File '%WEBCLIENT_DIR%\src', '%WEBCLIENT_DIR%\fonts', '%WEBCLIENT_DIR%\vite.config.ts', '%WEBCLIENT_DIR%\package.json' -ErrorAction SilentlyContinue | Sort-Object FullName); $sha=[System.Security.Cryptography.SHA256]::Create(); foreach($f in $files){ $bytes=[System.IO.File]::ReadAllBytes($f.FullName); $null=$sha.TransformBlock($bytes,0,$bytes.Length,$null,$null)}; $sha.TransformFinalBlock([byte[]]::new(0),0,0) | Out-Null; [System.BitConverter]::ToString($sha.Hash).Replace('-','').ToLower()"') do set "SRC_HASH=%%h"
 if "%SRC_HASH%"=="" goto :web_l1_done
 set "STORED_HASH="
 if exist "%SRC_HASH_FILE%" set /p STORED_HASH=<"%SRC_HASH_FILE%"

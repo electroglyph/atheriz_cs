@@ -48,8 +48,8 @@
         ignored them. Hash-file comparison trims whitespace so legacy
         hash files with a trailing space still match.
     The content hash covers exactly the same inputs as build.cmd
-    (webclient/src + vite.config.ts + package.json), computed by the
-    same snippet, so the two agree byte-for-byte on Windows.
+    (webclient/src + webclient/fonts + vite.config.ts + package.json),
+    computed by the same snippet, so the two agree byte-for-byte.
     build.sh additionally folds in package-lock.json + tsconfig.json
     and will disagree once those change without src/config changes.
 
@@ -107,9 +107,9 @@ function Get-WebclientHash {
     .SYNOPSIS
         Hash of webclient sources, byte-identical to build.cmd.
     .DESCRIPTION
-        Concatenates the raw bytes of every file under webclient/src
-        plus vite.config.ts and package.json (sorted by FullName) into
-        one SHA256. Same inputs as build.cmd (including its
+        Concatenates the raw bytes of every file under webclient/src and
+        webclient/fonts plus vite.config.ts and package.json (sorted by
+        FullName) into one SHA256. Same inputs as build.cmd (including its
         wildcard-child quirk: the package.json *file* path with
         -Recurse matches every file NAMED package.json under
         webclient/, root + node_modules).
@@ -139,7 +139,7 @@ function Get-WebclientHash {
     if ($null -ne $ps51) {
         $env:ATHERIZ_HASH_DIR = $WebclientDir
         try {
-            $out = @( & powershell -NoProfile -Command "`$files=@(Get-ChildItem -Recurse -File (`$env:ATHERIZ_HASH_DIR + '\src'), (`$env:ATHERIZ_HASH_DIR + '\vite.config.ts'), (`$env:ATHERIZ_HASH_DIR + '\package.json') -ErrorAction SilentlyContinue | Sort-Object FullName); `$sha=[System.Security.Cryptography.SHA256]::Create(); foreach(`$f in `$files){ `$bytes=[System.IO.File]::ReadAllBytes(`$f.FullName); `$null=`$sha.TransformBlock(`$bytes,0,`$bytes.Length,`$null,`$null)}; `$sha.TransformFinalBlock([byte[]]::new(0),0,0) | Out-Null; [System.BitConverter]::ToString(`$sha.Hash).Replace('-','').ToLower()" 2>$null )
+            $out = @( & powershell -NoProfile -Command "`$files=@(Get-ChildItem -Recurse -File (`$env:ATHERIZ_HASH_DIR + '\src'), (`$env:ATHERIZ_HASH_DIR + '\fonts'), (`$env:ATHERIZ_HASH_DIR + '\vite.config.ts'), (`$env:ATHERIZ_HASH_DIR + '\package.json') -ErrorAction SilentlyContinue | Sort-Object FullName); `$sha=[System.Security.Cryptography.SHA256]::Create(); foreach(`$f in `$files){ `$bytes=[System.IO.File]::ReadAllBytes(`$f.FullName); `$null=`$sha.TransformBlock(`$bytes,0,`$bytes.Length,`$null,`$null)}; `$sha.TransformFinalBlock([byte[]]::new(0),0,0) | Out-Null; [System.BitConverter]::ToString(`$sha.Hash).Replace('-','').ToLower()" 2>$null )
             $childOk = ($LASTEXITCODE -eq 0)
         }
         finally {
@@ -156,6 +156,7 @@ function Get-WebclientHash {
     }
     $inputs = @(
         (Join-Path $WebclientDir 'src'),
+        (Join-Path $WebclientDir 'fonts'),
         (Join-Path $WebclientDir 'vite.config.ts'),
         (Join-Path $WebclientDir 'package.json')
     )

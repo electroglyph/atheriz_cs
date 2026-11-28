@@ -46,6 +46,7 @@ public sealed class DaemonSpawnerTests
         });
         // Bind-any is not dialable: banners show loopback links instead.
         Assert.Contains(lines, l => l.Contains("http://127.0.0.1:9999", StringComparison.Ordinal));
+        Assert.Contains(lines, l => l.Contains("http://127.0.0.1:9999/webclient/index.html", StringComparison.Ordinal) && l.Contains("]8;;", StringComparison.Ordinal));
         Assert.Contains(lines, l => l.Contains("http://127.0.0.1:9999/ws", StringComparison.Ordinal) && l.Contains("]8;;", StringComparison.Ordinal));
         Assert.DoesNotContain(lines, l => l.Contains("0.0.0.0", StringComparison.Ordinal));
         Assert.Contains("SSL is disabled (set SSL_CERTFILE to enable)", lines);

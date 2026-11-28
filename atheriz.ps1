@@ -29,12 +29,12 @@
     `2>`-style redirection keeps working; the process exit code is the
     only return channel ($script:AtherizExitCode, never captured calls).
 
-    Hash note: atheriz.sh hashes 5 inputs (src + vite.config.ts +
+    Hash note: atheriz.sh hashes 6 inputs (src + fonts + vite.config.ts +
     package.json + package-lock.json + tsconfig.json) with a
     hash-of-hashes. On Windows the staged hash file is written by
-    build.cmd/build.ps1 (3 inputs: src + vite.config.ts +
+    build.cmd/build.ps1 (4 inputs: src + fonts + vite.config.ts +
     package.json, raw SHA256 concat), so this script uses the same
-    3-input raw hash — computed by the same snippet, so all Windows
+    4-input raw hash — computed by the same snippet, so all Windows
     scripts agree byte-for-byte. Lockfile/tsconfig-only changes
     therefore do not trigger the warning; everything else behaves
     exactly like atheriz.sh.
@@ -83,7 +83,7 @@ function Get-WebclientSrcHash {
     if ($null -ne $ps51) {
         $env:ATHERIZ_HASH_DIR = $WebclientDir
         try {
-            $out = @( & powershell -NoProfile -Command "`$files=@(Get-ChildItem -Recurse -File (`$env:ATHERIZ_HASH_DIR + '\src'), (`$env:ATHERIZ_HASH_DIR + '\vite.config.ts'), (`$env:ATHERIZ_HASH_DIR + '\package.json') -ErrorAction SilentlyContinue | Sort-Object FullName); `$sha=[System.Security.Cryptography.SHA256]::Create(); foreach(`$f in `$files){ `$bytes=[System.IO.File]::ReadAllBytes(`$f.FullName); `$null=`$sha.TransformBlock(`$bytes,0,`$bytes.Length,`$null,`$null)}; `$sha.TransformFinalBlock([byte[]]::new(0),0,0) | Out-Null; [System.BitConverter]::ToString(`$sha.Hash).Replace('-','').ToLower()" 2>$null )
+            $out = @( & powershell -NoProfile -Command "`$files=@(Get-ChildItem -Recurse -File (`$env:ATHERIZ_HASH_DIR + '\src'), (`$env:ATHERIZ_HASH_DIR + '\fonts'), (`$env:ATHERIZ_HASH_DIR + '\vite.config.ts'), (`$env:ATHERIZ_HASH_DIR + '\package.json') -ErrorAction SilentlyContinue | Sort-Object FullName); `$sha=[System.Security.Cryptography.SHA256]::Create(); foreach(`$f in `$files){ `$bytes=[System.IO.File]::ReadAllBytes(`$f.FullName); `$null=`$sha.TransformBlock(`$bytes,0,`$bytes.Length,`$null,`$null)}; `$sha.TransformFinalBlock([byte[]]::new(0),0,0) | Out-Null; [System.BitConverter]::ToString(`$sha.Hash).Replace('-','').ToLower()" 2>$null )
             $childOk = ($LASTEXITCODE -eq 0)
         }
         finally {
@@ -100,6 +100,7 @@ function Get-WebclientSrcHash {
     }
     $inputs = @(
         (Join-Path $WebclientDir 'src'),
+        (Join-Path $WebclientDir 'fonts'),
         (Join-Path $WebclientDir 'vite.config.ts'),
         (Join-Path $WebclientDir 'package.json')
     )

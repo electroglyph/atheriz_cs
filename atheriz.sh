@@ -160,7 +160,7 @@ web_src_stale() {
   [ -f "$SRC_HASH_FILE" ] || return 0
   [ -f "$WWWROOT/atheriz_draw/index.html" ] || return 0
   local current stored
-  current=$(find "$WEBCLIENT_DIR/src" "$WEBCLIENT_DIR/vite.config.ts" "$WEBCLIENT_DIR/package.json" \
+  current=$(find "$WEBCLIENT_DIR/src" "$WEBCLIENT_DIR/fonts" "$WEBCLIENT_DIR/vite.config.ts" "$WEBCLIENT_DIR/package.json" \
     "$WEBCLIENT_DIR/package-lock.json" "$WEBCLIENT_DIR/tsconfig.json" \
     -type f -print0 2>/dev/null | sort -z | xargs -0 sha256sum 2>/dev/null | sha256sum | cut -d' ' -f1)
   stored=$(tr -d '[:space:]' <"$SRC_HASH_FILE")

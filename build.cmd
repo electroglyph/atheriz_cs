@@ -45,15 +45,16 @@ if %errorlevel% neq 0 (
   exit /b 1
 )
 
-REM --- compute hash of webclient/src + config ---
+REM --- compute hash of webclient/src + fonts + config ---
 REM Paths reach PowerShell through the environment ($env:HASH_*), never
 REM pasted into the command text: quotes, %, !, & and spaces in the repo
 REM path stay harmless.
 set "HASH_SRC_DIR=%WEBCLIENT_DIR%\src"
+set "HASH_FONTS_DIR=%WEBCLIENT_DIR%\fonts"
 set "HASH_VITE_CONFIG=%WEBCLIENT_DIR%\vite.config.ts"
 set "HASH_PACKAGE_JSON=%WEBCLIENT_DIR%\package.json"
 set "SRC_HASH="
-for /f "delims=" %%h in ('powershell -NoProfile -Command "$hash=''; $files=@(Get-Item -LiteralPath $env:HASH_VITE_CONFIG, $env:HASH_PACKAGE_JSON -ErrorAction SilentlyContinue; Get-ChildItem -LiteralPath $env:HASH_SRC_DIR -Recurse -File -ErrorAction SilentlyContinue) | Sort-Object FullName; $sha=[System.Security.Cryptography.SHA256]::Create(); foreach($f in $files){ $bytes=[System.IO.File]::ReadAllBytes($f.FullName); $null=$sha.TransformBlock($bytes,0,$bytes.Length,$null,$null)}; $sha.TransformFinalBlock([byte[]]::new(0),0,0) | Out-Null; [System.BitConverter]::ToString($sha.Hash).Replace('-','').ToLower()"') do set "SRC_HASH=%%h"
+for /f "delims=" %%h in ('powershell -NoProfile -Command "$hash=''; $files=@(Get-Item -LiteralPath $env:HASH_VITE_CONFIG, $env:HASH_PACKAGE_JSON -ErrorAction SilentlyContinue; Get-ChildItem -LiteralPath $env:HASH_SRC_DIR, $env:HASH_FONTS_DIR -Recurse -File -ErrorAction SilentlyContinue) | Sort-Object FullName; $sha=[System.Security.Cryptography.SHA256]::Create(); foreach($f in $files){ $bytes=[System.IO.File]::ReadAllBytes($f.FullName); $null=$sha.TransformBlock($bytes,0,$bytes.Length,$null,$null)}; $sha.TransformFinalBlock([byte[]]::new(0),0,0) | Out-Null; [System.BitConverter]::ToString($sha.Hash).Replace('-','').ToLower()"') do set "SRC_HASH=%%h"
 
 if "%SRC_HASH%"=="" (
   echo error: failed to compute webclient/src hash 1>&2

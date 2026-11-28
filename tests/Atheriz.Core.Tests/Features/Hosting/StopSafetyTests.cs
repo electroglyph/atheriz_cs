@@ -122,6 +122,110 @@ public class StopSafetyTests
     }
 
     [Fact]
+    public void IsServerProcess_AcceptsTypedHostDllCmdline()
+    {
+        // Game servers run as `dotnet <Game>.Host.dll ...`; exec -a fakes
+        // that cmdline without needing a real game build.
+        if (!OperatingSystem.IsLinux()) return; // /proc cmdline is Linux-only
+        const string source = "/bin/sleep";
+        if (!File.Exists(source)) return; // no sleep(1): nothing to prove
+        Process? proc = null;
+        try
+        {
+            try
+            {
+                proc = Process.Start(new ProcessStartInfo
+                {
+                    FileName = "bash",
+                    Arguments = "-c \"sleep 0.2 & exec -a fakegame.Host.dll /bin/sleep 30\"",
+                    UseShellExecute = false,
+                });
+            }
+            catch { return; } // cannot spawn: nothing to prove
+            Assert.NotNull(proc);
+            var deadline = DateTime.UtcNow.AddSeconds(10);
+            int? hostPid = null;
+            while (DateTime.UtcNow < deadline)
+            {
+                hostPid = ChildPid(proc!.Id, "fakegame.Host.dll");
+                if (hostPid is not null) break;
+                Thread.Sleep(100);
+            }
+            Assert.True(hostPid is not null, "host-cmdline sleeper never appeared");
+            Assert.True(PidFile.IsServerProcess(hostPid!.Value));
+        }
+        finally
+        {
+            try { proc?.Kill(); proc?.Dispose(); } catch { }
+        }
+    }
+
+    [Fact]
+    public void IsServerProcess_RejectsBareHostSubstring()
+    {
+        // No dot, no trust: `myhost.dll` must not pass.
+        if (!OperatingSystem.IsLinux()) return; // /proc cmdline is Linux-only
+        const string source = "/bin/sleep";
+        if (!File.Exists(source)) return; // no sleep(1): nothing to prove
+        Process? proc = null;
+        try
+        {
+            try
+            {
+                proc = Process.Start(new ProcessStartInfo
+                {
+                    FileName = "bash",
+                    Arguments = "-c \"sleep 0.2 & exec -a myhost.dll /bin/sleep 30\"",
+                    UseShellExecute = false,
+                });
+            }
+            catch { return; } // cannot spawn: nothing to prove
+            Assert.NotNull(proc);
+            var deadline = DateTime.UtcNow.AddSeconds(10);
+            int? impostorPid = null;
+            while (DateTime.UtcNow < deadline)
+            {
+                impostorPid = ChildPid(proc!.Id, "myhost.dll");
+                if (impostorPid is not null) break;
+                Thread.Sleep(100);
+            }
+            Assert.True(impostorPid is not null, "impostor sleeper never appeared");
+            Assert.False(PidFile.IsServerProcess(impostorPid!.Value));
+        }
+        finally
+        {
+            try { proc?.Kill(); proc?.Dispose(); } catch { }
+        }
+    }
+
+    private static int? ChildPid(int parentPid, string marker)
+    {
+        // Live /proc children of the wrapper whose cmdline carries the
+        // marker; unreadable entries are skipped.
+        try
+        {
+            foreach (var dir in Directory.GetDirectories("/proc"))
+            {
+                var name = Path.GetFileName(dir);
+                if (!int.TryParse(name, out var pid)) continue;
+                try
+                {
+                    var stat = File.ReadAllText(Path.Combine(dir, "stat"));
+                    var rparen = stat.LastIndexOf(')');
+                    if (rparen < 0) continue;
+                    var fields = stat[(rparen + 1)..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                    if (fields.Length < 2 || !int.TryParse(fields[1], out var ppid) || ppid != parentPid) continue;
+                    var cmdline = File.ReadAllText(Path.Combine(dir, "cmdline"));
+                    if (cmdline.Contains(marker, StringComparison.Ordinal)) return pid;
+                }
+                catch { }
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    [Fact]
     public void IsServerProcess_RejectsAtherizPrefixedImpostor()
     {
         // A live binary merely named `atheriz*` is not the server: the gate

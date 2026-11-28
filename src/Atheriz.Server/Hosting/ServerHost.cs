@@ -207,6 +207,7 @@ public static class ServerHost
             catch when (settings.AllowInsecureTlsFallback) { scheme = "http"; }
         }
         lines.Add($"Web server listening on {ToLink($"{scheme}://{displayHost}:{settings.WebserverPort}")}");
+        lines.Add($"Webclient available at {ToLink($"{scheme}://{displayHost}:{settings.WebserverPort}/webclient/index.html")}");
         // The WebSocket endpoint is shown with the http(s) scheme, not
         // ws(s): terminals linkify http(s) on sight but ignore ws(s), and a
         // plain GET on /ws answers 400, so the link is both clickable and
