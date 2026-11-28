@@ -775,7 +775,9 @@ public static partial class GameTemplateGenerator
         :engine_found
         if exist "%ENGINE_ROOT%\src\Atheriz.Server\Atheriz.Server.csproj" set "ATHERIZ_ROOT=%ENGINE_ROOT%"
         REM `new` lands the shell in the created game on success, so it runs
-        REM as a child (never exec below); every other verb execs.
+        REM as a child (never exec below); every other verb runs the host
+        REM or the engine launcher as a child too (batch shares the
+        REM interactive interpreter, so cd persists without exec).
         if /i "%~1"=="new" goto :run_new
         if exist "%GAME_DIR%\__GAME_NAME__.Host.csproj" (
           REM start/restart/reset/new run on fresh binaries, so the host is
@@ -796,8 +798,11 @@ public static partial class GameTemplateGenerator
           set "HOST_DLL=%GAME_DIR%\bin\Release\net11.0\__GAME_NAME__.Host.dll"
           if exist "%HOST_DLL%" (
             dotnet "%HOST_DLL%" %*
-            if not errorlevel 1 call :cd_after_new %*
-            exit /b %errorlevel%
+            REM Dynamic errorlevel read: %errorlevel% would expand at block
+            REM parse time (stale), so branch on it directly instead.
+            if errorlevel 1 (exit /b 1)
+            call :cd_after_new %*
+            exit /b 0
           )
           REM No host binary yet (a fresh `new` scaffolds but never builds
           REM it): commands that need game code still refuse, while
@@ -1016,7 +1021,18 @@ public static partial class GameTemplateGenerator
         # (child-process boundary); this function runs the launcher and cds into
         # a freshly created game folder on success.
         function atheriz
-            ./atheriz.sh $argv
+            # Same contract as the engine wrapper: resolve the sibling
+            # launcher from this file's own directory so `cd`-ing away
+            # after sourcing keeps running this game's atheriz.sh.
+            set -l src (status filename 2>/dev/null)
+            set -l launcher ./atheriz.sh
+            if test -n "$src"
+                set -l here (dirname "$src" 2>/dev/null)
+                if test -n "$here" -a -f "$here/atheriz.sh"
+                    set launcher "$here/atheriz.sh"
+                end
+            end
+            $launcher $argv
             set -l rc $status
             if test $rc -eq 0 -a (count $argv) -ge 2 -a "$argv[1]" = new
                 set -l dir ""

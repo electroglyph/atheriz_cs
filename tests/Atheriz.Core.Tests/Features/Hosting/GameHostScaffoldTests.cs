@@ -7,6 +7,40 @@ namespace Atheriz.Core.Tests.Features.Hosting;
 public class GameHostScaffoldTests
 {
     [Fact]
+    public void Scaffold_CmdHostBranchReportsLiveExitCode()
+    {
+        // The host branch runs inside a parenthesized block, where a
+        // parse-time %errorlevel% would report the code from before the
+        // host ran. Scope to the host-DLL block: it must branch on the
+        // live code instead of echoing the stale expansion.
+        using var env = GlobalTestEnv.Enter();
+        var oldUser = Environment.GetEnvironmentVariable("ATHERIZ_SUPERUSER_USERNAME");
+        var oldPassword = Environment.GetEnvironmentVariable("ATHERIZ_SUPERUSER_PASSWORD");
+        Environment.SetEnvironmentVariable("ATHERIZ_SUPERUSER_USERNAME", "hostadmin");
+        Environment.SetEnvironmentVariable("ATHERIZ_SUPERUSER_PASSWORD", "hostPass123");
+        var root = Path.Combine(Path.GetTempPath(), "atheriz_host_exitcode_" + Guid.NewGuid().ToString("N"));
+        var folder = Path.Combine(root, "hostgame");
+        try
+        {
+            Assert.True(GameTemplateGenerator.CreateGameFolder(folder, "hostgame", overwrite: true));
+            var cmd = File.ReadAllText(Path.Combine(folder, "atheriz.cmd"));
+            var hostAt = cmd.IndexOf("set \"HOST_DLL=", StringComparison.Ordinal);
+            Assert.True(hostAt >= 0);
+            var tail = cmd.IndexOf("No host binary yet", hostAt, StringComparison.Ordinal);
+            Assert.True(tail > hostAt);
+            var block = cmd[hostAt..tail];
+            Assert.DoesNotContain("exit /b %errorlevel%", block, StringComparison.Ordinal);
+            Assert.Contains("if errorlevel 1", block, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("ATHERIZ_SUPERUSER_USERNAME", oldUser);
+            Environment.SetEnvironmentVariable("ATHERIZ_SUPERUSER_PASSWORD", oldPassword);
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
     public void Scaffold_UsesLauncherEngineRootForChildReferences()
     {
         using var env = GlobalTestEnv.Enter();

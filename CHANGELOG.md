@@ -4,6 +4,15 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.53.0.0] - 2026-11-28
+
+### Engine
+
+- Per-game Windows launchers now report the game host's own exit code instead of a stale value from before it ran.
+- Windows hash scripts now read the two config files exactly like the build does, so same-named copies under `node_modules` no longer leak into the staleness hash.
+- The shell build's hash comparison now ignores surrounding whitespace like the launcher does, so hash files written on Windows compare correctly.
+- Per-game fish wrappers now run their sibling launcher no matter where the shell moved after sourcing.
+
 ## [0.52.0.0] - 2026-11-28
 
 ### Engine

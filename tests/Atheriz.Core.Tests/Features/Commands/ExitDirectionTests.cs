@@ -61,8 +61,11 @@ public class ExitDirectionTests
         NodeHandler.SetCurrent(null);
         try
         {
-            var (nh, _, n2, leader, follower) = Setup();
-            var exitObj = new Atheriz.Core.Objects.ExitCommand { Destination = n2.Coord };
+            var (nh, n1, n2, leader, follower) = Setup();
+            // Installed exits always carry their source room: AddExits
+            // stamps Location, and the stale-exit guard refuses exits
+            // firing from any other room.
+            var exitObj = new Atheriz.Core.Objects.ExitCommand { Location = n1.Coord, Destination = n2.Coord };
             exitObj.Run(follower, null);
             Assert.Null(follower.Following);
             Assert.DoesNotContain(leader.PeekMessages(), m => m.Contains("no longer following"));

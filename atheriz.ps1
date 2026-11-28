@@ -83,7 +83,7 @@ function Get-WebclientSrcHash {
     if ($null -ne $ps51) {
         $env:ATHERIZ_HASH_DIR = $WebclientDir
         try {
-            $out = @( & powershell -NoProfile -Command "`$files=@(Get-ChildItem -Recurse -File (`$env:ATHERIZ_HASH_DIR + '\src'), (`$env:ATHERIZ_HASH_DIR + '\fonts'), (`$env:ATHERIZ_HASH_DIR + '\vite.config.ts'), (`$env:ATHERIZ_HASH_DIR + '\package.json') -ErrorAction SilentlyContinue | Sort-Object FullName); `$sha=[System.Security.Cryptography.SHA256]::Create(); foreach(`$f in `$files){ `$bytes=[System.IO.File]::ReadAllBytes(`$f.FullName); `$null=`$sha.TransformBlock(`$bytes,0,`$bytes.Length,`$null,`$null)}; `$sha.TransformFinalBlock([byte[]]::new(0),0,0) | Out-Null; [System.BitConverter]::ToString(`$sha.Hash).Replace('-','').ToLower()" 2>$null )
+            $out = @( & powershell -NoProfile -Command "`$files=@(Get-Item -LiteralPath (`$env:ATHERIZ_HASH_DIR + '\vite.config.ts'), (`$env:ATHERIZ_HASH_DIR + '\package.json') -ErrorAction SilentlyContinue; Get-ChildItem -LiteralPath (`$env:ATHERIZ_HASH_DIR + '\src'), (`$env:ATHERIZ_HASH_DIR + '\fonts') -Recurse -File -ErrorAction SilentlyContinue | Sort-Object FullName); `$sha=[System.Security.Cryptography.SHA256]::Create(); foreach(`$f in `$files){ `$bytes=[System.IO.File]::ReadAllBytes(`$f.FullName); `$null=`$sha.TransformBlock(`$bytes,0,`$bytes.Length,`$null,`$null)}; `$sha.TransformFinalBlock([byte[]]::new(0),0,0) | Out-Null; [System.BitConverter]::ToString(`$sha.Hash).Replace('-','').ToLower()" 2>$null )
             $childOk = ($LASTEXITCODE -eq 0)
         }
         finally {
@@ -106,10 +106,15 @@ function Get-WebclientSrcHash {
     )
     $paths = @()
     foreach ($p in $inputs) {
-        if (Test-Path $p) {
-            foreach ($f in (Get-ChildItem -Recurse -File -Path $p -ErrorAction SilentlyContinue)) {
+        $item = Get-Item -LiteralPath $p -ErrorAction SilentlyContinue
+        if ($null -eq $item) { continue }
+        if ($item -is [System.IO.DirectoryInfo]) {
+            foreach ($f in (Get-ChildItem -LiteralPath $p -Recurse -File -ErrorAction SilentlyContinue)) {
                 $paths += $f.FullName
             }
+        }
+        else {
+            $paths += $item.FullName
         }
     }
     [Array]::Sort($paths, [System.StringComparer]::Ordinal)

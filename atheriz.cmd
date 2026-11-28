@@ -56,9 +56,10 @@ if /i "%~1"=="reload" set "DO_WEB_CHECK=game"
 if /i "%~1"=="new" set "DO_WEB_CHECK=src"
 if /i "%~1"=="create" set "DO_WEB_CHECK=src"
 if not defined DO_WEB_CHECK goto :run_dll
-REM L1: same hash inputs as build.cmd
+REM L1: same hash inputs and enumeration as build.cmd (config files are
+REM exact Get-Item reads, so node_modules copies never leak in)
 set "SRC_HASH="
-for /f "delims=" %%h in ('powershell -NoProfile -Command "$hash=''; $files=@(Get-ChildItem -Recurse -File '%WEBCLIENT_DIR%\src', '%WEBCLIENT_DIR%\fonts', '%WEBCLIENT_DIR%\vite.config.ts', '%WEBCLIENT_DIR%\package.json' -ErrorAction SilentlyContinue | Sort-Object FullName); $sha=[System.Security.Cryptography.SHA256]::Create(); foreach($f in $files){ $bytes=[System.IO.File]::ReadAllBytes($f.FullName); $null=$sha.TransformBlock($bytes,0,$bytes.Length,$null,$null)}; $sha.TransformFinalBlock([byte[]]::new(0),0,0) | Out-Null; [System.BitConverter]::ToString($sha.Hash).Replace('-','').ToLower()"') do set "SRC_HASH=%%h"
+for /f "delims=" %%h in ('powershell -NoProfile -Command "$hash=''; $files=@(Get-Item -LiteralPath '%WEBCLIENT_DIR%\vite.config.ts', '%WEBCLIENT_DIR%\package.json' -ErrorAction SilentlyContinue; Get-ChildItem -LiteralPath '%WEBCLIENT_DIR%\src', '%WEBCLIENT_DIR%\fonts' -Recurse -File -ErrorAction SilentlyContinue | Sort-Object FullName); $sha=[System.Security.Cryptography.SHA256]::Create(); foreach($f in $files){ $bytes=[System.IO.File]::ReadAllBytes($f.FullName); $null=$sha.TransformBlock($bytes,0,$bytes.Length,$null,$null)}; $sha.TransformFinalBlock([byte[]]::new(0),0,0) | Out-Null; [System.BitConverter]::ToString($sha.Hash).Replace('-','').ToLower()"') do set "SRC_HASH=%%h"
 if "%SRC_HASH%"=="" goto :web_l1_done
 set "STORED_HASH="
 if exist "%SRC_HASH_FILE%" set /p STORED_HASH=<"%SRC_HASH_FILE%"
@@ -166,59 +167,6 @@ goto :after_new_run
 :after_new_run
 if "%ATHERIZ_RC%"=="0" call :cd_after_new %*
 exit /b %ATHERIZ_RC%
-
-:cd_after_new
-REM Only `new` moves the shell; every other verb returns immediately.
-REM Finds the folder (first bare token after the verb, skipping flags and
-REM flag values) and cds there on success. Batch files run by the
-REM interactive interpreter share it, so cd persists for the normal
-REM `atheriz new <folder>` use. (A `cmd /c` child still cannot move its
-REM parent; nothing can fix that.)
-if /i not "%~1"=="new" exit /b 0
-set "CD_DIR="
-set "CD_SKIP="
-set "CD_GOT_VERB="
-for %%A in (%*) do call :cd_pick "%%~A"
-set "CD_GOT_VERB="
-set "CD_SKIP="
-set "CD_T="
-if not defined CD_DIR exit /b 0
-if not exist "%CD_DIR%\" exit /b 0
-cd /d "%CD_DIR%"
-set "CD_DIR="
-exit /b 0
-:cd_pick
-if not defined CD_GOT_VERB (
-  set "CD_GOT_VERB=1"
-  exit /b 0
-)
-if defined CD_SKIP (
-  set "CD_SKIP="
-  exit /b 0
-)
-if defined CD_DIR exit /b 0
-if "%~1"=="--port" (
-  set "CD_SKIP=1"
-  exit /b 0
-)
-if "%~1"=="-p" (
-  set "CD_SKIP=1"
-  exit /b 0
-)
-if "%~1"=="--host" (
-  set "CD_SKIP=1"
-  exit /b 0
-)
-if "%~1"=="--telnet-port" (
-  set "CD_SKIP=1"
-  exit /b 0
-)
-set "CD_T=%~1"
-if "%CD_T:~0,1%"=="-" exit /b 0
-set "CD_DIR=%~1"
-exit /b 0
-
-:cd_after_new
 
 :cd_after_new
 REM Only `new` moves the shell; every other verb returns immediately.
