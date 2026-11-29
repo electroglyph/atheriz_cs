@@ -1,7 +1,7 @@
 
 namespace Atheriz.Core.Utils;
 
-// A* pathfinding
+// Shortest-hop pathfinding
 public static class Pathfind
 {
     private static List<Node> GetPath(PathNode currentNode)
@@ -84,74 +84,30 @@ public static class Pathfind
     {
         var nh = handler ?? NodeHandler.GetCurrent();
         if (nh is null) return (false, [], []);
-        var startNode = new PathNode(null, start);
-        var endNode = new PathNode(null, end);
+        if (start.Grid is null) return (false, [], []);
 
-        // The queue orders nodes by integer F priority (CompareTo agrees:
-        // both order by F alone), like heapq via __lt__.
-        var openQueue = new PriorityQueue<PathNode, int>();
-        HashSet<Coord> closedSet = [];
-        Dictionary<Coord, PathNode> openByPos = [];
-        int iterations = 0;
-        var grid = start.Grid;
-        if (grid is null) return (false, [], []);
+        // All exits cost one hop. Coordinate distance can overestimate the
+        // remaining cost because an exit can connect distant rooms.
+        Queue<PathNode> frontier = new();
+        HashSet<Coord> seen = [start.Coord];
+        List<Coord> closedSet = [];
         int maxIterations = ResolveMaxIterations(maxIterationsOverride);
-        openQueue.Enqueue(startNode, startNode.F);
-        openByPos[start.Coord] = startNode;
-        // The start entry is dequeued up front so the loop body below always
-        // works on a queue-issued node, never a pre-loop stand-in.
-        var currentNode = openQueue.Dequeue();
-        while (true)
+        frontier.Enqueue(new PathNode(null, start));
+        while (frontier.TryDequeue(out var current))
         {
-            iterations += 1;
-            closedSet.Add(currentNode.Position.Coord);
-            if (currentNode.Position.Coord.Equals(endNode.Position.Coord))
-                return (true, GetPath(currentNode), closedSet.ToList());
-            if (iterations > maxIterations)
-                return (false, [], closedSet.ToList());
-            // door-aware expansion otherwise — AStar and GetNeighbors share
-            // this dispatch so neighbor lists agree with pathfinding.
-            // Children are scored inline in expansion order (no intermediate
-            // list): A* correctness depends on visiting neighbors in link order.
-            var nodes = caller is null
-                ? GetLinkNodes(currentNode.Position, nh)
-                : GetLinkNodesCaller(currentNode.Position, nh, caller);
-            foreach (var n in nodes)
-            {
-                if (closedSet.Contains(n.Coord)) continue;
-                int g = currentNode.G + 1;
-                int h = 0;
-                if (n.Coord.Area == endNode.Position.Coord.Area)
-                {
-                    h = Math.Abs(n.Coord.X - endNode.Position.Coord.X)
-                        + Math.Abs(n.Coord.Y - endNode.Position.Coord.Y)
-                        + Math.Abs(n.Coord.Z - endNode.Position.Coord.Z);
-                }
-                var child = new PathNode(currentNode, n, g, h);
-                if (openByPos.TryGetValue(child.Position.Coord, out var existing))
-                {
-                    if (child.G < existing.G)
-                    {
-                        openQueue.Enqueue(child, child.F);
-                        openByPos[child.Position.Coord] = child;
-                    }
-                }
-                else
-                {
-                    openQueue.Enqueue(child, child.F);
-                    openByPos[child.Position.Coord] = child;
-                }
-            }
-            if (openQueue.Count == 0)
-                return (false, [], closedSet.ToList());
-            currentNode = openQueue.Dequeue();
-            while (!openByPos.TryGetValue(currentNode.Position.Coord, out var cur) || !ReferenceEquals(cur, currentNode))
-            {
-                if (openQueue.Count == 0) return (false, [], closedSet.ToList());
-                currentNode = openQueue.Dequeue();
-            }
-            openByPos.Remove(currentNode.Position.Coord);
+            var position = current.Position;
+            closedSet.Add(position.Coord);
+            if (position.Coord.Equals(end.Coord))
+                return (true, GetPath(current), closedSet);
+            if (closedSet.Count > maxIterations)
+                break;
+
+            var neighbors = caller is null ? GetLinkNodes(position, nh) : GetLinkNodesCaller(position, nh, caller);
+            foreach (var neighbor in neighbors)
+                if (seen.Add(neighbor.Coord))
+                    frontier.Enqueue(new PathNode(current, neighbor));
         }
+        return (false, [], closedSet);
     }
 
     public static List<Coord>? FindPath(Coord start, Coord goal, NodeHandler handler, int? maxIterations = null)
@@ -188,5 +144,5 @@ public static class Pathfind
         return neighbors.Select(n => n.Coord).ToList();
     }
 
-    // ClosedSet helper expsed for spec: HashSet<Coord> kept internally in AStar
+    // ClosedSet lists the coordinates visited by the search
 }

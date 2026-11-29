@@ -3,7 +3,7 @@ REM Port of atheriz = "atheriz.atheriz:main" — C# Windows analogue
 REM Mirrors atheriz/atheriz.py:1559 CLI: start|stop|restart|reload|reset|create|new|test
 REM Usage: atheriz.cmd [--help] [start|new|create|...]
 REM Engine requires webclient — run build.cmd first on fresh clone
-setlocal EnableDelayedExpansion
+setlocal DisableDelayedExpansion
 
 set "SCRIPT_DIR=%~dp0"
 REM strip trailing backslash
@@ -20,18 +20,22 @@ if %errorlevel% neq 0 (
   exit /b 1
 )
 
-if "%~1"=="" (
-  if exist "%SERVER_DLL_RELEASE%" (
-    dotnet "%SERVER_DLL_RELEASE%" --help
-    exit /b %errorlevel%
-  )
-  if exist "%SERVER_DLL_DEBUG%" (
-    dotnet "%SERVER_DLL_DEBUG%" --help
-    exit /b %errorlevel%
-  )
-  dotnet run --project "%SERVER_PROJ%" -- --help
-  exit /b %errorlevel%
-)
+if not "%~1"=="" goto :has_args
+if exist "%SERVER_DLL_RELEASE%" goto :help_release
+if exist "%SERVER_DLL_DEBUG%" goto :help_debug
+if exist "%PUBLISH_DLL%" goto :help_publish
+dotnet run --project "%SERVER_PROJ%" -- --help
+exit /b %errorlevel%
+:help_release
+dotnet "%SERVER_DLL_RELEASE%" --help
+exit /b %errorlevel%
+:help_debug
+dotnet "%SERVER_DLL_DEBUG%" --help
+exit /b %errorlevel%
+:help_publish
+dotnet "%PUBLISH_DLL%" --help
+exit /b %errorlevel%
+:has_args
 
 REM Prefer DLL to preserve CWD (game folder)
 if exist "%SERVER_DLL_RELEASE%" goto :dispatch
@@ -59,7 +63,7 @@ if not defined DO_WEB_CHECK goto :run_dll
 REM L1: same hash inputs and enumeration as build.cmd (config files are
 REM exact Get-Item reads, so node_modules copies never leak in)
 set "SRC_HASH="
-for /f "delims=" %%h in ('powershell -NoProfile -Command "$hash=''; $files=@(Get-Item -LiteralPath '%WEBCLIENT_DIR%\vite.config.ts', '%WEBCLIENT_DIR%\package.json' -ErrorAction SilentlyContinue; Get-ChildItem -LiteralPath '%WEBCLIENT_DIR%\src', '%WEBCLIENT_DIR%\fonts' -Recurse -File -ErrorAction SilentlyContinue | Sort-Object FullName); $sha=[System.Security.Cryptography.SHA256]::Create(); foreach($f in $files){ $bytes=[System.IO.File]::ReadAllBytes($f.FullName); $null=$sha.TransformBlock($bytes,0,$bytes.Length,$null,$null)}; $sha.TransformFinalBlock([byte[]]::new(0),0,0) | Out-Null; [System.BitConverter]::ToString($sha.Hash).Replace('-','').ToLower()"') do set "SRC_HASH=%%h"
+for /f "delims=" %%h in ('powershell -NoProfile -Command "$hash=''; $files=@(Get-Item -LiteralPath '%WEBCLIENT_DIR%\vite.config.ts', '%WEBCLIENT_DIR%\package.json', '%WEBCLIENT_DIR%\index.html', '%WEBCLIENT_DIR%\webclient\index.html' -ErrorAction SilentlyContinue; Get-ChildItem -LiteralPath '%WEBCLIENT_DIR%\src', '%WEBCLIENT_DIR%\fonts', '%WEBCLIENT_DIR%\public' -Recurse -File -ErrorAction SilentlyContinue | Sort-Object FullName); $sha=[System.Security.Cryptography.SHA256]::Create(); foreach($f in $files){ $bytes=[System.IO.File]::ReadAllBytes($f.FullName); $null=$sha.TransformBlock($bytes,0,$bytes.Length,$null,$null)}; $sha.TransformFinalBlock([byte[]]::new(0),0,0) | Out-Null; [System.BitConverter]::ToString($sha.Hash).Replace('-','').ToLower()"') do set "SRC_HASH=%%h"
 if "%SRC_HASH%"=="" goto :web_l1_done
 set "STORED_HASH="
 if exist "%SRC_HASH_FILE%" set /p STORED_HASH=<"%SRC_HASH_FILE%"

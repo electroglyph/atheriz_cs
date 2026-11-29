@@ -10,6 +10,7 @@ namespace Atheriz.Core.Persistence;
 /// </summary>
 public sealed class AtherizDbContext : DbContext
 {
+    internal List<(Action? Commit, Action? Rollback)>? CheckpointActions { get; set; }
     private readonly string _savePath;
     private readonly string _dbPath;
 

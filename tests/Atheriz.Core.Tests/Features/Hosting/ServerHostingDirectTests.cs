@@ -68,7 +68,14 @@ public class ServerHostingDirectTests
         AdminAuthServices.AddAdminAuth(builder.Services);
         var app = builder.Build();
         app.MapAdminRoutes(settings);
-        StaticFileConfig.Configure(app, settings);
+        // The server gives the game working directory precedence over its content root.
+        var originalDirectory = Directory.GetCurrentDirectory();
+        try
+        {
+            Directory.SetCurrentDirectory(tmp);
+            StaticFileConfig.Configure(app, settings);
+        }
+        finally { Directory.SetCurrentDirectory(originalDirectory); }
         app.UseAuthentication();
         app.UseAuthorization();
         await app.StartAsync();

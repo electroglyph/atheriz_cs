@@ -46,19 +46,35 @@ public static class CheckpointWriter
         bool atomic = DbWriteGate.TryEnter(TimeSpan.FromSeconds(30));
         if (!atomic)
             AtherizLogger.LogWarning($"checkpoint {caller}: gate busy; saving without atomic transaction (journal still detects).");
-        CheckpointJournal.MarkDirty(savePath);
         try
         {
+            CheckpointJournal.MarkDirty(savePath);
             using var db = AtherizDbContextFactory.CreateForSettings(settings);
             db.Database.EnsureCreated();
             if (atomic)
             {
-                using var tx = db.Database.BeginTransaction();
-                RunSections(db, failures, caller, map, nodes, time, includeTime, forceNodes);
-                if (failures.Count == 0) tx.Commit();
-                // !ok: dispose uncommitted = rollback; the journal stays dirty.
+                List<(Action? Commit, Action? Rollback)> actions = [];
+                db.CheckpointActions = actions;
+                bool committed = false;
+                try
+                {
+                    using var tx = db.Database.BeginTransaction();
+                    RunSections(db, failures, caller, map, nodes, time, includeTime, forceNodes);
+                    if (failures.Count == 0)
+                    {
+                        tx.Commit();
+                        committed = true;
+                    }
+                }
+                finally
+                {
+                    foreach (var (commit, rollback) in actions)
+                        RunSection(db, failures, caller, committed ? "acknowledge" : "restore",
+                            _ => (committed ? commit : rollback)?.Invoke());
+                }
             }
             else RunSections(db, failures, caller, map, nodes, time, includeTime, forceNodes);
+            if (failures.Count == 0) CheckpointJournal.MarkClean(savePath);
         }
         catch (Exception ex)
         {
@@ -68,7 +84,6 @@ public static class CheckpointWriter
         finally { if (atomic) DbWriteGate.Exit(); }
         sw.Stop();
         AtherizLogger.LogInformation($"checkpoint {caller} held the gate {sw.Elapsed.TotalMilliseconds} milliseconds ({failures.Count} failures).");
-        if (failures.Count == 0) CheckpointJournal.MarkClean(savePath);
         return failures;
     }
 

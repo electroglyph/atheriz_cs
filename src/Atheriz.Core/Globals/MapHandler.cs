@@ -213,7 +213,10 @@ public class MapHandler
                     var row = ctx.MapData.Find(key.Area, key.Z);
                     if (row is not null) ctx.MapData.Remove(row);
                 }
-            }, onRollback: RestoreCleared);
+            }, onRollback: RestoreCleared, onCommit: () =>
+            {
+                using (WriteScope()) { _removedSinceSave.ExceptWith(deletes); }
+            });
         }
         catch (Exception ex)
         {
@@ -223,12 +226,6 @@ public class MapHandler
             AtherizLogger.LogWarning($"database closed; skipping map save: {ex.Message}");
             RestoreCleared();
             return;
-        }
-        // Success path only (every failure path above returns or throws):
-        // the tombstoned rows are now gone from the DB.
-        if (deletes.Count > 0)
-        {
-            using (WriteScope()) { _removedSinceSave.ExceptWith(deletes); }
         }
     }
 

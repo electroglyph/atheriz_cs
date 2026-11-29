@@ -1,3 +1,6 @@
+using Atheriz.Core;
+using Atheriz.Core.Globals;
+using Atheriz.Core.Objects;
 using Atheriz.Core.Settings;
 using Atheriz.Core.Utils;
 using Atheriz.Server.Cli;
@@ -322,17 +325,38 @@ public class ServerRegressionTests
         Assert.Contains("caller is null", src);
     }
 
-    // the open queue orders nodes by integer F priority (CompareTo agrees:
-    // both order by F alone, heapq __lt__ parity); no sequence tiebreak fields.
     [Fact]
-    public void PathfindQueue_UsesNodeComparer()
+    public void Pathfind_PrefersFewerExitsWhenLinksSkipCoordinates()
     {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Utils", "Pathfind.cs");
-        Assert.DoesNotContain("_seq", src);
-        Assert.DoesNotContain("_nextSeq", src);
-        Assert.Contains("PriorityQueue<PathNode, int>", src);
-        var node = SourceScan.Read("src", "Atheriz.Core", "Utils", "PathNode.cs");
-        Assert.Contains("F.CompareTo(other.F)", node);
+        using var env = GlobalTestEnv.Enter();
+        var handler = new NodeHandler(autoLoad: false);
+        NodeHandler.SetCurrent(handler);
+        var area = new NodeArea("Trial");
+        var grid = new NodeGrid("Trial", 0);
+        Node AddNode(int x, int y)
+        {
+            var node = new Node(new Coord("Trial", x, y, 0));
+            grid.AddNode(node);
+            return node;
+        }
+
+        var start = AddNode(0, 0);
+        var shortcut = AddNode(0, 1);
+        var first = AddNode(97, 0);
+        var second = AddNode(98, 0);
+        var third = AddNode(99, 0);
+        var goal = AddNode(100, 0);
+        start.AddLink(new NodeLink("shortcut", shortcut.Coord));
+        shortcut.AddLink(new NodeLink("finish", goal.Coord));
+        start.AddLink(new NodeLink("long way", first.Coord));
+        first.AddLink(new NodeLink("east", second.Coord));
+        second.AddLink(new NodeLink("east", third.Coord));
+        third.AddLink(new NodeLink("east", goal.Coord));
+        area.AddGrid(grid);
+        handler.AddArea(area);
+
+        Assert.Equal([start.Coord, shortcut.Coord, goal.Coord],
+            Pathfind.FindPath(start.Coord, goal.Coord, handler, maxIterations: 100));
     }
 
     // unbounded/negative limits must fail validation.

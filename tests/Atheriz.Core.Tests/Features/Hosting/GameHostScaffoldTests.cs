@@ -1,3 +1,4 @@
+using Atheriz.Core.Tests.Features.Regression;
 using Atheriz.Core.Tests;
 using Atheriz.Server.Infrastructure;
 
@@ -24,13 +25,10 @@ public class GameHostScaffoldTests
         {
             Assert.True(GameTemplateGenerator.CreateGameFolder(folder, "hostgame", overwrite: true));
             var cmd = File.ReadAllText(Path.Combine(folder, "atheriz.cmd"));
-            var hostAt = cmd.IndexOf("set \"HOST_DLL=", StringComparison.Ordinal);
-            Assert.True(hostAt >= 0);
-            var tail = cmd.IndexOf("No host binary yet", hostAt, StringComparison.Ordinal);
-            Assert.True(tail > hostAt);
-            var block = cmd[hostAt..tail];
-            Assert.DoesNotContain("exit /b %errorlevel%", block, StringComparison.Ordinal);
-            Assert.Contains("if errorlevel 1", block, StringComparison.Ordinal);
+            var hostDispatch = SourceScan.Region(cmd, ":run_host\r\n");
+            int run = hostDispatch.IndexOf("dotnet ", StringComparison.Ordinal);
+            int exit = hostDispatch.IndexOf("exit /b %errorlevel%", StringComparison.Ordinal);
+            Assert.True(run >= 0 && exit > run, hostDispatch);
         }
         finally
         {
@@ -144,7 +142,7 @@ public class GameHostScaffoldTests
             Assert.Contains("on the engine", sh, StringComparison.Ordinal);
 
             var cmd = File.ReadAllText(Path.Combine(folder, "atheriz.cmd"));
-            Assert.Contains("NEEDS_HOST", cmd, StringComparison.Ordinal);
+            Assert.Contains("goto :host_required", cmd, StringComparison.Ordinal);
             Assert.Contains("on the engine", cmd, StringComparison.Ordinal);
 
             var ps1 = File.ReadAllText(Path.Combine(folder, "atheriz.ps1"));

@@ -112,17 +112,18 @@ public class LauncherChangeDirectoryTests
         {
             // Stub launcher: creates exactly the folder the test names via
             // STUB_DIR, so the wrapper's own parse-and-cd is what is pinned.
+            File.Copy(Path.Combine(root, "atheriz.fish"), Path.Combine(tmp, "atheriz.fish"));
             var stub = Path.Combine(tmp, "atheriz.sh");
             await File.WriteAllTextAsync(stub, "#!/usr/bin/env bash\nmkdir -p \"$STUB_DIR\"\nexit \"${STUB_EXIT:-0}\"\n");
             File.SetUnixFileMode(stub, UnixFileMode.UserExecute | UnixFileMode.UserRead | UnixFileMode.UserWrite);
 
-            var landed = await FishPwdAsync(root, tmp, ["new", "fished"], Path.Combine(tmp, "fished"));
+            var landed = await FishPwdAsync(tmp, tmp, ["new", "fished"], Path.Combine(tmp, "fished"));
             Assert.Equal(Path.Combine(tmp, "fished"), landed);
 
-            var flagged = await FishPwdAsync(root, tmp, ["new", "--port", "1234", "--telnet-port", "5678", "flagfish"], Path.Combine(tmp, "flagfish"));
+            var flagged = await FishPwdAsync(tmp, tmp, ["new", "--port", "1234", "--telnet-port", "5678", "flagfish"], Path.Combine(tmp, "flagfish"));
             Assert.Equal(Path.Combine(tmp, "flagfish"), flagged);
 
-            var failed = await FishFailPwdAsync(root, tmp, ["new", "doomed"]);
+            var failed = await FishFailPwdAsync(tmp, tmp, ["new", "doomed"]);
             Assert.Equal(tmp, failed);
         }
         finally { try { Directory.Delete(tmp, recursive: true); } catch { } }

@@ -51,10 +51,13 @@ REM pasted into the command text: quotes, %, !, & and spaces in the repo
 REM path stay harmless.
 set "HASH_SRC_DIR=%WEBCLIENT_DIR%\src"
 set "HASH_FONTS_DIR=%WEBCLIENT_DIR%\fonts"
+set "HASH_PUBLIC_DIR=%WEBCLIENT_DIR%\public"
+set "HASH_DRAW_HTML=%WEBCLIENT_DIR%\index.html"
+set "HASH_TERMINAL_HTML=%WEBCLIENT_DIR%\webclient\index.html"
 set "HASH_VITE_CONFIG=%WEBCLIENT_DIR%\vite.config.ts"
 set "HASH_PACKAGE_JSON=%WEBCLIENT_DIR%\package.json"
 set "SRC_HASH="
-for /f "delims=" %%h in ('powershell -NoProfile -Command "$hash=''; $files=@(Get-Item -LiteralPath $env:HASH_VITE_CONFIG, $env:HASH_PACKAGE_JSON -ErrorAction SilentlyContinue; Get-ChildItem -LiteralPath $env:HASH_SRC_DIR, $env:HASH_FONTS_DIR -Recurse -File -ErrorAction SilentlyContinue) | Sort-Object FullName; $sha=[System.Security.Cryptography.SHA256]::Create(); foreach($f in $files){ $bytes=[System.IO.File]::ReadAllBytes($f.FullName); $null=$sha.TransformBlock($bytes,0,$bytes.Length,$null,$null)}; $sha.TransformFinalBlock([byte[]]::new(0),0,0) | Out-Null; [System.BitConverter]::ToString($sha.Hash).Replace('-','').ToLower()"') do set "SRC_HASH=%%h"
+for /f "delims=" %%h in ('powershell -NoProfile -Command "$hash=''; $files=@(Get-Item -LiteralPath $env:HASH_VITE_CONFIG, $env:HASH_PACKAGE_JSON, $env:HASH_DRAW_HTML, $env:HASH_TERMINAL_HTML -ErrorAction SilentlyContinue; Get-ChildItem -LiteralPath $env:HASH_SRC_DIR, $env:HASH_FONTS_DIR, $env:HASH_PUBLIC_DIR -Recurse -File -ErrorAction SilentlyContinue) | Sort-Object FullName; $sha=[System.Security.Cryptography.SHA256]::Create(); foreach($f in $files){ $bytes=[System.IO.File]::ReadAllBytes($f.FullName); $null=$sha.TransformBlock($bytes,0,$bytes.Length,$null,$null)}; $sha.TransformFinalBlock([byte[]]::new(0),0,0) | Out-Null; [System.BitConverter]::ToString($sha.Hash).Replace('-','').ToLower()"') do set "SRC_HASH=%%h"
 
 if "%SRC_HASH%"=="" (
   echo error: failed to compute webclient/src hash 1>&2

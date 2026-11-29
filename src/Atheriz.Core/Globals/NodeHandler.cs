@@ -707,6 +707,12 @@ public partial class NodeHandler
             }, onRollback: () =>
             {
                 RestoreSaveFlags(handlerWas, transWas, doorsWas, clearedAreas, clearedGrids, clearedNodes);
+            }, onCommit: () =>
+            {
+                MarkHandlerClean();
+                ClearDeletesLocked(Lock, _removedAreas, areaDeletes);
+                ClearDeletesLocked(Lock2, _removedTrans, transDeletes);
+                ClearDeletesLocked(Lock3, _removedDoors, doorDeletes);
             });
         }
         catch (Exception ex)
@@ -721,11 +727,5 @@ public partial class NodeHandler
             RestoreSaveFlags(handlerWas, transWas, doorsWas, clearedAreas, clearedGrids, clearedNodes);
             return;
         }
-        MarkHandlerClean();
-        // Success path only (every failure path above returns or throws):
-        // the tombstoned rows are now gone from the DB.
-        ClearDeletesLocked(Lock, _removedAreas, areaDeletes);
-        ClearDeletesLocked(Lock2, _removedTrans, transDeletes);
-        ClearDeletesLocked(Lock3, _removedDoors, doorDeletes);
     }
 }

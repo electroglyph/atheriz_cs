@@ -51,7 +51,7 @@ compute_src_hash() {
   # (content-hashed asset names) and the static fonts/ copy, so a font-only
   # change must invalidate the hash too.
   # Excludes gfonts (output, not input) and dist/node_modules
-  find "$WEBCLIENT_DIR/src" "$WEBCLIENT_DIR/fonts" "$WEBCLIENT_DIR/vite.config.ts" "$WEBCLIENT_DIR/package.json" "$WEBCLIENT_DIR/package-lock.json" "$WEBCLIENT_DIR/tsconfig.json" \
+  find "$WEBCLIENT_DIR/src" "$WEBCLIENT_DIR/fonts" "$WEBCLIENT_DIR/public" "$WEBCLIENT_DIR/index.html" "$WEBCLIENT_DIR/webclient/index.html" "$WEBCLIENT_DIR/vite.config.ts" "$WEBCLIENT_DIR/package.json" "$WEBCLIENT_DIR/package-lock.json" "$WEBCLIENT_DIR/tsconfig.json" \
     -type f -print0 2>/dev/null | sort -z | xargs -0 sha256sum 2>/dev/null | sha256sum | cut -d' ' -f1
 }
 

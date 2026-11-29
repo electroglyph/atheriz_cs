@@ -18,6 +18,9 @@ public static class DbTransactionHelper
     /// Mirrors Python <c>with db.lock: BEGIN TRANSACTION ... COMMIT/ROLLBACK</c>.
     /// </summary>
     public static void WithGateAndTransaction(AtherizDbContext db, Action<AtherizDbContext> work, Action? onRollback = null)
+        => WithGateAndTransaction(db, work, onRollback, onCommit: null);
+
+    internal static void WithGateAndTransaction(AtherizDbContext db, Action<AtherizDbContext> work, Action? onRollback, Action? onCommit)
     {
         // Ambient-transaction re-entrancy: a caller that already opened a transaction
         // on this context (e.g. InitialSetup's single-transaction seed) runs inline —
@@ -36,6 +39,11 @@ public static class DbTransactionHelper
             {
                 work(db);
                 db.SaveChanges();
+                if (db.CheckpointActions is { } actions)
+                {
+                    if (onCommit is not null || onRollback is not null) actions.Add((onCommit, onRollback));
+                }
+                else onCommit?.Invoke();
             }
             catch
             {
@@ -66,7 +74,6 @@ public static class DbTransactionHelper
                     work(db);
                     db.SaveChanges();
                     tx.Commit();
-                    return;
                 }
                 catch (Exception ex) when (attempt < maxAttempts && IsBusyConflict(ex))
                 {
@@ -77,6 +84,7 @@ public static class DbTransactionHelper
                     // of a clean retry. work() re-fetches everything via Find.
                     db.ChangeTracker.Clear();
                     AtherizLogger.LogDebug($"Suppressed DbTransactionHelper.WithGateAndTransaction SQLITE_BUSY retry {attempt}: {ex.Message}", "DbTransactionHelper");
+                    continue;
                 }
                 catch
                 {
@@ -84,6 +92,8 @@ public static class DbTransactionHelper
                     try { onRollback?.Invoke(); } catch (Exception) { }
                     throw;
                 }
+                onCommit?.Invoke();
+                return;
             }
         }
         finally

@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 using Atheriz.Core.Commands.LoggedIn;
 using Atheriz.Core.Globals;
@@ -407,6 +408,50 @@ public sealed class PersistRecommendationsTests
         Assert.True(CheckpointJournal.IsDirty(actual));
         using var db = AtherizDbContextFactory.CreateForTests(actual);
         Assert.Null(db.Objects.Find(obj.Id));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Checkpoint_RetryPersistsPendingObjectsAfterRollback(bool failAtCommit)
+    {
+        using var env = GlobalTestEnv.Enter();
+        var settings = new AtherizSettings { SavePath = env.TempPath };
+        var map = new MapHandler(settings, autoLoad: false);
+        var nodes = new NodeHandler(settings, autoLoad: false);
+        var time = new GameTime(settings, autoLoad: false);
+        var renamed = GameObject.Create("old checkpoint name");
+        var removed = GameObject.Create("remove on retry");
+        ObjectRegistry.AddObject(renamed);
+        ObjectRegistry.AddObject(removed);
+        List<CheckpointWriter.SectionFailure> Save() => CheckpointWriter.WriteCheckpoint(settings, "retry", map, nodes, time);
+
+        Assert.Empty(Save());
+        renamed.Name = "new checkpoint name";
+        removed.Delete();
+        time.Ticks = 41;
+        using (var db = AtherizDbContextFactory.CreateForTests(env.TempPath))
+        {
+            if (failAtCommit)
+            {
+                db.Database.ExecuteSqlRaw("CREATE TABLE retry_parent (id INTEGER PRIMARY KEY)");
+                db.Database.ExecuteSqlRaw("CREATE TABLE retry_child (id INTEGER REFERENCES retry_parent(id) DEFERRABLE INITIALLY DEFERRED)");
+                db.Database.ExecuteSqlRaw("CREATE TRIGGER fail_clock AFTER UPDATE ON gametime BEGIN INSERT INTO retry_child VALUES (1); END");
+            }
+            else
+            {
+                db.Database.ExecuteSqlRaw("CREATE TRIGGER fail_clock BEFORE UPDATE ON gametime BEGIN SELECT RAISE(ABORT, 'clock rejected'); END");
+            }
+        }
+
+        Assert.Single(Save());
+        using (var db = AtherizDbContextFactory.CreateForTests(env.TempPath))
+            db.Database.ExecuteSqlRaw("DROP TRIGGER fail_clock");
+        Assert.Empty(Save());
+
+        using var persisted = AtherizDbContextFactory.CreateForTests(env.TempPath);
+        Assert.Contains(renamed.Name, persisted.Objects.Find(renamed.Id)!.Data);
+        Assert.Null(persisted.Objects.Find(removed.Id));
     }
 
     [Fact]

@@ -59,19 +59,31 @@ public static class WebDeployer
             return 1;
         }
         var staticRoot = Path.Combine(gameWebRoot, "static");
-        Directory.CreateDirectory(staticRoot);
+        var landing = Path.Combine(Path.GetFullPath(gameWebRoot), "templates", "index.html");
+        var pendingLanding = landing + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
+            if (Directory.Exists(landing))
+                throw new IOException($"Landing template destination is a directory: {landing}");
+            CopyFile(engineTemplateFile, pendingLanding);
+            Directory.CreateDirectory(staticRoot);
             if (clean)
                 CleanGeneratedOutput(staticRoot);
             StageDist(distRoot, fontsDir, staticRoot, log);
+            File.Move(pendingLanding, landing, overwrite: true);
+            log.WriteLine($"  landing:  {landing}");
         }
         catch (Exception ex)
         {
             err.WriteLine($"error: {ex.Message}");
             return 1;
         }
-        SyncLandingTemplate(engineTemplateFile, gameWebRoot, log);
+        finally
+        {
+            try { File.Delete(pendingLanding); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
         return 0;
     }
 

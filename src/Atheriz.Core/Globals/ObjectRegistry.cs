@@ -626,7 +626,11 @@ public static class ObjectRegistry
                 // no live row written above carries a tombstoned id.
                 if (tombstones.Count > 0)
                     ctx.Objects.Where(o => tombstones.Contains(o.Id)).ExecuteDelete();
-            }, onRollback: () => Restore(pending.Select(p => p.obj)));
+            }, onRollback: () =>
+            {
+                RestoreTombstones();
+                Restore(pending.Select(entry => entry.obj));
+            });
         }
         catch (Exception ex)
         {

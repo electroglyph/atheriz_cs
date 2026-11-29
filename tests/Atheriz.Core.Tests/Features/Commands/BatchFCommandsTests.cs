@@ -143,11 +143,12 @@ public class BatchFCommandsTests
     }
 
     [Fact]
-    public void Reset_CompletesAndReports()
+    public async Task Reset_CompletesAndReports()
     {
         using var env = GlobalTestEnv.Enter();
         var hero = PortedHelpers.MakeCaller("BatchFSuper", Privilege.Admin);
         Run(hero, "reset");
+        await PortedHelpers.WaitAsync(() => hero.PeekMessages().Any(message => message.Contains("Reset complete")), 10000);
         var messages = hero.PeekMessages();
         Assert.True(messages.Count >= 2);
         Assert.Contains(messages, m => m.Contains("Reset complete"));

@@ -16,17 +16,24 @@ __atheriz_land_in_new_game() {
   # Flags and flag values are skipped; the first bare token wins.
   shift
   __atheriz_landed_dir=""
-  __atheriz_skip=0
-  __atheriz_a=""
+  local __atheriz_a __atheriz_skip="" __atheriz_literal=0
   for __atheriz_a in "$@"; do
-    if [ $__atheriz_skip -eq 1 ]; then __atheriz_skip=0; continue; fi
-    case "$__atheriz_a" in
-      --port|-p|--host|--telnet-port) __atheriz_skip=1 ;;
-      -*) ;;
-      *) __atheriz_landed_dir="$__atheriz_a"; break ;;
-    esac
+    if [ "$__atheriz_skip" = value ]; then __atheriz_skip=""; continue; fi
+    if [ "$__atheriz_skip" = bool ]; then
+      __atheriz_skip=""
+      case "$__atheriz_a" in [Tt][Rr][Uu][Ee]|[Ff][Aa][Ll][Ss][Ee]) continue ;; esac
+    fi
+    if [ "$__atheriz_literal" = 0 ]; then
+      case "$__atheriz_a" in
+        --help|-h|'-?'|'/h'|'/?') __atheriz_landed_dir=""; return ;;
+        --) __atheriz_literal=1; continue ;;
+        --port|-p|--host|--telnet-port) __atheriz_skip=value; continue ;;
+        --overwrite|--force|--foreground|-f) __atheriz_skip=bool; continue ;;
+        -*) continue ;;
+      esac
+    fi
+    if [ -z "$__atheriz_landed_dir" ]; then __atheriz_landed_dir="$__atheriz_a"; fi
   done
-  unset __atheriz_a __atheriz_skip || true
   if [ -n "$__atheriz_landed_dir" ] && [ -d "$__atheriz_landed_dir" ]; then cd -- "$__atheriz_landed_dir" 2>/dev/null || true; fi
 }
 __atheriz_saw_foreground() {
@@ -65,9 +72,9 @@ if [ -n "${BASH_SOURCE:-}" ] && [ "${BASH_SOURCE[0]}" != "$0" ]; then
   __atheriz_me="${BASH_SOURCE[0]}"
   __atheriz_sh=bash
 elif [ -n "${ZSH_VERSION:-}" ]; then
-  __atheriz_me="$(eval 'echo ${(%):-%x}')"
-  __atheriz_sh=zsh
-  if [ "$__atheriz_me" = "$0" ]; then __atheriz_me=""; fi
+  __atheriz_me="$(eval 'print -r -- ${(%):-%x}')"
+  __atheriz_sh=bash
+  case "${ZSH_EVAL_CONTEXT:-}" in *:file) ;; *) __atheriz_me="" ;; esac
 else
   __atheriz_me=""
   __atheriz_sh=bash
@@ -160,7 +167,7 @@ web_src_stale() {
   [ -f "$SRC_HASH_FILE" ] || return 0
   [ -f "$WWWROOT/atheriz_draw/index.html" ] || return 0
   local current stored
-  current=$(find "$WEBCLIENT_DIR/src" "$WEBCLIENT_DIR/fonts" "$WEBCLIENT_DIR/vite.config.ts" "$WEBCLIENT_DIR/package.json" \
+  current=$(find "$WEBCLIENT_DIR/src" "$WEBCLIENT_DIR/fonts" "$WEBCLIENT_DIR/public" "$WEBCLIENT_DIR/index.html" "$WEBCLIENT_DIR/webclient/index.html" "$WEBCLIENT_DIR/vite.config.ts" "$WEBCLIENT_DIR/package.json" \
     "$WEBCLIENT_DIR/package-lock.json" "$WEBCLIENT_DIR/tsconfig.json" \
     -type f -print0 2>/dev/null | sort -z | xargs -0 sha256sum 2>/dev/null | sha256sum | cut -d' ' -f1)
   stored=$(tr -d '[:space:]' <"$SRC_HASH_FILE")

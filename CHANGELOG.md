@@ -4,6 +4,16 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.53.0.2] - 2026-11-29
+
+### Engine
+
+- Failed checkpoints preserve pending world changes and deletions for retry. An earlier successful save cannot clear a later failure from the checkpoint journal.
+- Pathfinding chooses the fewest exits, including routes with distant room links.
+- Web deployment detects stale entry bundles and checks the landing-page destination before replacing static files.
+- Launcher help preserves the calling directory. Shell launchers resolve their own paths, and Windows launchers use the intended game host and return its status.
+- Incremental web builds track both HTML entry pages and public assets.
+
 ## [0.53.0.1] - 2026-11-29
 
 ### Engine

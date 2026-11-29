@@ -83,7 +83,7 @@ function Get-WebclientSrcHash {
     if ($null -ne $ps51) {
         $env:ATHERIZ_HASH_DIR = $WebclientDir
         try {
-            $out = @( & powershell -NoProfile -Command "`$files=@(Get-Item -LiteralPath (`$env:ATHERIZ_HASH_DIR + '\vite.config.ts'), (`$env:ATHERIZ_HASH_DIR + '\package.json') -ErrorAction SilentlyContinue; Get-ChildItem -LiteralPath (`$env:ATHERIZ_HASH_DIR + '\src'), (`$env:ATHERIZ_HASH_DIR + '\fonts') -Recurse -File -ErrorAction SilentlyContinue | Sort-Object FullName); `$sha=[System.Security.Cryptography.SHA256]::Create(); foreach(`$f in `$files){ `$bytes=[System.IO.File]::ReadAllBytes(`$f.FullName); `$null=`$sha.TransformBlock(`$bytes,0,`$bytes.Length,`$null,`$null)}; `$sha.TransformFinalBlock([byte[]]::new(0),0,0) | Out-Null; [System.BitConverter]::ToString(`$sha.Hash).Replace('-','').ToLower()" 2>$null )
+            $out = @( & powershell -NoProfile -Command "`$files=@(Get-Item -LiteralPath (`$env:ATHERIZ_HASH_DIR + '\vite.config.ts'), (`$env:ATHERIZ_HASH_DIR + '\package.json'), (`$env:ATHERIZ_HASH_DIR + '\index.html'), (`$env:ATHERIZ_HASH_DIR + '\webclient\index.html') -ErrorAction SilentlyContinue; Get-ChildItem -LiteralPath (`$env:ATHERIZ_HASH_DIR + '\src'), (`$env:ATHERIZ_HASH_DIR + '\fonts'), (`$env:ATHERIZ_HASH_DIR + '\public') -Recurse -File -ErrorAction SilentlyContinue | Sort-Object FullName); `$sha=[System.Security.Cryptography.SHA256]::Create(); foreach(`$f in `$files){ `$bytes=[System.IO.File]::ReadAllBytes(`$f.FullName); `$null=`$sha.TransformBlock(`$bytes,0,`$bytes.Length,`$null,`$null)}; `$sha.TransformFinalBlock([byte[]]::new(0),0,0) | Out-Null; [System.BitConverter]::ToString(`$sha.Hash).Replace('-','').ToLower()" 2>$null )
             $childOk = ($LASTEXITCODE -eq 0)
         }
         finally {
@@ -101,6 +101,9 @@ function Get-WebclientSrcHash {
     $inputs = @(
         (Join-Path $WebclientDir 'src'),
         (Join-Path $WebclientDir 'fonts'),
+        (Join-Path $WebclientDir 'public'),
+        (Join-Path $WebclientDir 'index.html'),
+        (Join-Path $WebclientDir 'webclient/index.html'),
         (Join-Path $WebclientDir 'vite.config.ts'),
         (Join-Path $WebclientDir 'package.json')
     )
@@ -248,22 +251,24 @@ function Move-ToNewGame {
         return
     }
     $valueFlags = @('--port', '-p', '--host', '--telnet-port')
-    $skip = $false
+    $booleanFlags = @('--overwrite', '--force', '--foreground', '-f')
+    $skip = ''
     $dir = ''
+    $literal = $false
     foreach ($a in $ServerArgs[1..($ServerArgs.Count - 1)]) {
-        if ($skip) {
-            $skip = $false
-            continue
+        if ($skip -eq 'value') { $skip = ''; continue }
+        if ($skip -eq 'bool') {
+            $skip = ''
+            if ($a -in @('true', 'false')) { continue }
         }
-        if ($a -in $valueFlags) {
-            $skip = $true
-            continue
+        if (-not $literal) {
+            if ($a -in @('--help', '-h', '-?', '/h', '/?')) { return }
+            if ($a -eq '--') { $literal = $true; continue }
+            if ($a -in $valueFlags) { $skip = 'value'; continue }
+            if ($a -in $booleanFlags) { $skip = 'bool'; continue }
+            if ($a.StartsWith('-')) { continue }
         }
-        if ($a.StartsWith('-')) {
-            continue
-        }
-        $dir = $a
-        break
+        if ($dir -eq '') { $dir = $a }
     }
     if (($dir -ne '') -and (Test-Path $dir -PathType Container)) {
         Set-Location $dir

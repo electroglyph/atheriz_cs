@@ -68,7 +68,7 @@ public static class WebclientBuilder
 
     /// <summary>
     /// True when dist/ is missing its bundles or any watched source is newer
-    /// than the newest dist output. Watched: src/**, public/**, configs and
+    /// than the built entry bundles. Watched: src/**, public/**, configs and
     /// entry pages; node_modules and dist itself are never inputs.
     /// </summary>
     public static bool DistIsStale(string webclientRoot, out string reason)
@@ -78,16 +78,16 @@ public static class WebclientBuilder
         {
             var dist = Path.Combine(webclientRoot, "dist");
             var assets = Path.Combine(dist, "assets");
-            if (!Directory.Exists(assets)
-                || Directory.GetFiles(assets, "webclient-*.js").Length == 0)
+            string[] terminalBundles = Directory.Exists(assets)
+                ? Directory.GetFiles(assets, "webclient-*.js")
+                : [];
+            if (terminalBundles.Length == 0)
             {
                 reason = "no built webclient bundle";
                 return true;
             }
-            var distNewest = Directory.GetFiles(dist, "*", SearchOption.AllDirectories)
-                .Select(f => File.GetLastWriteTimeUtc(f))
-                .DefaultIfEmpty(DateTime.MinValue)
-                .Max();
+            var bundleTime = terminalBundles.Concat(Directory.EnumerateFiles(assets, "draw-*.js"))
+                .Min(File.GetLastWriteTimeUtc);
             string? newer = null;
             void Scan(string dir)
             {
@@ -97,7 +97,7 @@ public static class WebclientBuilder
                     var rel = Path.GetRelativePath(webclientRoot, f);
                     if (rel.StartsWith("node_modules", StringComparison.Ordinal)
                         || rel.StartsWith("dist", StringComparison.Ordinal)) continue;
-                    if (File.GetLastWriteTimeUtc(f) > distNewest)
+                    if (File.GetLastWriteTimeUtc(f) > bundleTime)
                     {
                         newer = rel;
                         return;
@@ -114,10 +114,10 @@ public static class WebclientBuilder
             {
                 if (newer is not null) break;
                 var f = Path.Combine(webclientRoot, name);
-                if (File.Exists(f) && File.GetLastWriteTimeUtc(f) > distNewest) newer = name;
+                if (File.Exists(f) && File.GetLastWriteTimeUtc(f) > bundleTime) newer = name;
             }
             var entry = Path.Combine(webclientRoot, "webclient", "index.html");
-            if (newer is null && File.Exists(entry) && File.GetLastWriteTimeUtc(entry) > distNewest)
+            if (newer is null && File.Exists(entry) && File.GetLastWriteTimeUtc(entry) > bundleTime)
                 newer = Path.Combine("webclient", "index.html");
             if (newer is not null)
             {
