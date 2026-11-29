@@ -6,6 +6,9 @@ import { Color } from '../types';
 // but is distinctive enough for our parser to detect.
 export const LAYER_BOUNDARY_MARKER = '\x1b[s\x1b[u\x1b[s\x1b[u\x1b[s\x1b[u';
 
+// The terminal plays the correction pass. The editor imports the layers above it.
+export const COMPOSITE_PLAYBACK_MARKER = '\x1b[s\x1b[s\x1b[u\x1b[u\x1b[s\x1b[u';
+
 export class AnsiExporter {
     public static export(state: CanvasState): string {
         const { layers } = state;
@@ -84,6 +87,7 @@ export class AnsiExporter {
         // we only emit cursor jumps and ANSI sequences for non-transparent cells.
         // Layers with no visible content emit no boundary marker at all, so an
         // empty overlay round-trips to zero bytes instead of a stray marker.
+        const corrections = new Set<number>();
         for (let li = 1; li < layers.length; li++) {
             const layer = layers[li];
             if (!layer.visible) continue;
@@ -98,10 +102,8 @@ export class AnsiExporter {
                 }
             }
             if (!hasContent) continue;
-            out += LAYER_BOUNDARY_MARKER;
+            out += LAYER_BOUNDARY_MARKER + '\x1b[0m';
 
-            currentFg = null;
-            currentBg = null;
             currentStyle = { bold: false, italic: false, underline: false };
 
             for (let r = 0; r < height; r++) {
@@ -115,22 +117,15 @@ export class AnsiExporter {
                     out += `\x1b[${r + 1};${c + 1}H`;
 
                     if (hasBg) {
-                        out += `\x1b[48;2;${cell.bg[0]};${cell.bg[1]};${cell.bg[2]}m`;
-                        currentBg = cell.bg;
-                    } else if (hasChar) {
-                        const composite = state.getCompositeCell(c + b.col, r + b.row);
-                        const underlyingBg: Color = composite ? composite.bg : [0, 0, 0];
-                        const bgChanged = !currentBg || currentBg[0] !== underlyingBg[0] || currentBg[1] !== underlyingBg[1] || currentBg[2] !== underlyingBg[2];
-                        if (bgChanged) {
-                            out += `\x1b[48;2;${underlyingBg[0]};${underlyingBg[1]};${underlyingBg[2]}m`;
-                            currentBg = underlyingBg;
-                        }
+                        out += `\x1b[48;2;${cell.bg.join(';')}m`;
+                    } else {
+                        out += '\x1b[49m';
                     }
+                    if (!hasChar || !hasBg) corrections.add(r * width + c);
 
                     const char = cell.char || ' ';
                     if (char !== ' ') {
                         out += `\x1b[38;2;${cell.fg[0]};${cell.fg[1]};${cell.fg[2]}m`;
-                        currentFg = cell.fg;
                     }
                     currentStyle = emitStyle(cell, currentStyle);
 
@@ -143,6 +138,18 @@ export class AnsiExporter {
         // reset and NO trailing newline, matching buildCompositeAnsiPreview.
         // detectAnsiDimensions already ignores trailing blank lines, so files
         // saved either way still measure identically.
+        if (corrections.size > 0) {
+            out += COMPOSITE_PLAYBACK_MARKER;
+            for (const index of corrections) {
+                const r = Math.floor(index / width);
+                const c = index % width;
+                const cell = state.getCompositeCell(c + b.col, r + b.row);
+                if (!cell) continue;
+                out += `\x1b[${r + 1};${c + 1}H\x1b[0;38;2;${cell.fg.join(';')};48;2;${cell.bg.join(';')}m`;
+                emitStyle(cell, { bold: false, italic: false, underline: false });
+                out += cell.char || ' ';
+            }
+        }
         out += `\x1b[0m`;
         return out;
     }

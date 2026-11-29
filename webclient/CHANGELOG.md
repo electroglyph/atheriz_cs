@@ -3,6 +3,13 @@
 Webclient (`webclient/`) release notes, split out from the engine `CHANGELOG.md`
 2026-09-25. Versioning follows `webclient/package.json`.
 
+## [1.12.3] - 2026-11-29
+
+- Saving after undo, redo, or a local canvas replacement sends the changes to the server. Room edit history follows its own undo entries when older entries expire.
+- A room move refused during save is surfaced in the editor and the room marker returns to its server position.
+- Color fills preserve text styling, and ANSI exports show the visible composite while retaining editable layers.
+- The map legend fits narrow panes and leaves room for the map. Wide glyphs take their terminal column width when centering and cropping.
+
 ## [1.12.2] - 2026-11-15
 
 - Fixed the maze highlight vanishing on the first run: a path highlight

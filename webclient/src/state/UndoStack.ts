@@ -1,13 +1,18 @@
 import { CanvasState } from './CanvasState';
 
+type UndoEntry = { id: number; state: CanvasState };
+
 export class UndoStack {
     private maxCapacity = 128;
-    private undoStack: CanvasState[] = [];
-    private redoStack: CanvasState[] = [];
+    private undoStack: UndoEntry[] = [];
+    private redoStack: UndoEntry[] = [];
+    private nextId = 1;
+    public lastUndoId: number | undefined;
+    public lastRedoId: number | undefined;
     private currentState: CanvasState | null = null;
     
     private listeners: Set<() => void> = new Set();
-    private pushListeners: Set<() => void> = new Set();
+    private pushListeners: Set<(evictedId?: number) => void> = new Set();
 
     public setCurrentState(state: CanvasState) {
         this.currentState = state;
@@ -17,13 +22,13 @@ export class UndoStack {
      * Should be called BEFORE a modification happens.
      */
     public push(state: CanvasState) {
-        this.undoStack.push(state.clone());
-        if (this.undoStack.length > this.maxCapacity) {
-            this.undoStack.shift();
-        }
+        const id = this.nextId++;
+        this.undoStack.push({ id, state: state.clone() });
+        const evicted = this.undoStack.length > this.maxCapacity ? this.undoStack.shift() : undefined;
         this.redoStack = []; // Clear redo stack on new action
         this.notify();
-        for (const l of this.pushListeners) l();
+        for (const listener of this.pushListeners) listener(evicted?.id);
+        return id;
     }
 
     public canUndo(): boolean {
@@ -41,8 +46,10 @@ export class UndoStack {
     public undo(): CanvasState | null {
         if (!this.canUndo() || !this.currentState) return null;
         
-        this.redoStack.push(this.currentState.clone());
-        const state = this.undoStack.pop()!;
+        const { id, state } = this.undoStack.pop()!;
+        this.redoStack.push({ id, state: this.currentState.clone() });
+        this.lastUndoId = id;
+        this.lastRedoId = undefined;
         this.currentState = state;
         
         this.notify();
@@ -52,8 +59,10 @@ export class UndoStack {
     public redo(): CanvasState | null {
         if (!this.canRedo() || !this.currentState) return null;
         
-        this.undoStack.push(this.currentState.clone());
-        const state = this.redoStack.pop()!;
+        const { id, state } = this.redoStack.pop()!;
+        this.undoStack.push({ id, state: this.currentState.clone() });
+        this.lastUndoId = undefined;
+        this.lastRedoId = id;
         this.currentState = state;
         
         this.notify();
@@ -87,6 +96,8 @@ export class UndoStack {
         this.undoStack = [];
         this.redoStack = [];
         this.currentState = null;
+        this.lastUndoId = undefined;
+        this.lastRedoId = undefined;
         this.notify();
     }
 
@@ -97,7 +108,7 @@ export class UndoStack {
     /** Fired after every push (which also clears the redo stack): lets
      * non-canvas undo journals (e.g. room-exit edits) drop their redo
      * entries in lockstep so stale depths can never false-match. */
-    public onPush(listener: () => void) {
+    public onPush(listener: (evictedId?: number) => void) {
         this.pushListeners.add(listener);
     }
 

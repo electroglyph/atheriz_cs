@@ -27,7 +27,8 @@ export function renderMap(payload: MapPayload, columns: number, rows: number): s
     const mapHeight = lines.length;
     const player = payload.pos;
     const xStart = player && mapWidth > columns
-        ? clamp(player[0] - Math.floor(columns / 2), 0, mapWidth - columns)
+        ? clamp(visibleLength((lines[player[1]] ?? '').slice(0, visualRawIndex(lines[player[1]] ?? '', player[0], false)))
+            - Math.floor(columns / 2), 0, mapWidth - columns)
         : 0;
     const yStart = player && mapHeight > availableRows
         ? clamp(player[1] - Math.floor(availableRows / 2), 0, mapHeight - availableRows)
@@ -66,11 +67,11 @@ function applyBackground(lines: string[], payload: MapPayload): void {
             const color = `\x1b[48;2;${r};${g};${b}m`;
             const start = visualRawIndex(line, x, true);
             const end = visualRawIndex(line, x + 1, false);
-            if (x >= visibleLength(line)) {
+            if (x >= logicalLength(line)) {
                 // A far-off-map coordinate would pad a gigabyte string and throw;
                 // anything past the render window is invisible anyway.
-                if (x - visibleLength(line) > MAX_BACKGROUND_PAD) continue;
-                lines[y] = `${line}${' '.repeat(x - visibleLength(line))}${color} ${RESET}`;
+                if (x - logicalLength(line) > MAX_BACKGROUND_PAD) continue;
+                lines[y] = `${line}${' '.repeat(x - logicalLength(line))}${color} ${RESET}`;
             } else {
                 lines[y] = `${line.slice(0, start)}${color}${line.slice(start, end)}${RESET}${line.slice(end)}`;
             }
@@ -93,10 +94,11 @@ function buildLegend(payload: MapPayload, entries: MapLegendEntry[], columns: nu
         ? [{ symbol: stylePlayerSymbol(stripNonSgrAnsi(payload.symbol)), desc: 'You' }, ...cleanEntries]
         : [...cleanEntries];
     if (legendValues.length === 0) return [];
-    const availableHeight = Math.max(5, Math.floor(rows / 3));
+    if (rows < 5 || columns < 7) return [];
+    const availableHeight = Math.min(rows - 2, Math.max(5, Math.floor(rows / 3)));
     const maxRows = Math.max(1, availableHeight - 2);
     const minColumns = Math.min(legendValues.length, Math.max(1, Math.ceil(legendValues.length / Math.max(1, availableHeight - 2))));
-    const maxWidth = Math.max(1, columns - 4);
+    const maxWidth = columns - 4;
     let chosenColumns = 1;
     let columnWidths = calculateLegendWidths(legendValues, 1, maxWidth);
     for (let candidate = minColumns; candidate >= 1; candidate -= 1) {
@@ -114,7 +116,7 @@ function buildLegend(payload: MapPayload, entries: MapLegendEntry[], columns: nu
         rowCount = Math.ceil(legendValues.length / chosenColumns);
         columnWidths = calculateLegendWidths(legendValues, chosenColumns, maxWidth);
     }
-    const title = stripAnsiBroad(payload.area ?? 'Legend');
+    const title = ansiSubstring(stripAnsiBroad(payload.area ?? 'Legend'), 0, columns - 6).replaceAll(RESET, '');
     const minHeaderWidth = visibleLength(title) + 6;
     let totalWidth = legendWidth(columnWidths, chosenColumns);
     if (totalWidth < minHeaderWidth) {
@@ -315,15 +317,15 @@ function placeVisual(lines: string[], position: [number, number], value: string)
     const [x, y] = position;
     if (y < 0 || y >= lines.length || x < 0) return;
     const line = lines[y] ?? '';
-    if (x >= visibleLength(line)) return;
+    if (x >= logicalLength(line)) return;
     const start = visualRawIndex(line, x, true);
     const end = visualRawIndex(line, x + 1, false);
     lines[y] = `${line.slice(0, start)}${value}${line.slice(end)}`;
 }
 
 function ansiSubstring(value: string, start: number, end: number): string {
-    const rawStart = visualRawIndex(value, start, true);
-    const rawEnd = visualRawIndex(value, end, false);
+    const rawStart = displayRawIndex(value, start, true);
+    const rawEnd = displayRawIndex(value, end, false);
     return rawStart < rawEnd ? `${ansiStateAt(value, rawStart)}${value.slice(rawStart, rawEnd)}${RESET}` : '';
 }
 
@@ -368,8 +370,45 @@ function ansiEnd(value: string, start: number): number {
     return match ? start + match[0].length : value.length;
 }
 
-function visibleLength(value: string): number {
+function logicalLength(value: string): number {
     return [...value.replace(ANSI, '')].length;
+}
+
+function columnWidth(glyph: string): number {
+    if (/^[\p{Mark}\p{Control}\p{Format}]$/u.test(glyph)) return 0;
+    const code = glyph.codePointAt(0)!;
+    // East Asian wide and fullwidth characters occupy two terminal cells.
+    if (code >= 0x1100 && (code <= 0x115f || code === 0x2329 || code === 0x232a
+        || (code >= 0x2e80 && code <= 0xa4cf && code !== 0x303f)
+        || (code >= 0xac00 && code <= 0xd7a3) || (code >= 0xf900 && code <= 0xfaff)
+        || (code >= 0xfe10 && code <= 0xfe19) || (code >= 0xfe30 && code <= 0xfe6f)
+        || (code >= 0xff00 && code <= 0xff60) || (code >= 0xffe0 && code <= 0xffe6)
+        || (code >= 0x20000 && code <= 0x3fffd))) return 2;
+    return 1;
+}
+
+function displayRawIndex(value: string, target: number, roundUp: boolean): number {
+    let column = 0;
+    let index = 0;
+    while (index < value.length) {
+        if (value[index] === '\x1b') {
+            if (!roundUp && column === target) break;
+            index = ansiEnd(value, index);
+            continue;
+        }
+        const next = nextCharIndex(value, index);
+        const width = columnWidth(value.slice(index, next));
+        if (width > 0 && (column >= target || (!roundUp && column + width > target))) break;
+        column += width;
+        index = next;
+    }
+    return index;
+}
+
+function visibleLength(value: string): number {
+    let width = 0;
+    for (const glyph of value.replace(ANSI, '')) width += columnWidth(glyph);
+    return width;
 }
 
 function withReset(value: string): string {

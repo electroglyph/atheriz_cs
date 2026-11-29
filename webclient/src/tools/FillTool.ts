@@ -201,11 +201,9 @@ export class FillTool implements Tool {
             if (col < 0 || col >= ctx.state.width || row < 0 || row >= ctx.state.height) continue;
 
             const existing = layer.cells[row][col];
-            const newCell: Cell = {
-                char: existing.char,
-                fg: [...existing.fg] as Color,
-                bg: [...existing.bg] as Color,
-            };
+            const newCell: Cell = mode === 'brush'
+                ? { char: existing.char, fg: existing.fg, bg: existing.bg }
+                : { ...existing };
 
             if (mode === 'brush') {
                 newCell.char = ctx.appState.selectedChar;
@@ -255,11 +253,7 @@ export class FillTool implements Tool {
             }
 
             const gColor = sampleGradient(stops, t);
-            const newCell: Cell = {
-                char: existing.char,
-                fg: [...existing.fg] as Color,
-                bg: [...existing.bg] as Color,
-            };
+            const newCell: Cell = { ...existing };
 
             const hasChar = existing.char && existing.char.trim() !== '';
             const hasBg = existing.bg[0] !== -1;

@@ -1,7 +1,7 @@
 import { Cell, Color } from '../types';
 import { CanvasState } from '../state/CanvasState';
 import { Terminal } from '@xterm/headless';
-import { LAYER_BOUNDARY_MARKER } from '../export/AnsiExporter';
+import { COMPOSITE_PLAYBACK_MARKER, LAYER_BOUNDARY_MARKER } from '../export/AnsiExporter';
 
 interface XtermCell {
     isFgRGB(): boolean;
@@ -426,7 +426,8 @@ export async function parseAnsiToState(ansiString: string, width: number, height
     state.addLayer('Background', true);
     state.activeLayerIndex = 0;
 
-    const layerChunks = ansiString.split(LAYER_BOUNDARY_MARKER);
+    const [layerData] = ansiString.split(COMPOSITE_PLAYBACK_MARKER, 1);
+    const layerChunks = layerData.split(LAYER_BOUNDARY_MARKER);
 
     for (let li = 0; li < layerChunks.length; li++) {
         if (li > 0) {

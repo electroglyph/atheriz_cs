@@ -284,7 +284,7 @@ async function initApp() {
         renderer.updateState(canvasState);
         // The dialog swaps in a fresh canvas: keep the mapedit session on
         // the live object or save would diff a discarded one.
-        mapEditSession?.rebindCanvas(canvasState);
+        mapEditSession?.rebindCanvas(canvasState, { keepBaseline: true });
         clearRoomEditHistory();
     }, () => metrics, undoStack, (g) => context.onViewportShifted?.(g));
 
@@ -366,13 +366,13 @@ async function initApp() {
     }));
 
     interface ExitJournalEntry {
-        depth: number;
+        undoId: number;
         index: number;
         before: MapExitEdit[];
         after: MapExitEdit[];
     }
     // Ctrl+Z journals for exit edits: each applied op pushes an identical
-    // canvas clone as its checkpoint (depth-keyed) plus an undo entry.
+    // canvas clone as its checkpoint plus an undo entry.
     // The onStateRestore hook below replays the inverse/forward list, so
     // exit edits interleave with paint strokes in one undo history.
     const exitUndo: ExitJournalEntry[] = [];
@@ -393,9 +393,13 @@ async function initApp() {
     // before/after pairs (matched by coords at replay, like creates).
     const deleteUndo: DeleteJournalEntry[] = [];
     const deleteRedo: DeleteJournalEntry[] = [];
-    // A canvas push clears the redo stack: drop exit/create/delete redo
-    // entries in lockstep so a later redo can never false-match a stale depth.
-    undoStack.onPush(() => { exitRedo.length = 0; createRedo.length = 0; deleteRedo.length = 0; });
+    undoStack.onPush((evictedId) => {
+        exitRedo.length = 0;
+        createRedo.length = 0;
+        deleteRedo.length = 0;
+        for (const journal of [exitUndo, createUndo, deleteUndo])
+            if (journal[0]?.undoId === evictedId) journal.shift();
+    });
 
     const cloneExits = (exits: MapExitEdit[]): MapExitEdit[] =>
         exits.map((e) => ({ ...e, aliases: [...e.aliases], coord: [...e.coord] as [string, number, number, number] }));
@@ -459,8 +463,8 @@ async function initApp() {
         const room = rooms[index];
         if (!room || !requireSession()) return;
         const before = cloneExits(room.exits);
-        undoStack.push(canvasState);
-        exitUndo.push({ depth: undoStack.depth, index, before, after: cloneExits(after) });
+        const undoId = undoStack.push(canvasState);
+        exitUndo.push({ undoId, index, before, after: cloneExits(after) });
         exitRedo.length = 0;
         adoptExits(index, after);
         sendExits(room.x, room.y, index, before, after);
@@ -538,7 +542,7 @@ async function initApp() {
     function applyCreateRooms(plan: CreateRoomsPlan): void {
         if (!mapEditSession || !mapPayload || !mapEditOrigin || !requireSession()) return;
         const { created, affected } = splitCreateTargets(plan, rooms);
-        undoStack.push(canvasState);
+        const undoId = undoStack.push(canvasState);
         for (const room of created) rooms.push(room);
         for (const a of affected) {
             const index = findRoomIndex(rooms, a.x, a.y);
@@ -549,7 +553,7 @@ async function initApp() {
             affected: affected.map(({ x, y, before }) => ({ x, y, before })),
         });
         mapEditSession.createRooms(plan.rooms, plan.exits);
-        createUndo.push({ depth: undoStack.depth, created, affected });
+        createUndo.push({ undoId, created, affected });
         createRedo.length = 0;
         syncRoomCells();
         // The squares are rooms now, not a selection: drop the yellow
@@ -819,7 +823,7 @@ async function initApp() {
         // re-appends the journaled copies and restores the before lists.
         // The op pushes a canvas checkpoint so Ctrl+Z restores the batch.
         const stripped = computeStrippedSurvivors(targets, rooms, mapPayload.area, mapPayload.z);
-        undoStack.push(canvasState);
+        const undoId = undoStack.push(canvasState);
         for (const s of stripped) {
             const index = findRoomIndex(rooms, s.x, s.y);
             if (index >= 0) adoptExits(index, s.after);
@@ -833,7 +837,7 @@ async function initApp() {
             removed: removed.map(cloneRoom),
         });
         mapEditSession.deleteRooms(deletes);
-        deleteUndo.push({ depth: undoStack.depth, removed: removed.map(cloneRoom), stripped, deletes });
+        deleteUndo.push({ undoId, removed: removed.map(cloneRoom), stripped, deletes });
         deleteRedo.length = 0;
         roomEditor.setRooms(rooms);
         // Interior deletions are invisible on canvas (neighbors' shared
@@ -1000,6 +1004,14 @@ async function initApp() {
             roomEditor.setRooms(rooms);
             syncRoomCells();
             refreshRoomPanel();
+        } else if (event.type === 'moves_save_denied') {
+            applyAcceptedMoves(rooms, event.moves.map(({ fromX, fromY, toX, toY }) => ({
+                fromX: toX, fromY: toY, toX: fromX, toY: fromY,
+            })));
+            roomEditor.setRooms(rooms);
+            syncRoomCells();
+            refreshRoomPanel();
+            moveDeniedDialog.show(formatMovesDeniedMessage(event.moves));
         } else if (event.type === 'moves_denied') {
             console.warn('Room move denied by server — restoring denied squares.');
             revertOptimisticMoves(event.moves);
@@ -1036,16 +1048,11 @@ async function initApp() {
     const toolbarInst = new Toolbar(appState, undoStack, () => {
         AnsiExporter.download(canvasState, 'art.ans');
     }, (newState: CanvasState) => {
-        // Exit-edit undo/redo replay (depth-keyed against the checkpoint
-        // pushed with each op): a restored canvas at depth-1 of a checkpoint
-        // replays the pre-edit list; at the checkpoint depth it replays the
-        // edit. Either way the replayed list is queued to the server, so
-        // Ctrl+Z genuinely reverts exit edits in history order.
-        const depth = undoStack.depth;
+        // Each world edit follows its own canvas checkpoint through undo and redo.
         const undone = exitUndo.length > 0 ? exitUndo[exitUndo.length - 1] : undefined;
         const undoneCreate = createUndo.length > 0 ? createUndo[createUndo.length - 1] : undefined;
         const undoneDelete = deleteUndo.length > 0 ? deleteUndo[deleteUndo.length - 1] : undefined;
-        if (undone && undone.depth === depth + 1) {
+        if (undone && undone.undoId === undoStack.lastUndoId) {
             exitUndo.pop();
             const room = rooms[undone.index];
             if (room) {
@@ -1055,11 +1062,11 @@ async function initApp() {
                 refreshRoomPanel();
             }
             exitRedo.push(undone);
-        } else if (undoneCreate && undoneCreate.depth === depth + 1) {
+        } else if (undoneCreate && undoneCreate.undoId === undoStack.lastUndoId) {
             createUndo.pop();
             undoCreateRooms(undoneCreate);
             createRedo.push(undoneCreate);
-        } else if (undoneDelete && undoneDelete.depth === depth + 1) {
+        } else if (undoneDelete && undoneDelete.undoId === undoStack.lastUndoId) {
             deleteUndo.pop();
             undoDeleteRooms(undoneDelete);
             deleteRedo.push(undoneDelete);
@@ -1067,7 +1074,7 @@ async function initApp() {
             const redone = exitRedo.length > 0 ? exitRedo[exitRedo.length - 1] : undefined;
             const redoneCreate = createRedo.length > 0 ? createRedo[createRedo.length - 1] : undefined;
             const redoneDelete = deleteRedo.length > 0 ? deleteRedo[deleteRedo.length - 1] : undefined;
-            if (redone && redone.depth === depth) {
+            if (redone && redone.undoId === undoStack.lastRedoId) {
                 exitRedo.pop();
                 const room = rooms[redone.index];
                 if (room) {
@@ -1077,11 +1084,11 @@ async function initApp() {
                     refreshRoomPanel();
                 }
                 exitUndo.push(redone);
-            } else if (redoneCreate && redoneCreate.depth === depth) {
+            } else if (redoneCreate && redoneCreate.undoId === undoStack.lastRedoId) {
                 createRedo.pop();
                 redoCreateRooms(redoneCreate);
                 createUndo.push(redoneCreate);
-            } else if (redoneDelete && redoneDelete.depth === depth) {
+            } else if (redoneDelete && redoneDelete.undoId === undoStack.lastRedoId) {
                 deleteRedo.pop();
                 redoDeleteRooms(redoneDelete);
                 deleteUndo.push(redoneDelete);
@@ -1092,7 +1099,7 @@ async function initApp() {
         renderer.updateState(canvasState);
         layerManager.updateState(canvasState);
         // Undo/redo swaps the canvas object: keep the session bound to it.
-        mapEditSession?.rebindCanvas(canvasState);
+        mapEditSession?.rebindCanvas(canvasState, { keepBaseline: true });
     }, async (fontFamily: string) => {
         await handleFontChange(fontFamily);
     }, () => {
@@ -1237,7 +1244,7 @@ async function initApp() {
             canvasState.applyBatch(batch);
             renderer.updateState(canvasState);
             // Image import replaces the canvas object: rebind the session.
-            mapEditSession?.rebindCanvas(canvasState);
+            mapEditSession?.rebindCanvas(canvasState, { keepBaseline: true });
             clearRoomEditHistory();
         } catch (e) {
             console.error("Failed to load image:", e);
@@ -1291,7 +1298,7 @@ async function initApp() {
                 renderer.updateState(canvasState);
                 layerManager.updateState(canvasState);
                 // ANSI load replaces the canvas object: rebind the session.
-                mapEditSession?.rebindCanvas(canvasState);
+                mapEditSession?.rebindCanvas(canvasState, { keepBaseline: true });
             } catch (err) {
                 console.error('Failed to load ANSI file:', err);
             }
@@ -1349,7 +1356,7 @@ async function initApp() {
             renderer.updateState(canvasState);
             layerManager.updateState(canvasState);
             // Color-adjust apply swaps in the preview clone: rebind it.
-            mapEditSession?.rebindCanvas(canvasState);
+            mapEditSession?.rebindCanvas(canvasState, { keepBaseline: true });
         },
         () => {
             previewState = null;

@@ -154,7 +154,7 @@ export function shouldShowCreateRooms(hasSession: boolean, selectedCells: number
 /** Undo/redo journal entry for one applied create plan. Rooms are matched
  * by coords at replay time because list indexes shift as rooms come and go. */
 export interface CreateJournalEntry {
-    depth: number;
+    undoId: number;
     created: MapRoom[];
     affected: { x: number; y: number; before: MapExitEdit[]; after: MapExitEdit[] }[];
 }
@@ -451,7 +451,7 @@ export function computeStrippedSurvivors(
  * survivors carry before/after pairs; rooms match by coords at replay
  * because list indexes shift as rooms come and go. */
 export interface DeleteJournalEntry {
-    depth: number;
+    undoId: number;
     removed: MapRoom[];
     stripped: StrippedSurvivor[];
     deletes: DeleteRoomEntry[];

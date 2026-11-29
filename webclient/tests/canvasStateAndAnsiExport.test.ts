@@ -1,7 +1,8 @@
+import { Terminal } from '@xterm/headless';
 import { describe, expect, it } from 'vitest';
 import { CanvasState } from '../src/state/CanvasState';
 import { AnsiExporter } from '../src/export/AnsiExporter';
-import { detectAnsiDimensions } from '../src/utils/ansiParser';
+import { detectAnsiDimensions, parseAnsiToState } from '../src/utils/ansiParser';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
@@ -98,7 +99,7 @@ describe('ansi dimensions detection with trailing newline', () => {
 });
 
 describe('ansi export background handling for sparse layers', () => {
-    it('does not spill previous overlay bg onto transparent char', () => {
+    it('does not spill previous overlay bg onto transparent char', async () => {
         const state = new CanvasState(3, 1);
         // background is black already
         state.addLayer('Overlay', false);
@@ -108,15 +109,29 @@ describe('ansi export background handling for sparse layers', () => {
         // second overlay cell with transparent bg
         state.setCell(1, 0, { char: 'B', fg: [255, 255, 255], bg: [-1, -1, -1] });
         const out = AnsiExporter.export(state);
-        // should contain red bg for A and some bg (not red) for B
-        expect(out).toContain('\x1b[48;2;255;0;0m');
-        // after fix, B should have underlying bg (black 0,0,0) emitted, not retain red
-        const bIndex = out.indexOf('B');
-        const redBgIndex = out.lastIndexOf('\x1b[48;2;255;0;0m', bIndex);
-        // there should be a bg sequence between red and B that is not red (black)
-        const segmentBetween = out.slice(redBgIndex, bIndex);
-        // segment should contain a bg change away from red before B
-        expect(segmentBetween).toContain('\x1b[48;2;0;0;0m');
+        const terminal = new Terminal({ cols: 3, rows: 2, allowProposedApi: true });
+        try {
+            await new Promise<void>((resolve) => terminal.write(out, resolve));
+            const painted = terminal.buffer.active.getLine(0)?.getCell(0);
+            const transparent = terminal.buffer.active.getLine(0)?.getCell(1);
+            expect(painted?.getBgColor()).toBe(0xff0000);
+            expect(transparent?.getChars()).toBe('B');
+            expect(transparent?.getBgColor()).toBe(0);
+        } finally {
+            terminal.dispose();
+        }
+    });
+
+    it('keeps a background-only overlay editable after ANSI export', async () => {
+        const state = new CanvasState(2, 1);
+        state.setCell(0, 0, { char: 'A', fg: [255, 0, 0], bg: [0, 0, 0] });
+        state.addLayer('Color', false);
+        state.setCell(0, 0, { char: '', fg: [0, 0, 0], bg: [0, 0, 255] });
+
+        const imported = await parseAnsiToState(AnsiExporter.export(state), 2, 1);
+        expect(imported.layers).toHaveLength(2);
+        expect(imported.layers[1].cells[0][0].char).toBe('');
+        expect(imported.getCompositeCell(0, 0)).toMatchObject({ char: 'A', bg: [0, 0, 255] });
     });
 
     it('exports background layer fully with resolved black for transparent sentinel', () => {

@@ -89,6 +89,7 @@ export type MapEditEvent =
     | { type: 'reject'; reason: string }
     | { type: 'error'; message: string }
     | { type: 'moves_denied'; moves: RoomMove[] }
+    | { type: 'moves_save_denied'; moves: RoomMove[] }
     | { type: 'moves_dropped'; moves: RoomMove[] }
     | { type: 'moves_accepted'; moves: RoomMove[] }
     | { type: 'saved' }
@@ -224,7 +225,7 @@ function cellAttrs(cell: Cell | null): string[] {
 }
 
 type QueueItem =
-    | { kind: 'edit'; cells: MapEditOp[]; isSave: boolean; settings?: EditorSettings }
+    | { kind: 'edit'; cells: MapEditOp[]; isSave: boolean; settings?: EditorSettings; roomMoves?: RoomMove[] }
     | { kind: 'validate'; serverMoves: RoomMove[]; clientMoves: RoomMove[]; context: RoomMove[] }
     | { kind: 'legend'; legend: MapLegendEntry[] }
     | { kind: 'room'; x: number; y: number; name: string | null; desc: string | null }
@@ -397,7 +398,8 @@ export class MapEditSession {
     public saveToServer(settings?: EditorSettings): void {
         if (this.stopped) return;
         const cells = this.computeDiff();
-        const moves = this.pendingMoves.map((m) => ['room', m.fromX, m.fromY, m.toX, m.toY] as MapEditOp);
+        const roomMoves = [...this.pendingMoves];
+        const moves = roomMoves.map((m) => ['room', m.fromX, m.fromY, m.toX, m.toY] as MapEditOp);
         if (cells.length === 0 && moves.length === 0 && settings === undefined) {
             this.listener?.({ type: 'error', message: 'Nothing to save.' });
             return;
@@ -408,7 +410,7 @@ export class MapEditSession {
         chunks.forEach((chunk, i) => {
             const last = i === chunks.length - 1;
             this.queue.push(last
-                ? { kind: 'edit', cells: chunk, isSave: true, settings }
+                ? { kind: 'edit', cells: chunk, isSave: true, settings, roomMoves }
                 : { kind: 'edit', cells: chunk, isSave: false });
         });
         this.flush();
@@ -764,11 +766,12 @@ export class MapEditSession {
                     this.flush();
                     return;
                 }
-                const isSave = this.inFlight.item.kind === 'edit' && this.inFlight.item.isSave;
+                const item = this.inFlight.item;
                 this.key = args[1];
                 this.inFlight = null;
-                if (isSave) {
-                    this.pendingMoves = [];
+                if (item.kind === 'edit' && item.isSave) {
+                    const saved = new Set(item.roomMoves);
+                    this.pendingMoves = this.pendingMoves.filter((move) => !saved.has(move));
                     this.listener?.({ type: 'saved' });
                 }
                 this.listener?.({ type: 'synced' });
@@ -914,6 +917,17 @@ export class MapEditSession {
             }
         } else if (message.command === 'moves_denied') {
             if (typeof args[0] !== 'number' || typeof args[1] !== 'string' || !Array.isArray(args[2])) return;
+            if (this.inFlight?.seq === args[0] && this.inFlight.item.kind === 'edit') {
+                const rejected = new Set(args[2]);
+                const denied = (this.inFlight.item.roomMoves ?? []).filter((_, index) => rejected.has(index));
+                for (const move of denied) {
+                    const origin = coordKey(move.fromX, move.fromY);
+                    this.roomPositions.set(origin, origin);
+                }
+                if (denied.length > 0) this.listener?.({ type: 'moves_save_denied', moves: denied });
+                // The following map_ack still acknowledges the cell and settings changes.
+                return;
+            }
             if (this.inFlight && this.inFlight.item.kind === 'validate' && args[0] === this.inFlight.seq) {
                 const { serverMoves, clientMoves } = this.inFlight.item;
                 this.key = args[1];

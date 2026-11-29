@@ -242,7 +242,7 @@ describe('create rollback and resend helpers', () => {
         const plan = planCreateRooms([{ x: 0, y: 0 }, { x: 1, y: 0 }], [room(0, 1)], 'TestArea', 0)!;
         const live = [room(0, 1)];
         const { created, affected } = splitCreateTargets(plan, live);
-        const resend = buildCreateResend({ depth: 1, created, affected });
+        const resend = buildCreateResend({ undoId: 1, created, affected });
         expect(resend.rooms).toEqual([
             { x: 0, y: 0, name: null, desc: null },
             { x: 1, y: 0, name: null, desc: null },
@@ -335,7 +335,7 @@ describe('create rollback and resend helpers', () => {
             after: [],
         }];
         const deletes = [{ x: 0, y: 0, fallback: { x: 2, y: 0 } }, { x: 1, y: 0, fallback: { x: 2, y: 0 } }];
-        const resend = buildDeleteUndoResend({ depth: 3, removed, stripped, deletes });
+        const resend = buildDeleteUndoResend({ undoId: 3, removed, stripped, deletes });
         expect(resend.rooms).toEqual([
             { x: 0, y: 0, name: 'Gone', desc: 'Was here.' },
             { x: 1, y: 0, name: null, desc: null },

@@ -54,10 +54,10 @@ describe('vite base is compatible with FastAPI static mount', () => {
 });
 
 describe('package declares runtime requirements and avoids dead native deps', () => {
-    it('declares node engine so canvas native prebuild requirement is explicit', () => {
+    it('declares the Node versions supported by its bundler', () => {
         const pkg = readJson('package.json');
-        expect(pkg.engines).toBeDefined();
-        expect(pkg.engines.node).toMatch(/>=.*18/);
+        const vite = readJson('node_modules/vite/package.json');
+        expect(pkg.engines?.node).toEqual(vite.engines.node);
     });
 
     it('declares browserslist for modern targets', () => {
