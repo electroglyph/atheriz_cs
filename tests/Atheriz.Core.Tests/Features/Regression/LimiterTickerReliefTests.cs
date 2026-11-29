@@ -80,17 +80,30 @@ public class LimiterTickerReliefTests
         Assert.Contains("IsCanceled: true", start);
     }
 
-    // Relief spawn starts before list-add under one lock: a Start throw
-    // restores the count and leaves no phantom entry.
     [Fact]
-    public void ReliefSpawn_StartBeforeAdd_CountRestoredOnFailure()
+    public void ConcurrentReliefRequests_RegisterOnlyTheWorkerThatStarts()
     {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Concurrency", "AsyncThreadPool.cs");
-        var region = SourceScan.Region(src, "AtherizRelief-{seq}");
-        Assert.Contains("t.Start(true);", region);
-        Assert.Contains("_reliefCount--;", region);
-        Assert.Contains("_reliefThreads.Add(t);", region);
-        Assert.True(region.IndexOf("t.Start(true);", StringComparison.Ordinal)
-            < region.IndexOf("_reliefThreads.Add(t);", StringComparison.Ordinal));
+        using var pool = new AsyncThreadPool(2, 10, 1);
+        using var gate = new ManualResetEventSlim();
+        using var fixedStarted = new ManualResetEventSlim();
+        using var reliefStarted = new ManualResetEventSlim();
+        Thread? running = null;
+        try
+        {
+            Assert.True(pool.AddTask(() => { fixedStarted.Set(); gate.Wait(TimeSpan.FromSeconds(5)); }));
+            Assert.True(fixedStarted.Wait(TimeSpan.FromSeconds(2)));
+            Assert.True(pool.AddTask(() =>
+            {
+                running = Thread.CurrentThread;
+                reliefStarted.Set();
+                gate.Wait(TimeSpan.FromSeconds(5));
+            }));
+            Assert.True(reliefStarted.Wait(TimeSpan.FromSeconds(2)));
+            Assert.True(pool.AddTask(() => { }));
+            Parallel.For(0, 16, _ => pool.MaybeSpawnReliefWorker());
+            Assert.Same(running, Assert.Single(pool.ReliefThreads));
+            Assert.Equal(pool.ReliefThreads.Count, pool.ReliefCount);
+        }
+        finally { gate.Set(); pool.Stop(); }
     }
 }

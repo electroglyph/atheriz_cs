@@ -266,25 +266,23 @@ public class PortedThreadPoolTests
     }
 
     [Fact]
-    public void ReliefWorkerRequeuesSentinelWhenStopped()
+    public void ReliefWorkerRetiresDuringShutdownWhileFixedWorkerIsBusy()
     {
-        var pool = new AsyncThreadPool(maxThreads: 2, queueLimit: 10, reliefLimit: 2);
-        pool.Stop(wait: true, timeout: TimeSpan.FromSeconds(5));
-        int spare = pool.QueueCount;
-        Assert.Equal(0, spare);
-        // Simulate relief count 1 and run WorkLoop as relief on stopped pool
-        // Use reflection to set private _reliefCount
-        var f = typeof(AsyncThreadPool).GetField("_reliefCount", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-        f!.SetValue(pool, 1);
-        var t = new Thread(() =>
+        using var pool = new AsyncThreadPool(maxThreads: 2, queueLimit: 10, reliefLimit: 2);
+        using var fixedGate = new ManualResetEventSlim();
+        using var reliefGate = new ManualResetEventSlim();
+        try
         {
-            var m = typeof(AsyncThreadPool).GetMethod("WorkLoop", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-            m!.Invoke(pool, new object?[] { true });
-        });
-        t.IsBackground = true; t.Start();
-        Assert.True(t.Join(3000), "relief worker did not retire");
-        Assert.Equal(spare, pool.QueueCount);
-        Assert.Equal(0, pool.ReliefCount);
+            OccupyWorkers(pool, fixedGate, 1);
+            OccupyWorkers(pool, reliefGate, 1);
+            var relief = Assert.Single(pool.ReliefThreads);
+            pool.Stop(wait: false);
+            reliefGate.Set();
+            Assert.True(relief.Join(TimeSpan.FromSeconds(2)));
+            Assert.Equal(0, pool.ReliefCount);
+            Assert.Equal(0, pool.QueueCount);
+        }
+        finally { fixedGate.Set(); reliefGate.Set(); pool.Stop(); }
     }
 
     [Fact]

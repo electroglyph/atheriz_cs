@@ -121,12 +121,12 @@ public class PortedThreadPoolTickerGapTests
         Assert.True(pool.ReliefCount <= 1, $"relief {pool.ReliefCount} >1");
         // Force cooldown via reflection: set _lastReliefSpawnTicks to now, then try spawn should be blocked
         var fld = typeof(AsyncThreadPool).GetField("_lastReliefSpawnTicks", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-        fld!.SetValue(pool, DateTime.UtcNow.Ticks);
+        fld!.SetValue(pool, System.Diagnostics.Stopwatch.GetTimestamp());
         int before2 = pool.ReliefCount;
         pool.MaybeSpawnReliefWorker();
         Assert.Equal(before2, pool.ReliefCount);
         // After cooldown (1.1s), spawn should be allowed if still saturated
-        fld.SetValue(pool, DateTime.UtcNow.Ticks - TimeSpan.FromSeconds(1.1).Ticks);
+        fld.SetValue(pool, System.Diagnostics.Stopwatch.GetTimestamp() - 2 * System.Diagnostics.Stopwatch.Frequency);
         // Keep queue saturated
         for(int i=0;i<5;i++) pool.AddTask(() => Thread.Sleep(50));
         Thread.Sleep(50);

@@ -4,6 +4,14 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.53.0.1] - 2026-11-29
+
+### Engine
+
+- The thread pool drains accepted work directly from its queue on shutdown. A later stop can wait for that work, and fixed and relief workers share one shutdown timeout.
+- Sustained backlogs can now start relief workers after the cooldown even when the queue is full. Delayed callbacks rejected during shutdown are discarded.
+- Queuing a synchronous callback no longer allocates a wrapper delegate or a separate work-item object.
+
 ## [0.53.0.0] - 2026-11-28
 
 ### Engine
