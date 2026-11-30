@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
@@ -60,6 +61,7 @@ internal static class LiveGameModule
                     CommandRegistry.LoggedIn, CommandRegistry.UnloggedIn,
                     GlobalServices.GetLoggedInCmdSet(), GlobalServices.GetUnloggedInCmdSet()
                 };
+                var migration = new ReloadMigration(assembly);
                 foreach (var obj in objects)
                 {
                     if (obj.InternalCmdSet is { } inner) sets.Add(inner);
@@ -70,11 +72,11 @@ internal static class LiveGameModule
                         : mappings.GetValueOrDefault(oldType);
                     if (next is null || !typeof(GameObject).IsAssignableFrom(next)) continue;
                     obj.SyncRoot.EnterWriteLock();
-                    try { replacements.Add((obj, MigrateObject(obj, next))); }
+                    try { replacements.Add((obj, migration.CopyObject(obj, next))); }
                     finally { obj.SyncRoot.ExitWriteLock(); }
                 }
 
-                var commands = PrepareCommands(assembly, name, sets);
+                var commands = PrepareCommands(assembly, name, sets, migration);
                 foreach (var group in commands.GroupBy(c => c.Set))
                     group.Key.ReplaceForReload(group.Select(c => (c.Old, c.New)).ToList(), validateOnly: true);
                 Register(bootstrap, mappings);
@@ -136,7 +138,7 @@ internal static class LiveGameModule
         return mappings;
     }
 
-    private static List<(CmdSet Set, Command Old, Command? New)> PrepareCommands(Assembly assembly, string name, IEnumerable<CmdSet> sets)
+    private static List<(CmdSet Set, Command Old, Command? New)> PrepareCommands(Assembly assembly, string name, IEnumerable<CmdSet> sets, ReloadMigration migration)
     {
         var commands = new List<(CmdSet Set, Command Old, Command? New)>();
         foreach (var set in sets)
@@ -150,7 +152,7 @@ internal static class LiveGameModule
                 {
                     fresh = next.GetConstructor(Type.EmptyTypes) is not null
                         ? (Command)Activator.CreateInstance(next)!
-                        : (Command)CopyFields(command, next);
+                        : (Command)migration.CopyFields(command, next);
                     fresh.Parser = null;
                     fresh.Tag = command.Tag;
                 }
@@ -173,38 +175,179 @@ internal static class LiveGameModule
         }
     }
 
-    private static GameObject MigrateObject(GameObject old, Type next)
+    // One table per reload keeps shared payloads and references between live objects intact.
+    private sealed class ReloadMigration(Assembly assembly)
     {
-        if (!typeof(IMigrateFrom).IsAssignableFrom(next)) return (GameObject)CopyFields(old, next);
-        var fresh = (GameObject)Activator.CreateInstance(next)!;
-        ((IMigrateFrom)fresh).MigrateFrom(old);
-        fresh.RestoreLiveIdentity(old);
-        return fresh;
-    }
+        private readonly Dictionary<object, object> _copies = new(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<Type, Type> _types = [];
+        private const BindingFlags Fields = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly;
 
-    // Runtime game subclasses can carry private and readonly state and need
-    // not have a side-effect-free constructor. Match declaring types as well
-    // as field names so shadowed fields keep their separate values.
-    private static object CopyFields(object old, Type next)
-    {
-        var fresh = RuntimeHelpers.GetUninitializedObject(next);
-        const BindingFlags fields = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
-        var hierarchy = new Dictionary<string, Type>(StringComparer.Ordinal);
-        for (var t = next; t is not null; t = t.BaseType) hierarchy[t.FullName!] = t;
-        for (var t = old.GetType(); t is not null; t = t.BaseType)
+        internal GameObject CopyObject(GameObject old, Type next)
         {
-            if (!hierarchy.TryGetValue(t.FullName!, out var target)) continue;
-            foreach (var field in t.GetFields(fields))
-            {
-                var destination = target.GetField(field.Name, fields);
-                if (destination is null) continue;
-                var value = field.GetValue(old);
-                if (value is not null && !destination.FieldType.IsInstanceOfType(value))
-                    throw new InvalidOperationException($"Cannot migrate {t.Name}.{field.Name} to {next.Name}. Implement IMigrateFrom for this change.");
-                destination.SetValue(fresh, value);
-            }
+            if (_copies.TryGetValue(old, out var existing)) return (GameObject)existing;
+            if (!typeof(IMigrateFrom).IsAssignableFrom(next)) return (GameObject)CopyFields(old, next);
+            var fresh = (GameObject)Activator.CreateInstance(next)!;
+            _copies.Add(old, fresh);
+            ((IMigrateFrom)fresh).MigrateFrom(old);
+            fresh.RestoreLiveIdentity(old);
+            return fresh;
         }
-        return fresh;
+
+        private Type CurrentType(Type old)
+        {
+            if (_types.TryGetValue(old, out var type)) return type;
+            if (old.IsByRef) type = CurrentType(old.GetElementType()!).MakeByRefType();
+            else if (old.IsPointer) type = CurrentType(old.GetElementType()!).MakePointerType();
+            else if (old.IsArray)
+            {
+                var element = CurrentType(old.GetElementType()!);
+                type = old.IsSZArray ? element.MakeArrayType() : element.MakeArrayType(old.GetArrayRank());
+            }
+            else if (old.IsConstructedGenericType)
+                type = CurrentType(old.GetGenericTypeDefinition()).MakeGenericType(old.GetGenericArguments().Select(CurrentType).ToArray());
+            else if (old.Assembly != assembly && old.Assembly.GetName().Name == assembly.GetName().Name)
+                type = assembly.GetType(old.FullName!, throwOnError: true)!;
+            else type = old;
+            return _types[old] = type;
+        }
+
+        internal object CopyFields(object old, Type next)
+        {
+            if (_copies.TryGetValue(old, out var existing)) return existing;
+            var fresh = RuntimeHelpers.GetUninitializedObject(next);
+            _copies.Add(old, fresh);
+            var hierarchy = new Dictionary<string, Type>(StringComparer.Ordinal);
+            static string TypeName(Type type) => (type.IsGenericType ? type.GetGenericTypeDefinition() : type).FullName!;
+            for (var t = next; t is not null; t = t.BaseType) hierarchy[TypeName(t)] = t;
+            // Restore base identity before a game field can insert this object into a hashed collection.
+            Stack<Type> sourceTypes = [];
+            for (var t = old.GetType(); t is not null; t = t.BaseType) sourceTypes.Push(t);
+            foreach (var t in sourceTypes)
+            {
+                if (!hierarchy.TryGetValue(TypeName(t), out var target)) continue;
+                foreach (var field in t.GetFields(Fields))
+                {
+                    var destination = target.GetField(field.Name, Fields);
+                    if (destination is null) continue;
+                    var value = field.GetValue(old);
+                    // Shared engine services retain their identity. Game fields may hold
+                    // old-generation values even when declared as object or an interface.
+                    if (t != target || old is ITuple || value is not null && !destination.FieldType.IsInstanceOfType(value))
+                        value = ConvertValue(value);
+                    if (value is null ? destination.FieldType.IsValueType && Nullable.GetUnderlyingType(destination.FieldType) is null
+                        : !destination.FieldType.IsInstanceOfType(value))
+                        throw new InvalidOperationException($"Cannot migrate {t.Name}.{field.Name} to {next.Name}. Implement IMigrateFrom for this change.");
+                    destination.SetValue(fresh, value);
+                }
+            }
+            return fresh;
+        }
+
+        private object? ConvertValue(object? value)
+        {
+            if (value is null) return null;
+            if (_copies.TryGetValue(value, out var existing)) return existing;
+            var old = value.GetType();
+            var next = CurrentType(old);
+            if (value is Type type) return CurrentType(type);
+            if (value is GameObject obj) return old == next ? obj : CopyObject(obj, next);
+            if (value is Delegate callback) return CopyDelegate(callback, next);
+            if (old.IsEnum && old != next) return Enum.ToObject(next, value);
+            if (value is Array array) return CopyArray(array, next);
+            if (value is ITuple && old.Assembly == typeof(ValueTuple).Assembly) return CopyFields(value, next);
+            var definition = old.IsGenericType ? old.GetGenericTypeDefinition() : null;
+            if (definition == typeof(Dictionary<,>) || definition == typeof(HashSet<>))
+            {
+                var key = old.GetGenericArguments()[0];
+                var comparer = old.GetProperty("Comparer")!.GetValue(value);
+                var defaultComparer = typeof(EqualityComparer<>).MakeGenericType(key).GetProperty("Default")!.GetValue(null);
+                var copy = ReferenceEquals(comparer, defaultComparer)
+                    ? Activator.CreateInstance(next)!
+                    : Activator.CreateInstance(next, [ConvertValue(comparer)])!;
+                _copies.Add(value, copy);
+                if (copy is IDictionary dictionary)
+                    foreach (DictionaryEntry entry in (IDictionary)value)
+                        dictionary.Add(ConvertValue(entry.Key)!, ConvertValue(entry.Value));
+                else
+                {
+                    var add = next.GetMethod("Add", next.GetGenericArguments())!;
+                    foreach (var item in (IEnumerable)value) add.Invoke(copy, [ConvertValue(item)]);
+                }
+                return copy;
+            }
+            if (definition == typeof(List<>))
+            {
+                var copy = (IList)Activator.CreateInstance(next)!;
+                _copies.Add(value, copy);
+                foreach (var item in (IList)value) copy.Add(ConvertValue(item));
+                return copy;
+            }
+            return old == next ? value : CopyFields(value, next);
+        }
+
+        private Array CopyArray(Array source, Type next)
+        {
+            var element = next.GetElementType()!;
+            if (element.IsPrimitive) return source;
+            int[] lengths = [.. Enumerable.Range(0, source.Rank).Select(source.GetLength)];
+            int[] lower = [.. Enumerable.Range(0, source.Rank).Select(source.GetLowerBound)];
+            var copy = next.IsSZArray ? Array.CreateInstance(element, source.Length)
+                : Array.CreateInstance(element, lengths, lower);
+            _copies.Add(source, copy);
+            int[] index = [.. lower];
+            for (int i = 0; i < source.Length; i++)
+            {
+                copy.SetValue(ConvertValue(source.GetValue(index)), index);
+                for (int dim = index.Length - 1; dim >= 0; dim--)
+                {
+                    if (index[dim] < source.GetUpperBound(dim)) { index[dim]++; break; }
+                    index[dim] = lower[dim];
+                }
+            }
+            return copy;
+        }
+
+        private MethodInfo CurrentMethod(MethodInfo old)
+        {
+            if (old.DeclaringType is null) return old;
+            var declaring = CurrentType(old.DeclaringType);
+            var oldArguments = old.GetGenericArguments();
+            Type[] arguments = [.. oldArguments.Select(CurrentType)];
+            if (declaring == old.DeclaringType && arguments.SequenceEqual(oldArguments)) return old;
+            Type[] parameters = [.. old.GetParameters().Select(p => CurrentType(p.ParameterType))];
+            foreach (var candidate in declaring.GetMethods(Fields | BindingFlags.Static))
+            {
+                if (candidate.Name != old.Name || candidate.IsStatic != old.IsStatic ||
+                    candidate.GetGenericArguments().Length != arguments.Length) continue;
+                MethodInfo method = candidate;
+                if (arguments.Length > 0)
+                {
+                    try { method = candidate.MakeGenericMethod(arguments); }
+                    catch (ArgumentException) { continue; } // A different overload may have compatible constraints.
+                }
+                if (method.ReturnType == CurrentType(old.ReturnType) &&
+                    method.GetParameters().Select(p => p.ParameterType).SequenceEqual(parameters)) return method;
+            }
+            throw new MissingMethodException(declaring.FullName, old.Name);
+        }
+
+        private Delegate CopyDelegate(Delegate callback, Type next)
+        {
+            Delegate? result = null;
+            foreach (var entry in callback.GetInvocationList())
+            {
+                var method = CurrentMethod(entry.Method);
+                var target = ConvertValue(entry.Target);
+                if (_copies.TryGetValue(callback, out var recursive)) return (Delegate)recursive;
+                bool open = target is null && next.GetMethod("Invoke")!.GetParameters().Length ==
+                    method.GetParameters().Length + (method.IsStatic ? 0 : 1);
+                var bound = next == entry.GetType() && method == entry.Method && ReferenceEquals(target, entry.Target)
+                    ? entry : open ? method.CreateDelegate(next) : method.CreateDelegate(next, target);
+                result = Delegate.Combine(result, bound);
+            }
+            _copies.Add(callback, result!);
+            return result!;
+        }
     }
 
     private static void Rewire(List<(GameObject Old, GameObject New)> replacements)

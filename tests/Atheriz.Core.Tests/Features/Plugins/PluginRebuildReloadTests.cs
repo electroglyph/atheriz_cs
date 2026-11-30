@@ -70,9 +70,41 @@ public class PluginRebuildReloadTests
             using Atheriz.Core.Plugins;
             [assembly: EntityReplacement(typeof(GameObject), typeof(MiniPlugin.ProbeWidget))]
             namespace MiniPlugin;
+            public enum StateKey { Active }
+            public sealed class State
+            {
+                public int Count;
+                public Func<string> Describe = () => "{{generation}}";
+                public ProbeWidget? Owner;
+            }
             public sealed class ProbeWidget : GameObject
             {
-                public override string AtPreSay(string message) => "{{generation}}" + message;
+                private Dictionary<StateKey, State>? _states;
+                private HashSet<ProbeWidget>? _members;
+                private Array? _grid;
+                private Func<string>? _describe;
+                private (object? State, object? Duplicate) _aliases;
+                private static string Describe<T>() => typeof(T) == typeof(State) ? "{{generation}}" : "stale";
+                public override string AtPreSay(string message)
+                {
+                    _states ??= new() { [StateKey.Active] = new State { Owner = this } };
+                    _members ??= [this];
+                    if (!_members.Contains(this)) throw new InvalidOperationException("Puppet membership lost");
+                    var state = _states[StateKey.Active];
+                    if (_grid is null)
+                    {
+                        _grid = Array.CreateInstance(typeof(State), [1, 2], [-1, 3]);
+                        _grid.SetValue(state, -1, 4);
+                        _describe = Describe<State>;
+                        _aliases = (state, state);
+                    }
+                    if (_grid.GetType().GetElementType() != typeof(State) ||
+                        !ReferenceEquals(_grid.GetValue(-1, 4), state) ||
+                        !ReferenceEquals(_aliases.State, state) || !ReferenceEquals(_aliases.Duplicate, state) ||
+                        _describe!() != "{{generation}}") throw new InvalidOperationException("Nested payload or generic callback lost");
+                    if (!ReferenceEquals(state.Owner, this)) throw new InvalidOperationException("Owner changed");
+                    return message == "count" ? state.Count.ToString() : state.Describe() + message + ++state.Count;
+                }
                 public override void AtServerReload(object? sender) => Msg("Reload event: {{generation}}");
             }
             """);
@@ -204,15 +236,23 @@ public class PluginRebuildReloadTests
                 Assert.Same(ObjectRegistry.GetSingle(witness.Id), puppet);
                 Assert.Same(session, puppet.Session);
                 Assert.Equal(witness.Name, puppet.Name);
-                Assert.Equal(generation + "hello", puppet.AtPreSay("hello"));
+                Assert.Equal(generation + "hello" + (generation == AlphaGeneration ? 1 : 2), puppet.AtPreSay("hello"));
                 Assert.Contains("Reload event: " + generation, puppet.PeekMessages());
             }
             var last = session.Puppet;
             Assert.Equal(ReloadBuildDisposition.UpToDate, (await PluginReloader.ReloadLiveAsync(settings)).Disposition);
-            File.AppendAllText(Path.Combine(dir, "Probe.cs"), "invalid source");
+            var source = Path.Combine(dir, "Probe.cs");
+            File.WriteAllText(source, File.ReadAllText(source).Replace("public int Count;", "public long Count;", StringComparison.Ordinal));
+            var incompatible = await PluginReloader.ReloadLiveAsync(settings);
+            Assert.Equal(ReloadBuildDisposition.Failure, incompatible.Disposition);
+            Assert.Contains("State.Count", incompatible.Message);
+            Assert.Same(last, session.Puppet);
+            Assert.Equal("2", session.Puppet!.AtPreSay("count"));
+
+            File.AppendAllText(source, "invalid source");
             Assert.Equal(ReloadBuildDisposition.Failure, (await PluginReloader.ReloadLiveAsync(settings)).Disposition);
             Assert.Same(last, session.Puppet);
-            Assert.Equal(BetaGeneration + "hello", session.Puppet!.AtPreSay("hello"));
+            Assert.Equal("2", session.Puppet!.AtPreSay("count"));
         }
         finally { try { Directory.Delete(dir, true); } catch { } }
     }
