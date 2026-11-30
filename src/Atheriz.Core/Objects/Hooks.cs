@@ -33,54 +33,28 @@ public partial class GameObject
 
     public T Hookable<T>(string funcName, Func<T> original, params object?[] args)
     {
-        List<HookBinding>? hooksSnapshot;
+        HookRegistry.Dispatch? dispatch;
         _lock.EnterReadLock();
-        try
-        {
-            hooksSnapshot = _hookRegistry.TrySnapshot(funcName);
-        }
+        try { dispatch = _hookRegistry.TrySnapshot(funcName); }
         finally { _lock.ExitReadLock(); }
-        if (hooksSnapshot is null) return original();
+        if (dispatch is null) return original();
 
-        // Each generated registration carries its marker and signature. One
-        // partition pass preserves install order within every kind.
-        var replaceHooks = new List<HookBinding>();
-        var beforeHooks = new List<HookBinding>();
-        var afterHooks = new List<HookBinding>();
-        foreach (var binding in hooksSnapshot)
-        {
-            var kind = binding.Kind;
-            if ((kind & HookKind.Replace) != 0) replaceHooks.Add(binding);
-            if ((kind & HookKind.Before) != 0) beforeHooks.Add(binding);
-            if ((kind & HookKind.After) != 0) afterHooks.Add(binding);
-        }
-        if (replaceHooks.Count > 0)
-        {
-            try
-            {
-                return (T)replaceHooks[0].Invoke(args)!;
-            }
-            catch (TargetParameterCountException)
-            {
-                // Arg-count mismatch: ignore the bad replace hook, run original path.
-            }
-        }
+        if (dispatch.FirstReplacement is { } replacement && replacement.AcceptsArgCount(args.Length))
+            return (T)replacement.Invoke(args)!;
 
-        foreach (var h in beforeHooks)
+        foreach (var h in dispatch.Before)
         {
-            // Advisory: return ignored. Hook errors propagate raw (previously
-            // TIE-unwrapped — same observable, no reflection wrapper).
-            // Arg-count mismatches get the replace-hook treatment (skip + loud
-            // log): a mis-signed before hook must not throw out of the entry
-            // point (e.g. AtPreMove failing MoveTo with an exception instead
-            // of a false return).
-            try { h.Invoke(args); }
-            catch (TargetParameterCountException ex) { AtherizLogger.LogWarning($"Skipped GameObject.Hookable before-hook with mismatched signature: {ex.Message}", "GameObject"); }
+            if (h.AcceptsArgCount(args.Length)) h.Invoke(args);
+            else
+            {
+                var mismatch = new TargetParameterCountException();
+                AtherizLogger.LogWarning($"Skipped GameObject.Hookable before-hook with mismatched signature: {mismatch.Message}", "GameObject");
+            }
         }
 
         var result = original();
 
-        foreach (var h in afterHooks)
+        foreach (var h in dispatch.After)
         {
             // after hooks: args+result first, then args-only (faithful to
             // Python where after hook receives same args, not extra result).

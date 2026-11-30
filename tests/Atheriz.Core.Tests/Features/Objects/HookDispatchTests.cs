@@ -124,4 +124,84 @@ public class HookDispatchTests
         Assert.Null(HookNameExtensions.TryParseName("at_no_such_hook"));
         Assert.Null(HookNameExtensions.TryParseName(null));
     }
+
+    private sealed class RemovingScript(List<string> calls) : Script
+    {
+        protected override IReadOnlyList<HookBinding> GetHookBindings() =>
+        [
+            HookBinding.Before("at_custom_order", (Action)Remove),
+            HookBinding.After("at_custom_order", (Func<string, string>)After)
+        ];
+
+        private void Remove()
+        {
+            calls.Add("before");
+            RemoveHooks();
+        }
+
+        private string After(string result)
+        {
+            calls.Add(result);
+            return "after";
+        }
+    }
+
+    [Fact]
+    public void Hookable_SelfRemoval_LeavesCurrentDispatchIntact()
+    {
+        var child = new GameObject();
+        List<string> calls = [];
+        var script = new RemovingScript(calls);
+        script.InstallHooks(child);
+
+        Assert.Equal("after", child.Hookable("at_custom_order", () => "original"));
+        Assert.Equal(["before", "original"], calls);
+        Assert.Equal("original", child.Hookable("at_custom_order", () => "original"));
+        Assert.Equal(2, calls.Count);
+    }
+
+    [Fact]
+    public void Hookable_MismatchedFirstReplacement_SkipsLaterReplacement()
+    {
+        const string name = "at_custom_order";
+        var child = new GameObject();
+        List<string> calls = [];
+        child.InstallHook(name, HookBinding.Replace(name, (Func<int, string>)(_ => "wrong arity")));
+        child.InstallHook(name, HookBinding.Replace(name, (Func<string>)(() => "later replacement")));
+        child.InstallHook(name, HookBinding.Before(name, (Func<string>)(() =>
+        {
+            calls.Add("before");
+            return "ignored";
+        })));
+        child.InstallHook(name, HookBinding.After(name, (Func<string, string>)(result =>
+        {
+            calls.Add(result);
+            return "after";
+        })));
+
+        Assert.Equal("after", child.Hookable(name, () =>
+        {
+            calls.Add("original");
+            return "result";
+        }));
+        Assert.Equal(["before", "original", "result"], calls);
+    }
+
+    [Fact]
+    public void Hookable_MultipleMarkers_InvokesBindingBeforeAndAfter()
+    {
+        const string name = "at_marked_twice";
+        var child = new GameObject();
+        int calls = 0;
+        Func<string> hook = () => $"call {++calls}";
+        var binding = HookBinding.Create(name, hook, HookKind.Before | HookKind.After, 0, 0, null, _ => hook(), null);
+        child.InstallHook(name, binding);
+        child.InstallHook(name, binding);
+
+        Assert.Equal("call 2", child.Hookable(name, () =>
+        {
+            Assert.Equal(1, calls);
+            return "original";
+        }));
+    }
 }

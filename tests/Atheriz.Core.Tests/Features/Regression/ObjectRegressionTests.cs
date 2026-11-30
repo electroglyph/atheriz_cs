@@ -728,14 +728,15 @@ public class ObjectRegressionTests
         Assert.Equal("past", Conjugate.VerbTense("ate"));
     }
 
-    // RemoveHooks must fetch the live hooks dict under the child's write
-    // lock, not before it (a concurrent InstallHook could replace it).
     [Fact]
-    public void RemoveHooks_FetchesDictUnderLock()
+    public void RemoveHooks_UpdatesChildDispatch()
     {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Objects", "Script.cs");
-        var region = SourceScan.Region(src, "public void RemoveHooks(");
-        Assert.True(region.IndexOf("child.WriteScope()", StringComparison.Ordinal) < region.IndexOf("HooksRawNoLock", StringComparison.Ordinal));
+        var child = new GameObject();
+        var follow = new FollowScript();
+        follow.InstallHooks(child);
+        Assert.True(child.HasHook(HookName.AtPreMove));
+        follow.RemoveHooks(child);
+        Assert.False(child.HasHook(HookName.AtPreMove));
     }
 
     // NodeLink equality is name+coord only (nodes.py:63-66 __eq__).

@@ -119,20 +119,8 @@ public class Script : GameObject
         var bindings = GetHookBindings();
         using (child.WriteScope())
         {
-            // Fetch inside the lock: the live dict must not be grabbed
-            // beforehand (a concurrent InstallHook could replace it).
-            var hooksDict = child.HooksRawNoLock;
             foreach (var binding in bindings)
-            {
-                if (hooksDict.TryGetValue(binding.Name, out var list))
-                {
-                    // Remove by target identity: GameObject equality uses
-                    // ids, and a replacement instance may share an id.
-                    for (int i = list.Count - 1; i >= 0; i--)
-                        if (list[i].Hook?.Target is { } target && ReferenceEquals(target, this))
-                            list.RemoveAt(i);
-                }
-            }
+                child.RemoveScriptHooksNoLock(binding.Name, this);
         }
 
         // Also remove from child's scripts set

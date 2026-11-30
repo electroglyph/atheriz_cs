@@ -9,6 +9,15 @@ internal sealed class HookRegistry
     // Same-delegate installs dedupe by Delegate equality (target + method).
     private readonly Dictionary<string, List<HookBinding>> _entries = [];
 
+    internal sealed class Dispatch(HookBinding? replacement, HookBinding[] before, HookBinding[] after)
+    {
+        public HookBinding? FirstReplacement => replacement;
+        public ReadOnlySpan<HookBinding> Before => before;
+        public ReadOnlySpan<HookBinding> After => after;
+    }
+
+    private readonly Dictionary<string, Dispatch> _dispatch = [];
+
     public void Add(string funcName, HookBinding hook)
     {
         if (!_entries.TryGetValue(funcName, out var list))
@@ -19,17 +28,44 @@ internal sealed class HookRegistry
         foreach (var existing in list)
             if (existing.Hook == hook.Hook) return;
         list.Add(hook);
+        UpdateDispatch(funcName, list);
     }
 
     public bool Has(string funcName) => _entries.TryGetValue(funcName, out var s) && s.Count > 0;
 
-    // Dispatch snapshot: null when absent or empty (caller runs the original).
-    public List<HookBinding>? TrySnapshot(string funcName)
-        => _entries.TryGetValue(funcName, out var list) && list.Count > 0
-            ? new List<HookBinding>(list)
-            : null;
+    public Dispatch? TrySnapshot(string funcName) => _dispatch.GetValueOrDefault(funcName);
 
-    public void Clear() => _entries.Clear();
+    public void RemoveTarget(string funcName, Script script)
+    {
+        if (!_entries.TryGetValue(funcName, out var list)) return;
+        if (list.RemoveAll(binding => ReferenceEquals(binding.Hook?.Target, script)) == 0) return;
 
-    internal Dictionary<string, List<HookBinding>> Raw => _entries;
+        if (list.Count == 0)
+        {
+            _entries.Remove(funcName);
+            _dispatch.Remove(funcName);
+        }
+        else UpdateDispatch(funcName, list);
+    }
+
+    private void UpdateDispatch(string funcName, List<HookBinding> list)
+    {
+        HookBinding? replacement = null;
+        List<HookBinding> before = [];
+        List<HookBinding> after = [];
+        foreach (var binding in list)
+        {
+            var kind = binding.Kind;
+            if ((kind & HookKind.Replace) != 0) replacement ??= binding;
+            if ((kind & HookKind.Before) != 0) before.Add(binding);
+            if ((kind & HookKind.After) != 0) after.Add(binding);
+        }
+        _dispatch[funcName] = new(replacement, before.ToArray(), after.ToArray());
+    }
+
+    public void Clear()
+    {
+        _entries.Clear();
+        _dispatch.Clear();
+    }
 }

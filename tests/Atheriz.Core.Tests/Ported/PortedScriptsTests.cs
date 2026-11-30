@@ -18,11 +18,6 @@ public partial class PortedScriptsTests
         GameObject.RegisterPersistedSubtype(typeof(DummyBeforeScript).FullName!, typeof(DummyBeforeScript), () => new DummyBeforeScript());
         GameObject.RegisterPersistedSubtype(typeof(DummyAfterScript).FullName!, typeof(DummyAfterScript), () => new DummyAfterScript());
     }
-    private static Dictionary<string, List<HookBinding>> HooksRaw(GameObject obj)
-    {
-        var reg = typeof(GameObject).GetField("_hookRegistry", System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!.GetValue(obj)!;
-        return (Dictionary<string, List<HookBinding>>)reg.GetType().GetProperty("Raw", System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!.GetValue(reg)!;
-    }
     // Port of test_scripts.py:23 DummyObj — hookable at_test_hook returns "original_result" and logs
     class DummyObj : GameObject
     {
@@ -95,12 +90,10 @@ public partial class PortedScriptsTests
         var script = new DummyBeforeScript(); script.Id = 101; ObjectRegistry.AddObject(script);
         script.InstallHooks(obj);
         Assert.Contains(script.Id, obj.ScriptsSnapshot);
-        var hooks = HooksRaw(obj);
-        Assert.True(hooks.TryGetValue("at_test_hook", out var set) && set.Count==1);
+        Assert.True(obj.HasHook("at_test_hook"));
         script.RemoveHooks(obj);
         Assert.DoesNotContain(script.Id, obj.ScriptsSnapshot);
-        hooks = HooksRaw(obj);
-        Assert.True(!hooks.TryGetValue("at_test_hook", out var afterSet) || afterSet.Count==0);
+        Assert.False(obj.HasHook("at_test_hook"));
     }
     // Port of test_scripts.py:88 test_before_hook — exact result == original_result and log == ["before: v1, v2","at_test_hook: v1, v2"] ; before does not abort (wontfix)
     [Fact] public void BeforeHook_Installed()
@@ -110,8 +103,7 @@ public partial class PortedScriptsTests
         var script = new DummyBeforeScript(); script.Id = 102; ObjectRegistry.AddObject(script);
         script.InstallHooks(obj);
         Assert.Contains(script.Id, obj.ScriptsSnapshot);
-        var hooks = HooksRaw(obj);
-        Assert.True(hooks.TryGetValue("at_test_hook", out var set) && set.Count==1);
+        Assert.True(obj.HasHook("at_test_hook"));
         var res = obj.AtTestHook("v1", "v2");
         Assert.Equal(new[]{"before: v1, v2","at_test_hook: v1, v2"}, obj.Log);
         Assert.Equal("original_result", res);
@@ -145,8 +137,7 @@ public partial class PortedScriptsTests
         var obj = new DummyObj(); obj.Name="TestObj"; obj.Id=IdGenerator.GetUniqueId(); ObjectRegistry.AddObject(obj);
         var script = new DummyUnmarkedScript(); script.Id = 105; ObjectRegistry.AddObject(script);
         script.InstallHooks(obj);
-        var hooks = HooksRaw(obj);
-        Assert.True(!hooks.TryGetValue("at_test_hook", out var set) || set.Count==0);
+        Assert.False(obj.HasHook("at_test_hook"));
         var ex = Record.Exception(()=> obj.AtTestHook("foo", "bar"));
         Assert.Null(ex);
     }
@@ -200,12 +191,10 @@ public partial class PortedScriptsTests
         var script = new DummyBeforeScript(); script.Id = IdGenerator.GetUniqueId(); ObjectRegistry.AddObject(script);
         script.InstallHooks(node);
         Assert.Contains(script.Id, node.ScriptsSnapshot);
-        var hooks = HooksRaw(node);
-        Assert.True(hooks.TryGetValue("at_test_hook", out var set) && set.Count==1);
+        Assert.True(node.HasHook("at_test_hook"));
         script.RemoveHooks(node);
         Assert.DoesNotContain(script.Id, node.ScriptsSnapshot);
-        hooks = HooksRaw(node);
-        Assert.True(!hooks.TryGetValue("at_test_hook", out var afterSet) || afterSet.Count==0);
+        Assert.False(node.HasHook("at_test_hook"));
     }
     // Port of test_scripts.py:189 test_node_hooks
     [Fact] public void NodeHooks()
@@ -355,15 +344,16 @@ public partial class PortedScriptsTests
         var script = new DummyBeforeScript(); script.Id=IdGenerator.GetUniqueId(); script.Name="HookScript"; ObjectRegistry.AddObject(script);
         obj.AddScript(script);
         Assert.Equal(obj.Id, script.Child!.Id);
-        var hooks = HooksRaw(obj);
-        Assert.True(hooks.TryGetValue("at_test_hook", out var set) && set.Count==1);
+        Assert.True(obj.HasHook("at_test_hook"));
         var dto = script.ToDto();
         var json = GameObjectDtoSerializer.ToJson(dto);
         var dto2 = GameObjectDtoSerializer.FromJson(json);
         var des = GameObject.FromDto(dto2) as Script;
         Assert.NotNull(des);
         Assert.Null(des!.Child);
-        Assert.False(hooks.TryGetValue("at_test_hook", out var s2) && s2.Any(d=> ReferenceEquals(d.Hook?.Target, des)));
+        obj.Log.Clear();
+        obj.AtTestHook("before attaching restored script");
+        Assert.Equal(2, obj.Log.Count);
         obj.RemoveScript(script);
         des.InstallHooks(obj);
         obj.Log.Clear();

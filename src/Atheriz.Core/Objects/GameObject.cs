@@ -61,7 +61,7 @@ public partial class GameObject : IMessageTarget, ISessionProvider
     private readonly HookRegistry _hookRegistry = new();
     // Typed hooks access for Script.RemoveHooks (replaces _hooks reflection).
     // Caller must hold the write lock; name mirrors the RawNoLock convention.
-    internal Dictionary<string, List<HookBinding>> HooksRawNoLock => _hookRegistry.Raw;
+    internal void RemoveScriptHooksNoLock(string name, Script script) => _hookRegistry.RemoveTarget(name, script);
 
     private Dictionary<string, JsonElement> _extra = [];
     private CmdSet? _internalCmdSet;
