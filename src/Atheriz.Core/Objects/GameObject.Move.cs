@@ -124,9 +124,10 @@ public partial class GameObject
     /// <summary>
     /// Helper to resolve current LocationRef to live GameObject/Node via ObjectRegistry.
     /// </summary>
-    public GameObject? ResolveLocationObject()
+    public GameObject? ResolveLocationObject() => ResolveLocationObject(Location);
+
+    private static GameObject? ResolveLocationObject(LocationRef loc)
     {
-        var loc = Location;
         if (loc is LocationRef.ObjectLocation ol)
         {
             return ObjectRegistry.GetSingle(ol.ObjectId);
@@ -212,8 +213,8 @@ public partial class GameObject
 
         if (destObj is null)
         {
-            GameObject? locObj = ResolveLocationObject();
             var nullSnap = Location;
+            GameObject? locObj = ResolveLocationObject(nullSnap);
             // Same ordered-acquire discipline as the main path — loc then
             // self in CompareLockOrder sequence, not loc-always-first.
             if (locObj is not null && !ReferenceEquals(locObj, this))
@@ -241,7 +242,16 @@ public partial class GameObject
             else
             {
                 _lock.EnterWriteLock();
-                try { _location = LocationRef.NullLocation.Instance; _flags.IsModified = true; }
+                try
+                {
+                    if (!Equals(_location, nullSnap))
+                    {
+                        if (followPushed) FollowScript.CancelPendingPush(this, destObj);
+                        return false;
+                    }
+                    _location = LocationRef.NullLocation.Instance;
+                    _flags.IsModified = true;
+                }
                 finally { _lock.ExitWriteLock(); }
             }
             AtPostMove(null, toExit);
@@ -579,7 +589,7 @@ public partial class GameObject
     // Global lock order for every multi-lock hold in this file:
     // NodeGrid before Node before GameObject (Id/Coord ordering).
     // In Python: def get_key(o): if is_node: return (0, o.coord) else (1, o.id)
-    private static int CompareLockOrder(GameObject a, GameObject b)
+    internal static int CompareLockOrder(GameObject a, GameObject b)
     {
         bool aNode = a.IsNode;
         bool bNode = b.IsNode;

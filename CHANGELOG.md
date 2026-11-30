@@ -4,6 +4,15 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.53.0.4] - 2026-11-29
+
+### Engine
+
+- Room deletion checks the entire batch for occupied rooms without a usable fallback before evacuation and checks for new occupants before removal.
+- Object changes remain eligible for the next checkpoint when a save fails before its transaction starts.
+- Moving an object to nowhere checks that its source still matches the room it is leaving.
+- Editing or creating room exits replaces the link list together and refreshes occupant commands once per room.
+
 ## [0.53.0.3] - 2026-11-29
 
 ### Engine

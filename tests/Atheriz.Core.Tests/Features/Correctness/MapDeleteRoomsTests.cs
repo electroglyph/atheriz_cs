@@ -65,6 +65,36 @@ public sealed class MapDeleteRoomsTests
         room.GetLinks().Select(l => $"{l.Name}->{l.Coord.X},{l.Coord.Y}").OrderBy(s => s).ToList();
 
     [Fact]
+    public void MapDeleteRooms_LaterOccupiedRoomPreservesWholeBatch()
+    {
+        using var env = GlobalTestEnv.Enter();
+        ResetChains();
+        try
+        {
+            var first = AddRoom("TestArea", 0, 0);
+            var second = AddRoom("TestArea", 1, 0);
+            var survivor = AddRoom("TestArea", 2, 0);
+            survivor.AddLink(new NodeLink("path", first.Coord));
+            var occupant = GameObject.Create("traveler");
+            ObjectRegistry.AddObject(occupant);
+            Assert.True(occupant.MoveTo(second));
+            var conn = Conn();
+            var key = Handshake(conn);
+            new InputFuncs().MapDeleteRoomsHandler(conn, [key, 1, Payload([DeleteEntry(0, 0), DeleteEntry(1, 0)])], []);
+            Assert.Equal("delete_denied", conn.Sent[^1].Cmd);
+            Assert.Same(first, LiveRoom(0, 0));
+            Assert.Same(second, LiveRoom(1, 0));
+            Assert.Contains(occupant, second.GetContents());
+            Assert.Equal(first.Coord, Assert.Single(survivor.GetLinks()).Coord);
+        }
+        finally
+        {
+            NodeHandler.SetCurrent(null);
+            ResetChains();
+        }
+    }
+
+    [Fact]
     public void MapDeleteRooms_Pair_RemovesBothAndAcks()
     {
         using var env = GlobalTestEnv.Enter();

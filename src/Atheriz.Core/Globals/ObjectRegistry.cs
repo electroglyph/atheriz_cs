@@ -576,7 +576,6 @@ public static class ObjectRegistry
         }
 
         List<(GameObject obj, string json)> pending = [];
-        List<GameObject> cleared = [];
         List<GameObject> skipped = [];
         foreach (var obj in filtered)
         {
@@ -586,7 +585,6 @@ public static class ObjectRegistry
                 // atomic clear inside GetSaveOperationClearing
                 var op = obj.GetSaveOperationClearing();
                 pending.Add((obj, op.Json));
-                cleared.Add(obj);
             }
             catch (Exception ex)
             {
@@ -636,8 +634,8 @@ public static class ObjectRegistry
         {
             // Closed-DB races only (no message sniffing): anything else propagates.
             RestoreTombstones();
-            RunClosedDbGuard(ex, "save");
             Restore(pending.Select(p => p.obj));
+            RunClosedDbGuard(ex, "save");
             return;
         }
     }

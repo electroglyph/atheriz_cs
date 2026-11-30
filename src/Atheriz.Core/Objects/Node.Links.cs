@@ -195,6 +195,24 @@ public partial class Node
             nh?.AddTransition(new Transition(Coord, link.Coord, link.Name));
         }
     }
+    internal void ReplaceLinks(List<NodeLink> links, NodeHandler handler)
+    {
+        List<NodeLink> previous;
+        SyncRoot.EnterWriteLock();
+        try
+        {
+            previous = _links;
+            _links = [.. links];
+            IsModified = true;
+            foreach (var old in previous)
+                if (old.Coord.Area != Coord.Area) handler.RemoveTransition(Coord, old.Coord);
+            foreach (var link in links)
+                if (link.Coord.Area != Coord.Area) handler.AddTransition(new Transition(Coord, link.Coord, link.Name));
+        }
+        finally { SyncRoot.ExitWriteLock(); }
+        foreach (var occupant in GetContents()) AddExits(occupant);
+    }
+
     public void AddLink(NodeLink link)
     {
         bool added;

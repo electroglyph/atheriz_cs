@@ -431,14 +431,6 @@ public partial class Node : GameObject
             }
             return (allOps, count);
         }
-        void execSelfDelete()
-        {
-            if (IsTickable)
-            {
-                try { Globals.GlobalServices.TryGetTicker()?.RemoveCoro(AtTick, TickSeconds); } catch (Exception logEx) { AtherizLogger.LogDebug($"Suppressed {LogContext}.Delete: {logEx.Message}", LogContext); }
-            }
-            try { NodeHandler.GetCurrent()?.RemoveNode(Coord); } catch (Exception logEx) { AtherizLogger.LogDebug($"Suppressed {LogContext}.Delete: {logEx.Message}", LogContext); }
-        }
         if (caller is not null && !AtDelete(caller)) return null;
         SyncRoot.EnterWriteLock();
         try
@@ -448,21 +440,18 @@ public partial class Node : GameObject
         }
         finally { SyncRoot.ExitWriteLock(); }
         var (ops, kids) = recursive ? execDeleteRecursive(this) : execMoveContents(this);
-        execSelfDelete();
-        // Self teardown: the kids-only collection above never
-        // emits the node's own delete op, detaches its followers/channel
-        // subscriptions/session, or unregisters a handler-less node (which
-        // RemoveNode never sees). RemoveObject is a same-thread idempotent
-        // remove when the handler already unregistered it.
-        if (!IsTemporary)
-        {
-            ops.Add(GetDeleteOperation());
-            // Journal the row death so the checkpoint drain removes it.
-            ObjectRegistry.NoteDeleted(Id);
-        }
+        if (!IsTemporary) ops.Add(GetDeleteOperation());
+        FinishDeletion(NodeHandler.GetCurrent());
+        return (1 + kids, ops);
+    }
+
+    internal void FinishDeletion(NodeHandler? handler)
+    {
+        try { handler?.RemoveNode(Coord, this); }
+        catch (Exception ex) { AtherizLogger.LogDebug($"Could not remove room {Coord} from its grid: {ex.Message}", LogContext); }
+        if (!IsTemporary) ObjectRegistry.NoteDeleted(Id);
         ObjectRegistry.RemoveObject(this);
         TeardownDeleted(this);
-        return (1 + kids, ops);
     }
 
     public override bool AtDelete(GameObject? caller)

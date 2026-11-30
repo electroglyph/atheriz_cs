@@ -13,6 +13,20 @@ public class CheckpointResilienceTests
     // --- Failed map load keeps prior state ---
 
     [Fact]
+    public void SaveObjects_ContextFailsBeforeTransaction_NextSaveWritesObject()
+    {
+        using var env = GlobalTestEnv.Enter();
+        var obj = GameObject.Create("checkpoint retry");
+        ObjectRegistry.AddObject(obj);
+        var closedContext = new AtherizDbContext(env.TempPath);
+        closedContext.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => ObjectRegistry.SaveObjects(closedContext));
+        using (var db = new AtherizDbContext(env.TempPath)) ObjectRegistry.SaveObjects(db);
+        using var probe = new AtherizDbContext(env.TempPath);
+        Assert.NotNull(probe.Objects.Find(obj.Id));
+    }
+
+    [Fact]
     public void MapHandler_FailedLoad_PreservesLiveMap()
     {
         // A load whose rows are all corrupt must leave the live map untouched

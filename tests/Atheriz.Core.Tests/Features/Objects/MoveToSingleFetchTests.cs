@@ -11,6 +11,26 @@ namespace Atheriz.Core.Tests.Features.Objects;
 public sealed class MoveToSingleFetchTests
 {
     [Fact]
+    public async Task MoveToNowhere_ConcurrentRelocation_KeepsContentsConsistent()
+    {
+        using var env = GlobalTestEnv.Enter();
+        var first = GameObject.Create("first", isContainer: true);
+        var second = GameObject.Create("second", isContainer: true);
+        var item = GameObject.Create("item");
+        ObjectRegistry.AddObject(first);
+        ObjectRegistry.AddObject(second);
+        ObjectRegistry.AddObject(item);
+        for (int attempt = 0; attempt < 100; attempt++)
+        {
+            Assert.True(item.MoveTo(first, force: true));
+            await Task.WhenAll(Task.Run(() => item.MoveToNowhere(force: true)),
+                Task.Run(() => item.MoveTo(second, force: true)));
+            Assert.DoesNotContain(item.Id, first.ContentsSnapshot);
+            Assert.Equal(item.ResolveLocationObject() == second, second.ContentsSnapshot.Contains(item.Id));
+        }
+    }
+
+    [Fact]
     public void MoveTo_ObjectLocationContainer_MovesIntoContainer()
     {
         using var env = GlobalTestEnv.Enter();

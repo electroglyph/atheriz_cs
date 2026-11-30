@@ -1100,8 +1100,7 @@ public class InputFuncs
                 return;
             }
         }
-        foreach (var old in node.GetLinks()) node.RemoveLink(old.Name);
-        foreach (var link in parsed) node.AddLink(new Objects.NodeLink(link.Name, link.Coord, link.Aliases));
+        node.ReplaceLinks(parsed, nh);
         connection.SendCommand("map_ack", [seq, newKey], []);
         connection.SendCommand("exits_ok", [seq, newKey], []);
     }
@@ -1274,8 +1273,7 @@ public class InputFuncs
         {
             var node = nh.GetArea(area)?.GetGrid(z)?.GetNode(x, y);
             if (node is null) continue;
-            foreach (var old in node.GetLinks()) node.RemoveLink(old.Name);
-            foreach (var link in links) node.AddLink(new Objects.NodeLink(link.Name, link.Coord, link.Aliases));
+            node.ReplaceLinks(links, nh);
         }
         // New rooms join the in-game map the way dig draws them: without a
         // grid cell a room falls outside the rendered bounds and the
@@ -1393,7 +1391,7 @@ public class InputFuncs
     {
         var nh = NodeHandlerFactory();
         HashSet<Coord> targets = new(rooms.Select(r => new Coord(area, r.x, r.y, z)));
-        List<(Objects.Node node, Coord fallback, bool hasFallback)> plan = new(rooms.Count);
+        List<(Objects.Node node, Objects.Node? fallback)> plan = new(rooms.Count);
         foreach (var (x, y, fx, fy, hasFallback) in rooms)
         {
             var node = nh.GetArea(area)?.GetGrid(z)?.GetNode(x, y);
@@ -1409,15 +1407,19 @@ public class InputFuncs
                 connection.SendCommand("delete_denied", [seq, newKey, $"Fallback room at ({fx}, {fy}) is also being deleted."], []);
                 return;
             }
-            plan.Add((node, new Coord(area, fx, fy, z), hasFallback));
+            var fallback = hasFallback ? nh.GetNode(new Coord(area, fx, fy, z)) : null;
+            if (fallback is null && node.GetContents().Count > 0)
+            {
+                connection.SendCommand("delete_denied", [seq, newKey, $"Room at ({x}, {y}) is occupied."], []);
+                return;
+            }
+            plan.Add((node, fallback));
         }
-        foreach (var (node, fallback, hasFallback) in plan)
+        foreach (var (node, fallbackNode) in plan)
         {
             var c = node.Coord;
             if (node.GetContents().Count > 0)
             {
-                Objects.Node? fallbackNode = null;
-                if (hasFallback) fallbackNode = nh.GetArea(fallback.Area)?.GetGrid(fallback.Z)?.GetNode(fallback.X, fallback.Y);
                 if (fallbackNode is null)
                 {
                     connection.SendCommand("delete_denied", [seq, newKey, $"Room at ({c.X}, {c.Y}) is occupied."], []);
@@ -1429,7 +1431,7 @@ public class InputFuncs
                     if (occupants.Count == 0) break;
                     foreach (var obj in occupants)
                     {
-                        obj.MoveTo(fallbackNode, force: true, announce: false);
+                        if (!obj.MoveTo(fallbackNode, force: true, announce: false)) continue;
                         try { obj.Msg($"A room is being deleted where you stand; you are moved to {fallbackNode.Name}."); } catch (Exception) { }
                     }
                 }
@@ -1439,14 +1441,32 @@ public class InputFuncs
                     return;
                 }
             }
-            node.IsDeleted = true;
-            nh.RemoveNode(c);
-            if (!node.IsTemporary) Globals.ObjectRegistry.NoteDeleted(node.Id);
-            if (node.IsTickable)
-            {
-                try { Globals.GlobalServices.TryGetTicker()?.RemoveCoro(node.AtTick, node.TickSeconds); } catch (Exception) { }
-            }
         }
+        var ordered = plan.Select(entry => entry.node).ToList();
+        ordered.Sort(Objects.GameObject.CompareLockOrder);
+        int held = 0;
+        Objects.Node? occupied;
+        try
+        {
+            foreach (var node in ordered)
+            {
+                node.SyncRoot.EnterWriteLock();
+                held++;
+            }
+            occupied = ordered.Find(node => node.ContentsSnapshot.Count != 0);
+            if (occupied is null)
+                foreach (var node in ordered) node.IsDeleted = true;
+        }
+        finally
+        {
+            while (held > 0) ordered[--held].SyncRoot.ExitWriteLock();
+        }
+        if (occupied is not null)
+        {
+            connection.SendCommand("delete_denied", [seq, newKey, $"Could not clear the room at ({occupied.Coord.X}, {occupied.Coord.Y}); occupants remain."], []);
+            return;
+        }
+        foreach (var node in ordered) node.FinishDeletion(nh);
         // Survivors must not point at rooms that no longer exist: strip
         // inbound links to the deleted coords (snapshot first — removal
         // during enumeration would invalidate it).

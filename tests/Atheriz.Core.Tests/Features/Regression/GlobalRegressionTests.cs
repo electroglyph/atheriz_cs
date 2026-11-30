@@ -110,8 +110,9 @@ public class GlobalRegressionTests
     public void RemoveNode_ResolvesUnderLock()
     {
         var src = SourceScan.Read("src", "Atheriz.Core", "Globals", "NodeHandler.Partial.cs");
-        var region = SourceScan.Region(src, "public void RemoveNode(Coord coord)");
-        Assert.True(region.IndexOf("EnterWriteLock", StringComparison.Ordinal) < region.IndexOf("GetNode(coord)", StringComparison.Ordinal));
+        var region = SourceScan.Region(src, "internal void RemoveNode(Coord coord, Node? expected)");
+        int acquire = region.IndexOf("EnterWriteLock", StringComparison.Ordinal);
+        Assert.True(acquire >= 0 && acquire < region.IndexOf("GetNode(coord)", StringComparison.Ordinal));
     }
 
     // RemapTransitions must snapshot the caller dict and not clobber destinations.

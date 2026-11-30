@@ -57,6 +57,72 @@ public sealed class MapEditExitsTests
         room.GetLinks().Select(l => $"{l.Name}->{l.Coord.X},{l.Coord.Y}").OrderBy(s => s).ToList();
 
     [Fact]
+    public async Task MapEditExits_RefreshingOccupant_ExposesCompleteReplacement()
+    {
+        using var env = GlobalTestEnv.Enter();
+        ResetChains();
+        try
+        {
+            var room = AddRoom("TestArea", 0, 0);
+            var dest = AddRoom("TestArea", 1, 0);
+            room.AddLink(new NodeLink("old", dest.Coord));
+            var occupant = GameObject.Create("watcher");
+            ObjectRegistry.AddObject(occupant);
+            Assert.True(occupant.MoveTo(room));
+            var conn = Conn();
+            var key = Handshake(conn);
+            var edit = new Dictionary<string, object?>
+            {
+                ["x"] = 0, ["y"] = 0, ["exits"] = new List<object?> { Exit("new", 1, 0) }
+            };
+            Task replace;
+            List<string> observed;
+            occupant.SyncRoot.EnterWriteLock();
+            try
+            {
+                replace = Task.Run(() => new InputFuncs().MapEditExitsHandler(conn, [key, 1, edit], []));
+                Assert.True(SpinWait.SpinUntil(() => occupant.SyncRoot.WaitingReadCount > 0, TimeSpan.FromSeconds(5)));
+                observed = LinkNames(room);
+            }
+            finally { occupant.SyncRoot.ExitWriteLock(); }
+            await replace.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(["new->1,0"], observed);
+        }
+        finally
+        {
+            NodeHandler.SetCurrent(null);
+            ResetChains();
+        }
+    }
+
+    [Fact]
+    public void MapEditExits_CrossAreaRenameUpdatesTransition()
+    {
+        using var env = GlobalTestEnv.Enter();
+        ResetChains();
+        try
+        {
+            var room = AddRoom("TestArea", 0, 0);
+            var dest = AddRoom("Outside", 1, 0);
+            room.AddLink(new NodeLink("road", dest.Coord));
+            var conn = Conn();
+            var key = Handshake(conn);
+            new InputFuncs().MapEditExitsHandler(conn, [key, 1, new Dictionary<string, object?>
+            {
+                ["x"] = 0, ["y"] = 0, ["exits"] = new List<object?> { Exit("trail", 1, 0, "Outside") }
+            }], []);
+            Assert.Equal("exits_ok", conn.Sent[^1].Cmd);
+            var handler = Assert.IsType<NodeHandler>(NodeHandler.GetCurrent());
+            Assert.Equal("trail", Assert.Single(handler.FindTransitions(fromArea: "TestArea", toArea: "Outside")).Name);
+        }
+        finally
+        {
+            NodeHandler.SetCurrent(null);
+            ResetChains();
+        }
+    }
+
+    [Fact]
     public void MapEditExits_Replace_RoundtripAppliesAndAcks()
     {
         using var env = GlobalTestEnv.Enter();

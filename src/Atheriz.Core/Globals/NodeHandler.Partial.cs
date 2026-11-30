@@ -186,7 +186,9 @@ public partial class NodeHandler
         }
         finally { Lock.ExitReadLock(); }
     }
-    public void RemoveNode(Coord coord)
+    public void RemoveNode(Coord coord) => RemoveNode(coord, null);
+
+    internal void RemoveNode(Coord coord, Node? expected)
     {
         // Resolve + grid-remove stay under one write hold (split
         // acquisitions let a mid-sequence coord replace leak one instance
@@ -200,6 +202,7 @@ public partial class NodeHandler
         try
         {
             node = GetNode(coord);
+            if (expected is not null && !ReferenceEquals(expected, node)) return;
             var area = GetArea(coord.Area);
             var grid = area?.GetGrid(coord.Z);
             grid?.RemoveNode((coord.X, coord.Y));
