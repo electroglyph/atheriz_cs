@@ -265,8 +265,12 @@ public abstract class BaseConnection : Atheriz.Core.Commands.IMessageTarget, Ath
 
     private bool TryAddDrainTask()
     {
-        var pool = ResolvePool();
-        return pool.AddTask(DrainInput);
+        try { return ResolvePool().AddTask(DrainInput); }
+        catch (Exception ex)
+        {
+            AtherizLogger.LogErrorRobust($"[Network] Input drain submission failed: {ex}");
+            return false;
+        }
     }
 
     private void RetryDrain()
@@ -297,61 +301,48 @@ public abstract class BaseConnection : Atheriz.Core.Commands.IMessageTarget, Ath
         ScheduleRetryDrain(this);
     }
 
-    // Worker-side: run queued input handlers FIFO until queue empties.
-    // The outer finally keeps the pipeline drainable: the catch below
-    // logs through the robust path, but any future throw out of this
-    // loop must still release _inputRunning or every later EnqueueInput
-    // queues behind a drain that will never run again.
+    // Only the worker that owns the drain may release it.
     private void DrainInput()
     {
         try
         {
-        while (true)
+            while (true)
+            {
+                QueuedInput item;
+                lock (Lock)
+                {
+                    if (_disconnected || _disposed || _inputQueue.Count == 0)
+                    {
+                        if (_disconnected || _disposed) _inputQueue.Clear();
+                        _inputRunning = false;
+                        return;
+                    }
+                    item = _inputQueue.Dequeue();
+                }
+
+                try { item.Handler(this, item.Args, item.Kwargs); }
+                catch (Exception ex)
+                {
+                    AtherizLogger.LogErrorRobust($"[Network] Input handler '{item.Handler.Method.Name}' failed: {ex}");
+                }
+            }
+        }
+        catch
         {
-            InputHandler handler;
-            List<object?> args;
-            Dictionary<string, object?> kwargs;
+            bool retry;
             lock (Lock)
             {
-                // Post-dispose input is dropped: an enqueue that slipped
-                // past Dispose's clear must not run its handler on teardown.
-                if (_inputQueue.Count == 0 || _disconnected || _disposed)
-                {
-                    if (_disconnected || _disposed) _inputQueue.Clear();
-                    _inputRunning = false;
-                    return;
-                }
-                var item = _inputQueue.Dequeue();
-                handler = item.Handler;
-                args = item.Args;
-                kwargs = item.Kwargs;
+                _inputRunning = false;
+                retry = !_disconnected && !_disposed && _inputQueue.Count > 0;
             }
-            try
-            {
-                // Typed dispatch: the handler shape is enforced at
-                // registration (RegisterHandler), so invoke directly.
-                handler(this, args, kwargs);
-            }
-            catch (Exception ex)
-            {
-                var name = handler.Method.Name;
-                // Robust path: Write() calls _factory.CreateLogger outside
-                // any try (Logger.cs), so a throwing factory would escape
-                // this catch, fault the pool task with _inputRunning stuck
-                // true, and wedge the connection's input pipeline for life.
-                Atheriz.Core.AtherizLogger.LogErrorRobust($"[Network] Input handler '{name}' failed: {ex}");
-            }
-        }
-        }
-        finally
-        {
-            lock (Lock) { _inputRunning = false; }
+            if (retry) ScheduleRetryDrain(this);
+            throw;
         }
     }
 
     public void ClearPendingInput()
     {
-        lock (Lock) { _inputQueue.Clear(); _inputRunning = false; }
+        lock (Lock) { _inputQueue.Clear(); }
     }
 
     internal void SetDisconnected(bool value)
