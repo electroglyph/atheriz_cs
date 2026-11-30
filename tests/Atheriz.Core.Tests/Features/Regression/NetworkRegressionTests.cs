@@ -4,6 +4,7 @@ using Atheriz.Core.Network;
 using Atheriz.Core.Objects;
 using Atheriz.Core.Persistence;
 using Atheriz.Core.Persistence.Entities;
+using Atheriz.Core.Settings;
 using Microsoft.EntityFrameworkCore;
 
 namespace Atheriz.Core.Tests.Features.Regression;
@@ -137,18 +138,40 @@ public class NetworkRegressionTests
         Assert.Contains("GetFiles(dir, \"*.cs\", TopOnlyFiles)", region);
     }
 
-    // ticker shutdown must not nest locks, must dispose its CTS, and must
-    // log at info/error (asyncthreadpool.py:599-607), not Console.Error.
     [Fact]
-    public void TickerShutdown_IsClean()
+    public async Task StoppingTickerDisposesTheCallbackTokenSource()
     {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Concurrency", "AsyncTicker.cs");
-        var clear = SourceScan.Region(src, "public void Clear()");
-        Assert.True(clear.IndexOf("Stop();", StringComparison.Ordinal) < clear.IndexOf("lock (_lock)", StringComparison.Ordinal));
-        var stopInternal = SourceScan.Region(src, "private void StopInternal()");
-        Assert.Contains("Dispose()", stopInternal);
-        var stop = SourceScan.Region(src, "public void Stop()");
-        Assert.Contains("LogInformation(\"at AsyncTicker.stop()", stop);
+        using var pool = new AsyncThreadPool(maxThreads: 1, reliefLimit: 0);
+        var ticker = new AsyncTicker(pool);
+        var started = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        ticker.AddCoro(token =>
+        {
+            started.TrySetResult(token);
+            return Task.CompletedTask;
+        }, 0.02);
+        CancellationToken token;
+        try { token = await started.Task.WaitAsync(TimeSpan.FromSeconds(5)); }
+        finally { ticker.Stop(); }
+        Assert.True(SpinWait.SpinUntil(() =>
+        {
+            try { _ = token.WaitHandle; return false; }
+            catch (ObjectDisposedException) { return true; }
+        }, TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
+    public void StoppingTickerWritesAnInformationalServerLogEntry()
+    {
+        using var env = GlobalTestEnv.Enter();
+        using var pool = new AsyncThreadPool(maxThreads: 1, reliefLimit: 0);
+        try
+        {
+            AtherizLogger.ApplySettings(new AtherizSettings { SavePath = env.TempPath, LogLevel = "info" });
+            new AsyncTicker(pool).Stop();
+            Assert.Contains(File.ReadLines(Path.Combine(env.TempPath, "server.log")),
+                line => line.Contains("INFORMATION") && line.Contains("AsyncTicker.stop"));
+        }
+        finally { AtherizLogger.ApplySettings(); }
     }
 
     // pending-byte accounting lives solely in PendingLimiter: no mirrors,

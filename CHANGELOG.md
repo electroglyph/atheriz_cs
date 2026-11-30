@@ -4,6 +4,13 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.54.0.0] - 2026-11-29
+
+### Engine
+
+- Reload discards queued ticks from cleared registrations. A late callback completion can no longer release a newer tick for the same callback.
+- Tick callbacks that accept cancellation receive a token for their timer run. Stopping or restarting the timer cancels the old token.
+
 ## [0.53.0.4] - 2026-11-29
 
 ### Engine

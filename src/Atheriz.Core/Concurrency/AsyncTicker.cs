@@ -94,22 +94,19 @@ public sealed class AsyncTicker
 
     public void RemoveCoro(Func<CancellationToken, Task> coro, TimeSpan interval) => RemoveCore(coro, interval);
 
-    public void Clear()
+    public void Clear() => StopSlots(clear: true);
+
+    public void Stop() => StopSlots(clear: false);
+
+    private void StopSlots(bool clear)
     {
-        // Stop() takes the slot locks itself; holding _lock across it is
-        // needless nesting (C# lock re-entrancy only).
-        Stop();
+        AtherizLogger.LogInformation("at AsyncTicker.stop() ...");
+        List<TimeSlot> copy;
         lock (_lock)
         {
-            _slots.Clear();
+            copy = [.. _slots.Values];
+            if (clear) _slots.Clear();
         }
-    }
-
-    public void Stop()
-    {
-        AtherizLogger.LogInformation("at AsyncTicker.stop() ..."); // info upstream (asyncthreadpool.py:599)
-        List<TimeSlot> copy;
-        lock (_lock) copy = _slots.Values.ToList();
         foreach (var s in copy)
         {
             try { s.Stop(); } catch (Exception ex) { AtherizLogger.LogError($"Error stopping ticker slot {s.Interval}:\n{ex}"); }
@@ -126,7 +123,9 @@ public sealed class AsyncTicker
         // never-completing async coro used to pin its delegate here forever,
         // silencing that coro on every later tick with no evidence. Holds
         // older than PendingHoldTimeout are force-released with a loud warn.
-        private readonly Dictionary<Delegate, double> _pending = new();
+        private readonly record struct PendingTick(long Batch, double Started);
+        private readonly Dictionary<Delegate, PendingTick> _pending = [];
+        private long _batch;
         private bool _running;
         private Task? _future;
         private CancellationTokenSource? _cts;
@@ -182,13 +181,28 @@ public sealed class AsyncTicker
             var cts = _cts;
             _cts = null;
             _future = null;
-            // Cancel-then-dispose: the timer loop treats a disposed source
-            // like cancellation (ObjectDisposedException breaks the loop).
-            try { cts?.Cancel(); } catch (ObjectDisposedException) { }
-            try { cts?.Dispose(); } catch (ObjectDisposedException) { }
+            _pending.Clear();
+            if (cts is not null) _ = CancelAndDisposeAsync(cts);
         }
 
-        private void Release(Delegate coro) { lock (_lock) _pending.Remove(coro); }
+        // CancelAsync marks the token immediately and runs game callbacks outside the slot lock.
+        private static async Task CancelAndDisposeAsync(CancellationTokenSource source)
+        {
+            using (source)
+            {
+                try { await source.CancelAsync().ConfigureAwait(false); }
+                catch (Exception ex) { AtherizLogger.LogError($"Error canceling ticker callbacks: {ex}"); }
+            }
+        }
+
+        private void Release(Delegate coro, PendingTick tick)
+        {
+            lock (_lock)
+            {
+                if (_pending.TryGetValue(coro, out var current) && current == tick)
+                    _pending.Remove(coro);
+            }
+        }
 
         // Force-release pending holds older than PendingHoldTimeout (call
         // with _lock held). Returns the evicted coro names for the warn,
@@ -203,7 +217,7 @@ public sealed class AsyncTicker
             double now = Atheriz.Core.Utils.GameClock.MonotonicSeconds();
             foreach (var kv in _pending)
             {
-                if (now - kv.Value < limit) continue;
+                if (now - kv.Value.Started < limit) continue;
                 (staleKeys ??= []).Add(kv.Key);
                 stale.Add(kv.Key.Method.Name);
             }
@@ -212,75 +226,35 @@ public sealed class AsyncTicker
             return stale;
         }
 
-        // Single fault-write for TickOnce. The deferred async release is
-        // load-bearing for pending-dedup (no overlapping ticks), so it stays:
-        // still-running coros release only in their continuation, never in a
-        // shared try/finally.
-        private static void WriteFault(Exception? ex) => AtherizLogger.LogError(ex?.ToString() ?? string.Empty);
-
-        private void TickOnce(Delegate coro)
+        private async Task TickOnceAsync(Delegate coro, PendingTick tick, CancellationToken token)
         {
-            // Membership re-check: a RemoveCoro landing after the batch
-            // submit must not fire the removed delegate. Drop the pending
-            // mark and return without invoking.
             lock (_lock)
             {
-                if (!_coros.Contains(coro))
-                {
-                    _pending.Remove(coro);
-                    return;
-                }
+                if (!_pending.TryGetValue(coro, out var current) || current != tick) return;
             }
+
+            Task? callback = null;
             try
             {
-                if (coro is Func<CancellationToken, Task> cancelFunc)
+                switch (coro)
                 {
-                    var task = cancelFunc(CancellationToken.None);
-                    if (!task.IsCompleted)
-                    {
-                        _ = task.ContinueWith(t =>
-                        {
-                            Release(coro);
-                            if (t.IsFaulted) WriteFault(t.Exception);
-                        }, TaskScheduler.Default);
-                    }
-                    else
-                    {
-                        Release(coro);
-                        if (task.IsFaulted) WriteFault(task.Exception);
-                    }
+                    case Action action:
+                        action();
+                        return;
+                    case Func<Task> asyncFunc:
+                        callback = asyncFunc();
+                        break;
+                    case Func<CancellationToken, Task> cancelFunc:
+                        callback = cancelFunc(token);
+                        break;
+                    default:
+                        return;
                 }
-                else if (coro is Func<Task> asyncFunc)
-                {
-                    var task = asyncFunc();
-                    if (!task.IsCompleted)
-                    {
-                        _ = task.ContinueWith(t =>
-                        {
-                            Release(coro);
-                            if (t.IsFaulted) WriteFault(t.Exception);
-                        }, TaskScheduler.Default);
-                    }
-                    else
-                    {
-                        Release(coro);
-                        if (task.IsFaulted) WriteFault(task.Exception);
-                    }
-                }
-                else if (coro is Action action)
-                {
-                    try { action(); } finally { Release(coro); }
-                }
-                else
-                {
-                    Release(coro);
-                }
+                await callback.ConfigureAwait(false);
             }
-            catch (Exception ex)
-            {
-                WriteFault(ex);
-                Release(coro);
-            }
+            catch (OperationCanceledException) when (callback?.IsCanceled == true || token.IsCancellationRequested) { }
+            catch (Exception ex) { AtherizLogger.LogError((callback?.Exception ?? ex).ToString()); }
+            finally { Release(coro, tick); }
         }
 
         private async Task TimerAsync(CancellationToken ct)
@@ -289,9 +263,8 @@ public sealed class AsyncTicker
             double nextTick = Atheriz.Core.Utils.GameClock.MonotonicSeconds() + intervalSeconds;
             try
             {
-                while (true)
+                while (!ct.IsCancellationRequested)
                 {
-                    lock (_lock) if (!_running) break;
                     double delaySeconds = nextTick - Atheriz.Core.Utils.GameClock.MonotonicSeconds();
                     TimeSpan delay = TimeSpan.FromSeconds(delaySeconds);
                     if (delay > TimeSpan.Zero)
@@ -304,29 +277,23 @@ public sealed class AsyncTicker
                     }
                     List<Delegate> batch;
                     List<string> stale;
+                    PendingTick tick;
                     lock (_lock)
                     {
-                        if (!_running) break;
+                        if (ct.IsCancellationRequested) break;
                         stale = EvictStalePendingLocked();
                         batch = _coros.Where(c => !_pending.ContainsKey(c)).ToList();
-                        double now = Atheriz.Core.Utils.GameClock.MonotonicSeconds();
-                        foreach (var c in batch) _pending[c] = now;
+                        tick = new(++_batch, Atheriz.Core.Utils.GameClock.MonotonicSeconds());
+                        foreach (var c in batch) _pending[c] = tick;
                     }
                     foreach (var name in stale)
                         AtherizLogger.LogWarning($"[AsyncTicker] Pending hold expired; released '{name}' so its slot can tick again.");
                     foreach (var c in batch)
                     {
-                        lock (_lock)
-                        {
-                            if (!_coros.Contains(c))
-                            {
-                                _pending.Remove(c);
-                                continue;
-                            }
-                        }
-                        string name = c.Method.Name;
-                        if (!_pool.AddTask(() => TickOnce(c), name))
-                            Release(c);
+                        if (ct.IsCancellationRequested) break;
+                        // The worker starts the callback. Its async completion owns the pending entry.
+                        if (!_pool.AddTask(() => { _ = TickOnceAsync(c, tick, ct); }, c.Method.Name))
+                            Release(c, tick);
                     }
                     nextTick += intervalSeconds;
                 }
@@ -344,7 +311,8 @@ public sealed class AsyncTicker
                 if (_running) return;
                 _running = true;
                 _cts = new CancellationTokenSource();
-                try { _future = Task.Run(() => TimerAsync(_cts.Token), _cts.Token); }
+                var token = _cts.Token;
+                try { _future = Task.Run(() => TimerAsync(token), token); }
                 catch { _running = false; try { _cts.Dispose(); } catch (ObjectDisposedException) { } _cts = null; throw; }
                 // A canceled task means the loop never ran: do not report a
                 // running ticker whose timer is already dead.
