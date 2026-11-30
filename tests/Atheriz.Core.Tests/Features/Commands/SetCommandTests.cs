@@ -12,6 +12,35 @@ namespace Atheriz.Core.Tests.Features.Commands;
 [Collection("Ported")]
 public class SetCommandTests
 {
+    private sealed class GameWidget : GameObject
+    {
+        public int ChargeLevel { get; set; } = 12;
+    }
+
+    [Fact]
+    public void Set_UpdatesPublicGameProperty()
+    {
+        using var env = GlobalTestEnv.Enter();
+        var builder = MakeSuperuser();
+        var widget = new GameWidget { Name = "widget" };
+        ObjectRegistry.AddObject(widget);
+        var set = new SetCommand();
+        set.Run(builder, set.Parser!.ParseArgs([$"#{widget.Id}", "charge_level", "73"]));
+        Assert.Equal(73, widget.ChargeLevel);
+    }
+
+    [Fact]
+    public void Exam_ShowsPublicGameProperty()
+    {
+        using var env = GlobalTestEnv.Enter();
+        var builder = MakeSuperuser();
+        var widget = new GameWidget { Name = "widget", ChargeLevel = 987654 };
+        ObjectRegistry.AddObject(widget);
+        var exam = new ExamCommand();
+        exam.Run(builder, exam.Parser!.ParseArgs([$"#{widget.Id}"]));
+        Assert.Contains(builder.PeekMessages(), message => message.Contains("ChargeLevel") && message.Contains("987654"));
+    }
+
     [Fact]
     public void Set_QuotedStringContainingKeyword_IsPreservedVerbatim()
     {

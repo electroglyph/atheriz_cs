@@ -63,12 +63,13 @@ public static class StartStop
             // kind without their overrides.
             InitialSetup.RegisterPersistedSubtypes();
             // The per-game host supplies typed registrations before any rows
-            // convert. A null bootstrap is the engine-only fallback; startup
-            // never discovers or constructs game assemblies at runtime.
+            // convert. Drop-in plugins can also register their persisted types
+            // before the world loads.
             try
             {
                 PersistedTypes.ClearReplacements();
                 bootstrap?.Register();
+                LiveGameModule.LoadDroppedPlugins(settings);
                 try { Atheriz.Core.Persistence.PersistedTypes.LogRegisteredTypes(); } catch (Exception ex) { AtherizLogger.LogError($"DoStartup subtype log failed:\n{ex}"); }
             }
             catch (Exception ex) { AtherizLogger.LogError($"DoStartup game registration failed:\n{ex}"); }
@@ -452,6 +453,8 @@ public static class StartStop
             list.Add(handler);
         }
     }
+    internal static void NotifyGameReload() => TryInvokeServerEvent("AtServerReload");
+
     private static void TryInvokeServerEvent(string methodName)
     {
         try

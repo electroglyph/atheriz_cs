@@ -73,6 +73,7 @@ public class PluginRebuildReloadTests
             public sealed class ProbeWidget : GameObject
             {
                 public override string AtPreSay(string message) => "{{generation}}" + message;
+                public override void AtServerReload(object? sender) => Msg("Reload event: {{generation}}");
             }
             """);
     }
@@ -204,6 +205,7 @@ public class PluginRebuildReloadTests
                 Assert.Same(session, puppet.Session);
                 Assert.Equal(witness.Name, puppet.Name);
                 Assert.Equal(generation + "hello", puppet.AtPreSay("hello"));
+                Assert.Contains("Reload event: " + generation, puppet.PeekMessages());
             }
             var last = session.Puppet;
             Assert.Equal(ReloadBuildDisposition.UpToDate, (await PluginReloader.ReloadLiveAsync(settings)).Disposition);

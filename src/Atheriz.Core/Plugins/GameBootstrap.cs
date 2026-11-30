@@ -2,7 +2,7 @@ namespace Atheriz.Core.Plugins;
 
 /// <summary>
 /// Typed game registrations compiled into the game host. Startup calls this
-/// directly; it never scans assemblies or constructs game types late-bound.
+/// directly for the game library compiled into the host.
 /// </summary>
 public interface IGameBootstrap
 {
@@ -33,7 +33,6 @@ public abstract class GameBootstrap : IGameBootstrap
     /// <inheritdoc />
     public virtual void Register()
     {
-        Persistence.PersistedTypes.ClearReplacements();
         _replacements.Clear();
         _registeredCount = 0;
     }

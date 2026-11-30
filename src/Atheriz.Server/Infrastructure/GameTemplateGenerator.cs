@@ -346,6 +346,7 @@ public static partial class GameTemplateGenerator
         Console.WriteLine($"  Creating {hostCsprojName}...");
         File.WriteAllText(Path.Combine(folderPath, hostCsprojName), hostCsproj);
         Dictionary<string, string> files = new() { ["GameSettings.cs"] = GS(gameName) };
+        foreach (var kind in CustomKinds) files.TryAdd(kind.File, kind.Emit(gameName));
         files["AssemblyInfo.cs"] = AI(gameName);
         files["HostProgram.cs"] = HP(gameName, engineRoot);
         files["README.md"] = RM(gameName);
@@ -377,7 +378,9 @@ public static partial class GameTemplateGenerator
                 // strings above are LF, so normalize to CRLF on write.
                 text = text.Replace("\r\n", "\n").Replace("\n", "\r\n");
             }
-            File.WriteAllText(Path.Combine(folderPath, kv.Key), text);
+            var output = Path.Combine(folderPath, kv.Key);
+            if (CustomKinds.Any(kind => kind.File == kv.Key) && File.Exists(output)) continue;
+            File.WriteAllText(output, text);
         }
         // Best-effort executable bit for the shell wrappers (no-op on Windows).
         Atheriz.Core.Utils.FsUtil.TryChmod0755(Path.Combine(folderPath, "atheriz.sh"));
@@ -417,7 +420,108 @@ public static partial class GameTemplateGenerator
             public const bool WebclientSyncCheck = true;
         }
         """;
-    private static string FriendlyType(Type t)
+    private static bool IsHookStem(string name, string stem) =>
+        name.StartsWith(stem, StringComparison.Ordinal)
+        && (name.Length == stem.Length || char.IsUpper(name[stem.Length]) || name[stem.Length] == '_');
+
+    private static IEnumerable<System.Reflection.MethodInfo> GetHookMethods(Type t)
+    {
+        // Only inspect methods declared on t itself (or its direct partials), mirroring new.py:ClassInspector per-class hook collection.
+        // Using DeclaredOnly prevents inheriting GameObject hooks into Node/Channel/Script where Python test/* files have their own small sets.
+        var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.DeclaredOnly;
+        // Only hooks declared on t itself (DeclaringType==t); no base-class fallback.
+        var all = t.GetMethods(flags);
+        foreach (var m in all)
+        {
+            if (m.IsSpecialName) continue;
+            if (m.DeclaringType == typeof(object)) continue;
+            // Each starter class lists the hooks declared by its immediate base type.
+            if (m.DeclaringType != t) continue;
+            if (!m.IsVirtual || m.IsFinal) continue;
+            var n = m.Name;
+            var ln = n.ToLowerInvariant();
+            bool isHook = IsHookStem(n, "At") || IsHookStem(n, "Access") || IsHookStem(n, "Format") || IsHookStem(n, "Pre") || IsHookStem(n, "Post") || ln == "setup_parser" || ln == "setupparser" || ln == "run";
+            if (!isHook) continue;
+            if (n.StartsWith("get_", StringComparison.Ordinal) || n.StartsWith("set_", StringComparison.Ordinal) || n.StartsWith("add_", StringComparison.Ordinal) || n.StartsWith("remove_", StringComparison.Ordinal)) continue;
+            yield return m;
+        }
+    }
+    private static string GenerateHooksFor(Type t)
+    {
+        var methods = GetHookMethods(t).GroupBy(m => m.Name).Select(g => g.First()).OrderBy(m => m.Name).ToList();
+        if (methods.Count == 0) return "    // No hooks discovered — base class has no virtual At*/Access*/Format* hooks\n";
+        var sb = new System.Text.StringBuilder();
+        foreach (var m in methods)
+        {
+            var ret = FriendlyType(m.ReturnType, new System.Reflection.NullabilityInfoContext().Create(m.ReturnParameter));
+            var paramList = BuildParamList(m);
+            var argList = BuildArgList(m);
+            var isVoid = m.ReturnType == typeof(void);
+            var sig = $"    public override {ret} {m.Name}({paramList})";
+            sb.AppendLine(sig);
+            sb.AppendLine("    {");
+            // Preserve empty vs non-empty via base call — mirrors TemplateGenerator._format_body
+            if (isVoid) sb.AppendLine($"        base.{m.Name}({argList});");
+            else sb.AppendLine($"        return base.{m.Name}({argList});");
+            sb.AppendLine("    }");
+            sb.AppendLine();
+        }
+        return sb.ToString().TrimEnd() + "\n";
+    }
+    // Shared custom-file shape for the five emitters below: every file is
+    // header + constructor + generated hooks + closing brace. One method so
+    // a shape change cannot land in four emitters and miss the fifth.
+    private static string GenCustom(Type type, string header, string ctor)
+        => header + ctor + GenerateHooksFor(type) + "}\n";
+    // Kind table driving the five custom-file emitters: (file, emitter).
+    // Scaffold walks this so a new custom kind cannot be added to the
+    // emitters but missed from the scaffold (or vice versa).
+    private static readonly (string File, Func<string, string> Emit)[] CustomKinds =
+    [
+        ("CustomObject.cs", CO),
+        ("CustomNode.cs", CN),
+        ("CustomAccount.cs", CA),
+        ("CustomChannel.cs", CC),
+        ("CustomScript.cs", CS),
+    ];
+    private static string CO(string ns)
+    {
+        var header = $"#nullable enable\nnamespace {ns};\nusing System.Text.Json;\nusing Atheriz.Core.Objects;\nusing Atheriz.Core;\nusing Atheriz.Core.Globals;\n/// <summary>Starter class for game-specific hooks.</summary>\npublic partial class CustomObject : GameObject\n{{\n";
+        var ctor = "    public CustomObject() : base() { }\n    public CustomObject(string name, bool isPc = false) : base() { Name = name; IsPc = isPc; }\n\n";
+        return GenCustom(typeof(Atheriz.Core.Objects.GameObject), header, ctor);
+    }
+    private static string CN(string ns)
+    {
+        var header = $"#nullable enable\nnamespace {ns};\nusing System.Text.Json;\nusing Atheriz.Core;\nusing Atheriz.Core.Globals;\nusing Atheriz.Core.Objects;\npublic partial class CustomNode : Node\n{{\n";
+        var ctor = "    public CustomNode() : base() { }\n    public CustomNode(Coord coord, string name = \"room\", string desc = \"\") : base(coord, name, desc) { }\n\n";
+        return GenCustom(typeof(Atheriz.Core.Objects.Node), header, ctor);
+    }
+    private static string CA(string ns)
+    {
+        var header = $"#nullable enable\nnamespace {ns};\nusing System.Text.Json;\nusing Atheriz.Core;\nusing Atheriz.Core.Globals;\nusing Atheriz.Core.Objects;\npublic partial class CustomAccount : Account\n{{\n";
+        var ctor = "    public CustomAccount() : base() { }\n";
+        return GenCustom(typeof(Atheriz.Core.Objects.Account), header, ctor);
+    }
+    private static string CC(string ns)
+    {
+        var header = $"#nullable enable\nnamespace {ns};\nusing System.Text.Json;\nusing Atheriz.Core;\nusing Atheriz.Core.Globals;\nusing Atheriz.Core.Objects;\npublic partial class CustomChannel : Channel\n{{\n";
+        var ctor = "    public CustomChannel(int historyLimit = 50) : base(historyLimit) { }\n";
+        return GenCustom(typeof(Atheriz.Core.Objects.Channel), header, ctor);
+    }
+    private static string CS(string ns)
+    {
+        var header = $"#nullable enable\nnamespace {ns};\nusing System.Text.Json;\nusing Atheriz.Core;\nusing Atheriz.Core.Globals;\nusing Atheriz.Core.Objects;\npublic partial class CustomScript : Script\n{{\n";
+        var ctor = "    public CustomScript() : base() { }\n";
+        return GenCustom(typeof(Atheriz.Core.Objects.Script), header, ctor);
+    }
+
+    private static string FriendlyType(Type t, System.Reflection.NullabilityInfo? info = null)
+    {
+        var name = FormatType(t, info);
+        return !t.IsValueType && info?.ReadState == System.Reflection.NullabilityState.Nullable ? name + "?" : name;
+    }
+
+    private static string FormatType(Type t, System.Reflection.NullabilityInfo? info)
     {
         if (t == typeof(void)) return "void";
         if (t == typeof(bool)) return "bool";
@@ -428,11 +532,11 @@ public static partial class GameTemplateGenerator
         if (t == typeof(float)) return "float";
         if (t == typeof(object)) return "object";
         if (t.IsGenericParameter) return t.Name;
-        if (t.IsArray) return $"{FriendlyType(t.GetElementType()!)}[]";
+        if (t.IsArray) return $"{FriendlyType(t.GetElementType()!, info?.ElementType)}[]";
         if (t.IsGenericType)
         {
             var def = t.GetGenericTypeDefinition();
-            var args = t.GetGenericArguments().Select(FriendlyType);
+            var args = t.GetGenericArguments().Select((argument, i) => FriendlyType(argument, info?.GenericTypeArguments.ElementAtOrDefault(i)));
             var name = def.Name;
             var tick = name.IndexOf('`');
             if (tick >= 0) name = name.Substring(0, tick);
@@ -473,9 +577,7 @@ public static partial class GameTemplateGenerator
     {
         var ps = m.GetParameters();
         List<string> parts = [];
-        // Use NullabilityInfoContext where available to preserve ? annotations (matches base virtual signatures)
-        System.Reflection.NullabilityInfoContext? nic = null;
-        try { nic = new System.Reflection.NullabilityInfoContext(); } catch { }
+        var nullability = new System.Reflection.NullabilityInfoContext();
         foreach (var p in ps)
         {
             // preserve ref/out/in/params — a dropped modifier emits
@@ -489,19 +591,7 @@ public static partial class GameTemplateGenerator
                 modifier = ModifierPrefix(p);
             }
             bool isParams = p.GetCustomAttributes(typeof(ParamArrayAttribute), false).Length > 0;
-            var t = FriendlyType(pt);
-            // If param is nullable reference (e.g., GameObject? ) but FriendlyType lost ?, restore via nullability context or default-null heuristic
-            bool isNullable = false;
-            if (nic is not null) { try { var ni = nic.Create(p); isNullable = ni.WriteState == System.Reflection.NullabilityState.Nullable; } catch { } }
-            if (!isNullable && p.HasDefaultValue && p.DefaultValue is null && !pt.IsValueType) isNullable = true;
-            // Also check NullableAttribute directly
-            if (!isNullable && pt.IsClass && t != "string" && t != "object")
-            {
-                // Heuristic: many base hooks use nullable GameObject? — if FriendlyType is GameObject without ?, and param allows null, add ?
-                if (p.HasDefaultValue && p.DefaultValue is null) isNullable = true;
-            }
-            if (isNullable && !t.EndsWith("?", StringComparison.Ordinal) && pt.IsClass) t = $"{t}?";
-            // ValueTuple nullable not needed
+            var t = FriendlyType(pt, nullability.Create(p));
             var name = p.Name ?? "arg";
             string decl = $"{(isParams ? "params " : "")}{modifier}{t} {name}";
             if (p.HasDefaultValue && !p.IsOut)

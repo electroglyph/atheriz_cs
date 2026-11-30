@@ -19,6 +19,8 @@ The server builds changed game code in Release, loads each changed library, and 
 
 Use `IMigrateFrom<T>` on a game object when changing the shape of its live state requires an explicit conversion. Choose a shared engine base such as `GameObject` or `Node` for `T`, and provide a public parameterless constructor. Ordinary reloads copy matching instance fields without running a constructor. Added fields start with their CLR defaults. Game object IDs and player sessions survive reload. World seeding still runs through `new` or `reset`. Changes to engine code, ports, and host configuration take effect on restart.
 
+A prebuilt plugin can be placed in `save/plugins/` or the `plugins/` directory beside the server. Startup discovers these DLLs before restoring the world. To apply a new build while players are connected, replace the DLL and run `reload`. A changed build fires the server reload event after the updated types are installed.
+
 ## 3. Example: substitute a type without losing saved state
 
 This is the centerpiece of the plugin system. Suppose the tutorial game

@@ -335,6 +335,17 @@ public static class PluginBuilder
         }
     }
 
+    internal static IEnumerable<string> FindDroppedPlugins(AtherizSettings settings)
+    {
+        foreach (var directory in PluginDropDirectories(settings))
+        {
+            if (!Directory.Exists(directory)) continue;
+            foreach (var file in Directory.GetFiles(directory, "*.dll", TopOnlyFiles).Order(StringComparer.Ordinal))
+                if (!IsGenerationCopy(file) && !PluginReloader.IsExcludedAssembly(file))
+                    yield return file;
+        }
+    }
+
     private static IEnumerable<string> PluginDropDirectories(AtherizSettings settings)
     {
         var seen = new HashSet<string>(PathComparer);

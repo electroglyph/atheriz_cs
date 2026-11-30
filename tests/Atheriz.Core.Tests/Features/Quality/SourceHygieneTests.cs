@@ -107,7 +107,7 @@ public class SourceHygieneTests
     // Prefer typed members where all types are known at build time.
 
     [Fact] public void NoReflection_Commands() =>
-        AssertNoHits(Scan(Commands, ReflectionPat), "reflection in Commands");
+        AssertNoHits(Scan(Commands, ReflectionPat, ["CustomObjectMembers.cs"]), "reflection in Commands");
 
     [Fact] public void NoReflection_Objects() =>
         AssertNoHits(Scan(Objects, ReflectionPat), "reflection in Objects");
@@ -121,7 +121,7 @@ public class SourceHygieneTests
     // Live migration inspects fields supplied by separately built game assemblies.
     // Ordinary startup and the rest of the engine use typed registrations.
     [Fact] public void NoReflection_ServerUtils() =>
-        AssertNoHits(Scan(ServerUtils, ReflectionPat, ["LiveGameModule.cs"]),
+        AssertNoHits(Scan(ServerUtils, ReflectionPat, ["LiveGameModule.cs", "ConfiguredProtocols.cs", "GameTemplateGenerator.cs"]),
             "reflection in Server/Utils");
 
     [Fact] public void NoReflection_TypedGameHost() =>

@@ -10,16 +10,29 @@ internal static class LiveGameModule
 {
     // Reload calls are serialized by PluginReloader. Each game library has an
     // independent generation, even when several projects share a game folder.
-    private static readonly Dictionary<string, (Guid Id, GamePluginLoadContext Context)> Loaded = new(PluginBuilder.PathComparer);
+    private static readonly Dictionary<string, (Guid Id, GamePluginLoadContext Context, Assembly Assembly)> Loaded = new(PluginBuilder.PathComparer);
 
-    internal static bool Apply(string output)
+    internal static void LoadDroppedPlugins(AtherizSettings settings)
+    {
+        foreach (var path in PluginBuilder.FindDroppedPlugins(settings))
+        {
+            try { Apply(path, startupOnly: true); }
+            catch (Exception ex) { AtherizLogger.LogError($"Could not load plugin {path}: {ex}"); }
+        }
+    }
+
+    internal static bool Apply(string output, bool startupOnly = false)
     {
         var path = Path.GetFullPath(output);
         using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
         using var pe = new PEReader(input, PEStreamOptions.LeaveOpen);
         var metadata = pe.GetMetadataReader();
         var id = metadata.GetGuid(metadata.GetModuleDefinition().Mvid);
-        if (Loaded.TryGetValue(path, out var previous) && previous.Id == id) return false;
+        if (Loaded.TryGetValue(path, out var previous) && previous.Id == id)
+        {
+            if (startupOnly) Register(ReadBootstrap(previous.Assembly), ReplacementTypes(previous.Assembly));
+            return false;
+        }
         var name = metadata.GetString(metadata.GetAssemblyDefinition().Name);
         var startup = AssemblyLoadContext.Default.Assemblies.FirstOrDefault(a => a.GetName().Name == name);
         if (previous.Context is null && startup?.ManifestModule.ModuleVersionId == id) return false;
@@ -29,11 +42,17 @@ internal static class LiveGameModule
         {
             input.Position = 0;
             var assembly = context.LoadFromStream(input);
-            var bootstrap = assembly.GetType("GeneratedGameBootstrap") is { } type
-                ? (IGameBootstrap?)Activator.CreateInstance(type) : null;
+            var bootstrap = ReadBootstrap(assembly);
             lock (StartStop.WorldLock)
             {
                 var mappings = ReplacementTypes(assembly);
+                if (startupOnly)
+                {
+                    Register(bootstrap, mappings);
+                    Loaded[path] = (id, context, assembly);
+                    previous.Context?.Unload();
+                    return true;
+                }
                 var objects = ObjectRegistry.FilterBy(static _ => true);
                 var replacements = new List<(GameObject Old, GameObject New)>();
                 var sets = new HashSet<CmdSet>(ReferenceEqualityComparer.Instance)
@@ -58,7 +77,7 @@ internal static class LiveGameModule
                 var commands = PrepareCommands(assembly, name, sets);
                 foreach (var group in commands.GroupBy(c => c.Set))
                     group.Key.ReplaceForReload(group.Select(c => (c.Old, c.New)).ToList(), validateOnly: true);
-                bootstrap?.Register();
+                Register(bootstrap, mappings);
                 foreach (var group in commands.GroupBy(c => c.Set))
                     group.Key.ReplaceForReload(group.Select(c => (c.Old, c.New)).ToList(), validateOnly: false);
                 foreach (var (_, fresh) in replacements)
@@ -69,7 +88,7 @@ internal static class LiveGameModule
                 Rewire(replacements);
                 ReattachScripts(objects, replacements.Select(pair => pair.New.Id).ToHashSet());
                 foreach (var (_, fresh) in replacements) fresh.ResolveRelations();
-                Loaded[path] = (id, context);
+                Loaded[path] = (id, context, assembly);
             }
         }
         catch
@@ -79,6 +98,27 @@ internal static class LiveGameModule
         }
         previous.Context?.Unload();
         return true;
+    }
+
+    private static IGameBootstrap? ReadBootstrap(Assembly assembly) =>
+        assembly.GetType("GeneratedGameBootstrap") is { } type
+            ? (IGameBootstrap?)Activator.CreateInstance(type) : null;
+
+    private static void Register(IGameBootstrap? bootstrap, Dictionary<Type, Type> mappings)
+    {
+        if (bootstrap is not null)
+        {
+            bootstrap.Register();
+            return;
+        }
+        foreach (var (baseType, replacement) in mappings)
+        {
+            if (!typeof(GameObject).IsAssignableFrom(baseType) || replacement.IsAbstract) continue;
+            if (typeof(Node).IsAssignableFrom(replacement) && replacement.GetConstructor([typeof(Coord)]) is { } nodeConstructor)
+                Persistence.PersistedTypes.RegisterLegacyNode(baseType, replacement, coordinate => (Node)nodeConstructor.Invoke([coordinate]));
+            else if (replacement.GetConstructor(Type.EmptyTypes) is { } constructor)
+                Persistence.PersistedTypes.RegisterLegacyObject(baseType, replacement, () => (GameObject)constructor.Invoke(null));
+        }
     }
 
     private static Dictionary<Type, Type> ReplacementTypes(Assembly assembly)

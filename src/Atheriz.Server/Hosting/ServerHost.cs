@@ -144,6 +144,7 @@ public static class ServerHost
         app.UseAuthorization();
         app.MapAdminRoutes(settings);
         app.MapGameAdminRoutes();
+        ConfiguredProtocols.Register(app, settings);
         if (!daemon) PrintBanners(settings);
         var lifetime = app.Services.GetRequiredService<IHostApplicationLifetime>();
         RegisterShutdown(lifetime, settings, pidFile, withToken: true);
@@ -177,6 +178,7 @@ public static class ServerHost
         Console.WriteLine($"PID {Environment.ProcessId} acquired at {Path.Combine(settings.SavePath, "server.pid")}");
         try { ServerLifecycle.DoStartup(settings, bootstrap); }
         catch (Exception ex) { Console.Error.WriteLine($"Startup tasks failed: {ex}"); pidFile?.Release(); return 1; }
+        ConfiguredProtocols.Register(host, settings);
         var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
         RegisterShutdown(lifetime, settings, pidFile, withToken: false);
         await host.RunAsync().ConfigureAwait(false);

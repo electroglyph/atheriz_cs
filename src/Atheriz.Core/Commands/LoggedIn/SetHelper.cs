@@ -34,7 +34,7 @@ public static class SetHelper
     // PascalCase (is_pc -> IsPc). Mixed-case spellings (Is_Pc) do NOT
     // resolve: like Python's setattr creating a junk attribute, they fall
     // through to the extras store instead of hitting the real property.
-    public static bool HasKnownProp(GameObject o, string attr) => o.IsKnownProperty(attr);
+    public static bool HasKnownProp(GameObject o, string attr) => o.IsKnownProperty(attr) || CustomObjectMembers.FindProperty(o, attr) is not null;
 
     // Canonical privilege names have no settable property (get-only IsBuilder/
     // IsSuperUser) but must still be guarded case-insensitively.
@@ -68,6 +68,11 @@ public static class SetHelper
         // A known-but-read-only name throws exactly like a get-only
         // property did (parameterless, like the old map path).
         if (error is not null) throw new InvalidOperationException();
+        if (CustomObjectMembers.FindProperty(o, attr) is { } property)
+        {
+            CustomObjectMembers.Write(o, property, val);
+            return;
+        }
         // Typed extra store. Unknown spellings land here like Python's
         // setattr junk attribute.
         JsonElement je = JsonSerializer.SerializeToElement(val);

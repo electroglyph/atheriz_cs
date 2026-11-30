@@ -52,6 +52,18 @@ public static class PersistedTypes
         CheckCrossRegistryDuplicate(name, typeof(T), isNodeKey: true);
     }
 
+    internal static void RegisterLegacyObject(Type baseType, Type replacement, Func<GameObject> create)
+    {
+        GameObject.RegisterPersistedSubtype(replacement.FullName ?? replacement.Name, replacement, create);
+        Converters.GameObjectDtoConverter.RegisterReplacement(baseType, dto => GameObject.RestoreFromDto(dto, create));
+    }
+
+    internal static void RegisterLegacyNode(Type baseType, Type replacement, Func<Coord, Node> create)
+    {
+        Node.RegisterPersistedSubtype(replacement.FullName ?? replacement.Name, replacement, create);
+        Converters.GameObjectDtoConverter.RegisterReplacement(baseType, dto => GameObject.RestoreNodeFromDto(dto, create));
+    }
+
     internal static void ClearReplacements() => Converters.GameObjectDtoConverter.ClearReplacements();
 
     public static void RegisterReplacement<TBase, TReplacement>(Func<GameObjectDto, TReplacement> factory)

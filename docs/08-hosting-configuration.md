@@ -349,6 +349,8 @@ Players see a stale webclient after an upgrade: entry HTML is no-cache but old h
 
 On multi-homed hosts bind the game's public address rather than `0.0.0.0`. (Admin routes are loopback-gated regardless of bind.)
 
+For a game-defined network protocol, derive from `BaseProtocol` and add its fully qualified type name to `Atheriz:NetworkProtocols`. The protocol must have a public parameterless constructor and be available in the game or a loaded plugin. Its `Setup` method receives the application at startup.
+
 Game code changes take effect with `reload`. Listener, TLS, engine, and hosting configuration changes take effect with `restart`.
 
 One last hosted-service note: the telnet listener has no readiness endpoint of its own — there is no telnet equivalent of `/health`. Liveness for the MUD port is the TCP accept itself (`telnet host 4444` connects and the banner appears) plus the pid-claim check from [Running the server](07-server-lifecycle-cli.md). Monitoring that needs both protocols should probe `/health` for the web side and open a TCP connection for the telnet side.

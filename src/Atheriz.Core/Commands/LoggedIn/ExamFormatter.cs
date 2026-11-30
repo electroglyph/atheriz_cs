@@ -79,7 +79,8 @@ public static class ExamFormatter
 
     public static List<(string name, object? value, bool isProperty)> Collect(GameObject target)
     {
-        return target.GetExamMembers()
+        return target.GetExamMembers().Concat(CustomObjectMembers.Read(target))
+            .DistinctBy(member => member.name)
             .Where(m => !Ignore.Contains(m.name)
                 && !m.name.Contains("password", StringComparison.OrdinalIgnoreCase)
                 && !m.name.Contains("secret", StringComparison.OrdinalIgnoreCase))

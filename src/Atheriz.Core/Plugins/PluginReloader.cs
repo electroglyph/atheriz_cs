@@ -331,8 +331,9 @@ public static class PluginReloader
                 outputs.Add(output);
             }
             var count = 0;
-            foreach (var output in outputs)
+            foreach (var output in outputs.Concat(PluginBuilder.FindDroppedPlugins(settings)).Distinct(PluginBuilder.PathComparer))
                 if (LiveGameModule.Apply(output)) count++;
+            if (count > 0) StartStop.NotifyGameReload();
             var result = count == 0
                 ? new ReloadBuildResult(ReloadBuildDisposition.UpToDate, "Reload not needed; already up to date.")
                 : new ReloadBuildResult(ReloadBuildDisposition.Reloaded, $"Reloaded {count} game module(s).");
