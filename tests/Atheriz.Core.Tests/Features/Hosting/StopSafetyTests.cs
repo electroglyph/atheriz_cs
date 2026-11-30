@@ -335,6 +335,41 @@ public class StopSafetyTests
     }
 
     [Fact]
+    public async Task StopAsync_WithOverridePort_IgnoresOtherConfiguredListener()
+    {
+        var directory = Directory.CreateTempSubdirectory("atheriz_stop_");
+        using var configured = new TcpListener(IPAddress.Loopback, 0);
+        using var target = new TcpListener(IPAddress.Loopback, 0);
+        try
+        {
+            configured.Start();
+            target.Start();
+            int configuredPort = ((IPEndPoint)configured.LocalEndpoint).Port;
+            int targetPort = ((IPEndPoint)target.LocalEndpoint).Port;
+            File.WriteAllText(Path.Combine(directory.FullName, "admin.token"), "test-token");
+            File.WriteAllText(Path.Combine(directory.FullName, "server.pid"), int.MaxValue.ToString());
+            SetEffectiveSettings(new AtherizSettings
+            {
+                SavePath = directory.FullName,
+                SecretPath = directory.FullName,
+                WebserverPort = configuredPort,
+            });
+
+            var response = ServeOneAdminReplyAsync(target, """{"status":"ok"}""");
+            var stop = StopHandler.StopAsync(targetPort);
+            await response;
+            target.Stop();
+
+            Assert.Equal(0, await stop.WaitAsync(TimeSpan.FromSeconds(5)));
+        }
+        finally
+        {
+            SetEffectiveSettings(null);
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task Create_WithLiveServerAnsweringError_DoesNotTouchDatabase()
     {
         // any HTTP answer — even {status:"error"} — proves a live server

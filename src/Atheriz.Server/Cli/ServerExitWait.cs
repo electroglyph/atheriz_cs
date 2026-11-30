@@ -11,11 +11,10 @@ namespace Atheriz.Server.Cli;
 // claims the server (tests and already-stopped servers return immediately).
 internal static class ServerExitWait
 {
-    internal static async Task WaitForServerExitAsync(AtherizSettings effective)
+    internal static async Task WaitForServerExitAsync(string savePath, int port)
     {
-        int port = effective.WebserverPort;
         string pidFilePath;
-        try { pidFilePath = PidFile.LocateServerPidFile(effective.SavePath); }
+        try { pidFilePath = PidFile.LocateServerPidFile(savePath); }
         catch { return; }
         int? pid = null;
         try { pid = PidFile.TryReadPid(pidFilePath); } catch { }
