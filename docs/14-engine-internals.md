@@ -329,7 +329,7 @@ covered in [Custom code and reload](11-custom-code-plugins.md).)
 ```bash
 GlobalServices → StartStop.DoStartup → Autosave → banner
 seed only: InitialSetup (first boot / reset)
-reload check: PluginReloader (build-first, restart-required when changed)
+game reload: PluginReloader (builds and applies changed game code)
 shutdown: ServerLifecycle.DoShutdown → StartStop.DoShutdown → save
 ```
 
@@ -354,7 +354,7 @@ shutdown: ServerLifecycle.DoShutdown → StartStop.DoShutdown → save
   tick slots release, and the final save lands. The typed tick dispatch
   (an `is`-based walk over `GameObject` subtypes, never a
   `GetMethod("AtTick")` lookup) keeps registration free of reflection on
-  the hot path, matching the no-reflection rule game code follows
+  the hot path, following the preference for typed dispatch
   (→ [Custom code and reload](11-custom-code-plugins.md)).
 - `ServerLifecycle` (`src/Atheriz.Server/Infrastructure/ServerLifecycle.cs`)
   owns the server side: `DoStartup` (`:33`), `DoShutdown` (`:75`), and

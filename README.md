@@ -133,7 +133,7 @@ Game folders also get their own `build.sh` / `build.cmd`. From inside the game f
 # Windows: build.cmd [--no-web] [--web] [--reload]
 ```
 
-The game build is what `reload` checks (the server rebuilds stale game-host projects itself before answering; a failed build aborts with the old logic untouched, a changed build answers restart-required). The web step is equivalent to running this from the repo root:
+Both reload commands build and apply changed game code while players stay connected. A failed build leaves the current game running. The web step is equivalent to running this from the repo root:
 
 ```bash
 dotnet src/Atheriz.Server/bin/Release/net11.0/Atheriz.Server.dll deploy game --web-root "/tmp/MyGame/web"

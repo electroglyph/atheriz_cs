@@ -8,7 +8,7 @@ namespace Atheriz.Core.Commands.LoggedIn;
 public sealed class ReloadCommand : LoggedInCommand
 {
     public override string Key => "reload";
-    public override string Desc => "Check for rebuilt game code; restart the server to load it.";
+    public override string Desc => "Rebuild and reload game code while the server is running.";
     public override string Category => "Admin";
     public override bool UseParser => false;
     public override bool Access(IMessageTarget caller) => CommandPermissions.IsSuperUser(caller);
@@ -20,7 +20,7 @@ public sealed class ReloadCommand : LoggedInCommand
             // the channel fetch itself can throw; keep it inside
             // try so a broken channel service still reaches the reload.
             channel = GlobalServices.GetServerChannel();
-            try { if (channel is Atheriz.Core.Objects.Channel ch) ch.Send("Checking game build..."); } catch (Exception) { }
+            try { if (channel is Atheriz.Core.Objects.Channel ch) ch.Send("Reloading game code..."); } catch (Exception) { }
             try { AtherizLogger.LogInformation($"Reload check triggered by {go.Name} ({go.Id})"); } catch (Exception) { }
         }
         catch (Exception ex) { try { go.Msg($"Reload failed: {ex.Message}"); } catch (Exception) { } return; }
@@ -32,15 +32,12 @@ public sealed class ReloadCommand : LoggedInCommand
         try
         {
             _ = FinishReloadAsync(
-                PluginReloader.CheckReloadBuildAsync(AtherizSettings.Global, ct),
+                Task.Run(() => PluginReloader.ReloadLiveAsync(AtherizSettings.Global, ct), ct),
                 capturedGo, capturedChannel);
         }
         catch (Exception ex) { try { go.Msg($"Reload failed: {ex.Message}"); } catch (Exception) { } }
     }
 
-    // Async form of the old ContinueWith chain: canceled reports "canceled"
-    // and every other outcome reports the reloader's own result, including
-    // the restart-required message when the build changed. Same outcome strings.
     private static async Task FinishReloadAsync(Task<ReloadBuildResult> reloadTask, Atheriz.Core.Objects.GameObject go, Atheriz.Core.Objects.GameObject? channel)
     {
         ArgumentNullException.ThrowIfNull(reloadTask);

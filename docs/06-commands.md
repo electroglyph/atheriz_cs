@@ -128,7 +128,7 @@ Admin (builder+ only — one-gate rule noted: each of these carries ONE privileg
 | `accounts` | superuser | `[--delete <account>]` | stats, or deletes an account with its characters |
 | `reset` | superuser | — | rebuilds stale game code, then a checkpoint save plus the reload hooks (cold reboot) |
 | `shutdown` | superuser | — | stops the server (saves first) |
-| `reload` | superuser | — | announces the build check, rebuilds stale game code, reports the outcome (including restart-required) as a follow-up message |
+| `reload` | superuser | — | announces the build check, rebuilds stale game code, applies changed game libraries as a follow-up message |
 | `restart` | superuser | — | rebuilds, checkpoints, warns all sessions (`Server is restarting! It will be back up shortly.`), hands over to a fresh process; the webclient waits and reconnects |
 | `save` | superuser | — | checkpoints the world |
 | `spam` | superuser | `<count>` | creates test accounts/characters |
@@ -409,7 +409,7 @@ You stop following.
 Banned goblin (character, reason: griefing).
 ```
 
-Registration recap (the rule, quoted): game commands register with explicit `Add(new XxxCommand())` — never an assembly scan, and no `System.Reflection` in game code. Keep user-visible messages byte-identical; do not re-add removed fallbacks.
+Register commands with explicit `Add(new XxxCommand())` calls. Prefer typed APIs and reserve reflection for operations that need runtime type information. Keep user-visible messages byte-identical; do not re-add removed fallbacks.
 
 ## 13. Under the hood
 

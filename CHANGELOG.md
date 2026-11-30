@@ -20,7 +20,7 @@ Webclient release notes live in `webclient/CHANGELOG.md`.
 
 ### Server
 
-- Reload reports build failures to the CLI using the build outcome and checks game code without resolving live timers.
+- In-game and CLI reload apply rebuilt game libraries to the running world and refresh registered commands while players stay connected. Compilation failures reach the caller and leave the current game running.
 - Synchronous and asynchronous disconnect share the same session teardown scheduling.
 
 ## [0.54.0.1] - 2026-11-29

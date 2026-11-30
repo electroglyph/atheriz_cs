@@ -1,20 +1,3 @@
-// Restart-only game reload: build check, then an explicit restart contract.
-//
-// The legacy collectible-ALC live patch is gone on purpose. Game code now
-// compiles into the per-game typed host (see GameBootstrap and
-// Atheriz.PluginGen); a running process can never swap its own types, so a
-// reload entry point rebuilds stale game-host projects and reports what the
-// operator must do next instead of patching live objects:
-//
-// - a failed build aborts with "Reload aborted: ..." and live code untouched;
-// - an up-to-date tree reports "Reload not needed; already up to date.";
-// - a changed build reports "Restart required: ..." and live code untouched
-//   until the operator restarts (connections are never dropped here).
-//
-// Filesystem discovery (which game projects exist, whether their outputs are
-// stale) stays here because the reload decision needs it; it never loads an
-// assembly. This file uses no reflection: exclusions are string matches,
-// staleness comes from PluginBuilder timestamps, and builds shell dotnet.
 using Atheriz.Core.Concurrency;
 using Atheriz.Core.Settings;
 
@@ -28,19 +11,7 @@ public static class PluginReloader
     // straight to the field still work (back-compat) but race readers;
     // the reader retries those, while helper-driven writes never tear.
     private static readonly Lock _excludedLock = new();
-    // _gate serializes concurrent *reload checks* only (TryEnter = skip when
-    // busy, pinned by ReloaderGateGridTests). It does NOT exclude world
-    // mutation: a check never touches the world, so no world lock is held.
-    //
-    // Re-entrant skip-when-busy gate core. This is a DEDICATED reload instance —
-    // never the shared DB write gate, which would serialize reloads against saves.
-    // Audit 2026-09: reentrancy is defense-in-depth, not a calling
-    // convention — entry points never nest (ReloadGameLogicAsync holds the
-    // gate for the whole check). Invariant: never fork
-    // unawaited work inside the gate (Task.Run/QueueUserWorkItem inherit
-    // the AsyncLocal count and would corrupt the pairing). All entries
-    // pair TryEnter→try→finally Exit with nothing throwable
-    // between enter and try.
+    // The build check and live reload share a gate, separate from checkpoint writes.
     private sealed class ReentrantSkipGate
     {
         private readonly SemaphoreSlim _sem = new(1, 1);
@@ -329,18 +300,65 @@ public static class PluginReloader
         }
         finally { ExitGate(); }
     }
+    public static Task<ReloadBuildResult> ReloadLiveAsync(AtherizSettings settings, CancellationToken cancellationToken = default)
+        => ReloadLiveAsync(settings, null, cancellationToken);
+
+    private static async Task<ReloadBuildResult> ReloadLiveAsync(AtherizSettings settings,
+        Func<string, CancellationToken, Task<bool>>? build, CancellationToken cancellationToken)
+    {
+        if (!TryEnterGate()) return new(ReloadBuildDisposition.Busy, "Reload already in progress; skipping.");
+        try
+        {
+            var outputs = new List<string>();
+            foreach (var project in PluginBuilder.FindGameProjects(settings))
+            {
+                if (IsExcludedAssembly(project)) continue;
+                cancellationToken.ThrowIfCancellationRequested();
+                // Let MSBuild track its inputs, including removed files and project
+                // references. Windows locks the original DLL mapped by the typed host.
+                var directory = Path.GetDirectoryName(Path.GetFullPath(project))!;
+                var staging = build is null && OperatingSystem.IsWindows()
+                    ? Path.Combine(directory, "obj", "reload", Path.GetFileNameWithoutExtension(project))
+                    : null;
+                var succeeded = build is null
+                    ? await PluginBuilder.BuildAsync(project, cancellationToken, null, staging).ConfigureAwait(false)
+                    : !PluginBuilder.DllNeedsBuild(project, out _) || await build(project, cancellationToken).ConfigureAwait(false);
+                if (!succeeded)
+                    return new(ReloadBuildDisposition.Failure, $"Reload aborted: build failed ({Path.GetFileName(project)}). Live code untouched.");
+                var output = staging is null ? PluginBuilder.BuiltDllPath(project)
+                    : Path.Combine(staging, Path.GetFileNameWithoutExtension(project) + ".dll");
+                if (output is null || !File.Exists(output)) throw new IOException($"Missing build output for {project}.");
+                outputs.Add(output);
+            }
+            var count = 0;
+            foreach (var output in outputs)
+                if (LiveGameModule.Apply(output)) count++;
+            var result = count == 0
+                ? new ReloadBuildResult(ReloadBuildDisposition.UpToDate, "Reload not needed; already up to date.")
+                : new ReloadBuildResult(ReloadBuildDisposition.Reloaded, $"Reloaded {count} game module(s).");
+            AtherizLogger.LogInformation(result.Message, "PluginReloader");
+            return result;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            AtherizLogger.LogError($"Game reload failed: {ex}");
+            return new(ReloadBuildDisposition.Failure, $"Reload failed: {ex.GetBaseException().Message}");
+        }
+        finally { ExitGate(); }
+    }
+
     /// <summary>Checks game outputs and builds stale projects before deciding whether a restart is needed.</summary>
     public static Task<ReloadBuildResult> CheckReloadBuildAsync(AtherizSettings settings, CancellationToken cancellationToken = default)
         => CheckReloadBuildAsync(settings, static (project, ct) => PluginBuilder.BuildAsync(project, ct), cancellationToken);
 
     public static async Task<string> ReloadGameLogicWithBuildAsync(AsyncTicker ticker, AsyncThreadPool pool, AtherizSettings settings)
-        => (await CheckReloadBuildAsync(settings).ConfigureAwait(false)).Message;
+        => (await ReloadLiveAsync(settings).ConfigureAwait(false)).Message;
 
     public static async Task<string> ReloadGameLogicWithBuildAsync(AsyncTicker ticker, AtherizSettings settings)
-        => (await CheckReloadBuildAsync(settings).ConfigureAwait(false)).Message;
+        => (await ReloadLiveAsync(settings).ConfigureAwait(false)).Message;
 
     public static async Task<string> ReloadGameLogicWithBuildAsync(AsyncTicker ticker, AsyncThreadPool pool, AtherizSettings settings, Func<string, CancellationToken, Task<bool>> buildAsync, CancellationToken cancellationToken)
-        => (await CheckReloadBuildAsync(settings, buildAsync, cancellationToken).ConfigureAwait(false)).Message;
+        => (await ReloadLiveAsync(settings, buildAsync, cancellationToken).ConfigureAwait(false)).Message;
 
     internal static async Task<ReloadBuildResult> CheckReloadBuildAsync(AtherizSettings settings,
         Func<string, CancellationToken, Task<bool>> buildAsync, CancellationToken cancellationToken)

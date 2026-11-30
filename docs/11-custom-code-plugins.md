@@ -11,70 +11,13 @@ means engine-only boot. At startup the host runs its generated bootstrap
 the persisted game subtypes, and the game setup factory — directly, with
 no assembly scan and no late-bound construction.
 
-What reload does not do, explicitly:
+## 2. Reload game code on the running server
 
-- It does not reseed the world. New-game seeding runs at `new`/`reset`
-  time, never on reload.
-- It does not touch `save/` except through the normal checkpoint paths.
-  It never reseeds or wipes.
-- It does not drop connections and it does not swap live types.
-  Sessions, sockets, puppets, and the objects behind them stay exactly as
-  they are until the operator restarts; only the freshly built binaries on
-  disk change.
-- It does not re-read settings, ports, TLS, or hosting mode. Those need
-  `restart` (→ [Running the server](07-server-lifecycle-cli.md)).
-- It does not rebuild the webclient. Client files ship via
-  `./build.sh --web` (→ [Webclient: terminal client](12-webclient.md)).
-- It does not reload engine code in place. Edits under `src/` need a
-  rebuild plus `restart` (new process), never just `reload`.
+Edit your game library and run the superuser command `reload` or the CLI command `./atheriz.sh reload`. Both run the same build and load operation. Players can try the changed commands immediately on their existing connections.
 
-## 2. Reload: build first, then restart to load
+The server builds changed game code in Release, loads each changed library, and transfers live game objects and command registrations to the new generation. It compares module IDs to recognize code already loaded. Compilation errors leave the running game available. The CLI route waits up to 60 seconds before reporting that work continues in the background. Check `save/server.log` for the outcome.
 
-Reload checks the running server's game-host projects and tells you what
-to do next. Both entry points — the in-game `reload` verb and
-`./atheriz.sh reload` (which POSTs to `/_internal/hot_reload`) — run the
-same server-side build-first path: stale game-host projects are rebuilt
-(`dotnet build -c Release`, 10-minute timeout) before anything is
-reported. A failed build aborts with
-
-`Reload aborted: build failed (...). Live code untouched.`
-
-and the live server keeps running the old logic. When nothing changed
-anywhere, the check reports `Reload not needed; already up to date.`
-When the build changed the binaries, it reports
-
-`Restart required: Built 1 project(s); restart the server to load it. Live code untouched.`
-
-and the new code loads at the next `restart`, when the fresh host binary
-boots and its generated bootstrap registers before the world loads.
-
-So the loop is always the same: edit, `reload` (or
-`./build.sh --reload`, §5), `restart`, verify in-game. The mechanics
-behind one reload, step by step:
-
-1. `POST /_internal/hot_reload` arrives at
-   `src/Atheriz.Server/Hosting/AdminRoutes.cs`. A 60-second watchdog
-   wraps the work. When the check is still running after 60 seconds, the
-   route answers success status with an error body
-   (`Reload timed out after 60s; still running in background.`) and logs
-   `[HotReload] Reload exceeded 60s watchdog; continuing in background.`
-   The check keeps running — the watchdog only frees the HTTP call.
-2. The watchdog lives in `AdminRoutes`. It does not live in
-   `PluginReloader`, and it does not live in `ServerEvents`. Account
-   creation uses the same 60-second shape on the same file.
-3. `PluginReloader.ReloadGameLogicWithBuildAsync`
-   (`src/Atheriz.Core/Plugins/PluginReloader.cs`) rebuilds stale
-   game-host projects first (shorter overloads take just the ticker and
-   settings, or just settings), then reports which outcome above applies.
-   Nothing is loaded, patched, or re-registered: the world is untouched
-   whatever the answer. A repeat check with identical outputs is a no-op
-   instead of a second restart demand.
-
-After a restart, walk the world and confirm behavior end to end: `look`
-at Town Square, stroll up North Road, pick up the torch, `wave` at a
-neighbor. Anything stale — an old description, a burn time that reset —
-means the persisted factory missed a field. Fix the factory, rebuild,
-and restart again.
+Use `IMigrateFrom<T>` on a game object when changing the shape of its live state requires an explicit conversion. Choose a shared engine base such as `GameObject` or `Node` for `T`, and provide a public parameterless constructor. Ordinary reloads copy matching instance fields without running a constructor. Added fields start with their CLR defaults. Game object IDs and player sessions survive reload. World seeding still runs through `new` or `reset`. Changes to engine code, ports, and host configuration take effect on restart.
 
 ## 3. Example: substitute a type without losing saved state
 
@@ -138,10 +81,10 @@ Class-level marks the common case (one replacement next to its type);
 assembly-level collects a game's whole substitution list in one file.
 Both feed the same old-type to new-type registrations at startup.
 
-Ship it and verify in-game (rebuild, `restart`, then `look` at the
+Ship it and verify in-game (run `reload`, then `look` at the
 torch and `wave`): the torch is still lit with the same minutes left —
 the number carried over instead of resetting, and the session survived
-because the restart handover kept it.
+because reload keeps the connection open.
 
 ## 4. Template scaffold: what `new` builds for you
 
@@ -181,7 +124,7 @@ Scaffolded files:
 | File | What it is |
 |---|---|
 | `<Game>.csproj` | Your game project (`net11.0`). References the engine by upward-search `ProjectReference`; generated folders get a NuGet-fallback variant instead. This is where all game code lives. |
-| `<Game>.Host.csproj`, `HostProgram.cs` | The executable typed host: builds the game library and runs the server with the generated bootstrap. `reload`/`restart`/`reset`/`new` build it first; the server rebuilds it again when stale. |
+| `<Game>.Host.csproj`, `HostProgram.cs` | The executable typed host: builds the game library and runs the server with the generated bootstrap. `restart`/`reset`/`new` build it first; the server rebuilds it again when stale. |
 | `GameSettings.cs` | No namespace, `public static class GameSettings` with only differs-from-default values: `public const string ServerName = "<Game>"` and `public const bool WebclientSyncCheck = true` (game-code convention; server branding comes from `appsettings.json`, §4 of [Hosting and configuration](08-hosting-configuration.md)). |
 | `AssemblyInfo.cs` | Assembly metadata for the game. |
 | `README.md` | Run and rebuild notes for this game folder. |
@@ -204,21 +147,19 @@ Run from the game folder:
 | (none) | Full pass: engine freshness check, game Release build, web redeploy. |
 | `--no-web` | Game only; skip the web redeploy. The quick code-iterate loop. |
 | `--web` | Web only; redeploy the client without rebuilding the game. |
-| `--reload` | After a successful build, ask the running server to check (it rebuilds anything still stale and reports restart-required). |
+| `--reload` | After a successful build, apply the updated game library to the running server. |
 | `--no-engine` | Trust the current server dll; skip the engine freshness check. |
 
 - Engine-staleness rebuild: the script detects a stale server dll and
   rebuilds the engine first, so a game folder created by an older install
   never runs a host against a mismatched server.
 - The game itself always builds Release. `--reload` builds the game,
-  then asks the running server to check — the server-side reload (§2)
-  rebuilds anything still stale anyway, so the local build is
-  belt-and-braces and the server reports whether a restart is required.
+  then applies it on the running server (§2).
   `--web` alone only redeploys the client; add `--reload` to check too.
 - Web redeploy ships the client through the engine server's
   `deploy game` verb — full detail in [Webclient: terminal client](12-webclient.md).
 - Folders made by `new` get the same script with the same flags from day
-  one, so the tutorial loop (edit, `./build.sh --reload`, `restart`,
+  one, so the tutorial loop (edit, `./build.sh --reload`,
   playtest) works identically in every game folder.
 
 A full pass with reload looks like this (schematic — exact build lines
@@ -229,7 +170,7 @@ $ ./build.sh --reload
 Checking engine freshness... up to date.
 Building game (Release)... succeeded.
 Redeploying webclient... done.
-Asking running server... Restart required: game code was rebuilt; restart the server to load it.
+Asking running server... Reloaded 1 game module(s).
 ```
 
 When the engine check reports stale instead, the script rebuilds the
@@ -264,7 +205,7 @@ ATHERIZ_SUPERUSER_USERNAME=admin ATHERIZ_SUPERUSER_PASSWORD='s3cret-pass' ./athe
 
 From here the authoring loop from [Creating a game](02-creating-a-game.md)
 takes over: add rooms and the torch (§3), register the `wave` command
-(→ [Commands](06-commands.md)), edit, reload, restart, playtest.
+(→ [Commands](06-commands.md)), edit, reload, playtest.
 
 ## 7. Under the hood: what the sections above leave out
 
@@ -291,7 +232,7 @@ Section 1 named the bootstrap; this section adds only what it omitted:
 
 - No assembly scanning: register commands with explicit `Add`, branch
   with `switch`/`is`.
-- No `System.Reflection` in game code.
+- Prefer typed access. Use reflection when the operation requires runtime type information.
 - Keep hook and tick handlers brief. Never `Thread.Sleep` or block — game
   logic runs on shared pool and ticker threads
   (→ [Engine internals](14-engine-internals.md)).

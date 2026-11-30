@@ -101,13 +101,6 @@ public class ReloadBuildTests
         return field?.GetRawConstantValue() as string;
     }
 
-    private static bool DllContainsGeneration(string dllPath, string generation)
-    {
-        var dll = File.ReadAllBytes(dllPath);
-        var needle = System.Text.Encoding.Unicode.GetBytes(generation);
-        return dll.AsSpan().IndexOf(needle) >= 0;
-    }
-
     private static void SetEffectiveSettings(AtherizSettings? settings)
     {
         var f = typeof(StopHandler).GetField("_effectiveCache", BindingFlags.NonPublic | BindingFlags.Static);
@@ -316,7 +309,7 @@ public class ReloadBuildTests
 
     [Fact]
     [Trait("Category", "Slow")]
-    public async Task CliReload_EndToEnd_ServerBuildsAndReportsRestart()
+    public async Task CliReload_AppliesTwoGameGenerationsToTheRunningWorld()
     {
         using var env = GlobalTestEnv.Enter();
         var tmp = Path.Combine(Path.GetTempPath(), "atheriz_clireload_" + Guid.NewGuid().ToString("N"));
@@ -359,29 +352,16 @@ public class ReloadBuildTests
                 });
                 ObjectRegistry.AddObject(new GameObject());
 
-                // No bin output staged: the server must build it (the CLI
-                // itself never builds — a bogus local project would abort
-                // under the old split, here it is simply never consulted).
-                // The check succeeds and reports the required restart; the
-                // live world is untouched.
                 Assert.Equal(0, await ReloadHandler.ReloadAsync(port));
-                var dllPath = Path.Combine(gameDir, "bin", "Release", "net11.0", "minigame.dll");
-                Assert.True(DllContainsGeneration(dllPath, AlphaGeneration), "built dll must contain the generation");
-                Assert.Null(LiveProbeGeneration());
+                Assert.Equal(AlphaGeneration, LiveProbeGeneration());
 
-                // Edit the source; the CLI trigger must rebuild and again
-                // report restart-required, still with the live world untouched.
                 WriteDotnetProject(gameDir, "minigame", BetaGeneration);
                 Assert.Equal(0, await ReloadHandler.ReloadAsync(port));
-                Assert.True(DllContainsGeneration(dllPath, BetaGeneration), "rebuilt dll must contain the new generation");
-                Assert.Null(LiveProbeGeneration());
+                Assert.Equal(BetaGeneration, LiveProbeGeneration());
 
-                // Nothing changed since: the CLI trigger reports the no-op.
-                var direct = await Atheriz.Core.Plugins.PluginReloader.ReloadGameLogicWithBuildAsync(
-                    GlobalServices.GetAsyncTicker(), GlobalServices.GetAsyncThreadPool(), settings,
-                    (csproj, ct) => throw new InvalidOperationException("no build should run when nothing changed"),
-                    CancellationToken.None);
-                Assert.Equal("Reload not needed; already up to date.", direct);
+                var current = Assert.Single(ObjectRegistry.FilterBy(o => o.GetType().FullName == "MiniPlugin.ProbeWidget"));
+                Assert.Equal(0, await ReloadHandler.ReloadAsync(port));
+                Assert.Same(current, ObjectRegistry.GetSingle(current.Id));
             }
             finally
             {

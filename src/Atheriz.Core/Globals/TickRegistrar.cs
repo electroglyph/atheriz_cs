@@ -122,6 +122,16 @@ public static class TickRegistrar
         _registrations.Remove(ticker);
     }
 
+    internal static void RemoveObjectTick(AsyncTicker ticker, GameObject old)
+    {
+        if (!_registrations.TryGetValue(ticker, out var registrations)) return;
+        lock (registrations.Gate)
+        {
+            if (registrations.ById.Remove(old.Id, out var entry))
+                ticker.RemoveCoro(entry.Act, entry.Interval);
+        }
+    }
+
     private static bool IsPresent(AsyncTicker ticker, Action act, TimeSpan interval)
     {
         try

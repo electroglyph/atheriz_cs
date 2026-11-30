@@ -72,16 +72,9 @@ public class PluginRebuildReloadTests
             namespace MiniPlugin;
             public sealed class ProbeWidget : GameObject
             {
-                public const string Generation = "{{generation}}";
+                public override string AtPreSay(string message) => "{{generation}}" + message;
             }
             """);
-    }
-
-    private static bool DllContainsGeneration(string dllPath, string generation)
-    {
-        var dll = File.ReadAllBytes(dllPath);
-        var needle = System.Text.Encoding.Unicode.GetBytes(generation);
-        return dll.AsSpan().IndexOf(needle) >= 0;
     }
 
     private static int CountCoros(Atheriz.Core.Concurrency.AsyncTicker ticker)
@@ -108,7 +101,7 @@ public class PluginRebuildReloadTests
     }
 
     [Fact]
-    public async Task WithBuild_StaleProject_BuildsThenReportsRestartLiveUntouched()
+    public async Task BuildCheck_StaleProjectReportsAnUnappliedBuild()
     {
         using var env = GlobalTestEnv.Enter();
         var dir = StageGameDir("atheriz_rebuild_load_");
@@ -137,7 +130,7 @@ public class PluginRebuildReloadTests
             var ticker = GlobalServices.GetAsyncTicker();
             var pool = GlobalServices.GetAsyncThreadPool();
             var corosBefore = CountCoros(ticker);
-            var result = await PluginReloader.ReloadGameLogicWithBuildAsync(ticker, pool, settings, build, CancellationToken.None);
+            var result = (await PluginReloader.CheckReloadBuildAsync(settings, build, CancellationToken.None)).Message;
             Assert.StartsWith("Restart required", result);
             Assert.Contains("Built 1 project(s)", result);
             Assert.Contains("Live code untouched", result);
@@ -150,7 +143,7 @@ public class PluginRebuildReloadTests
     }
 
     [Fact]
-    public async Task WithBuild_UpToDateSecondCall_NeedsNoBuildAndNoops()
+    public async Task BuildCheck_UpToDateSecondCallNeedsNoBuild()
     {
         using var env = GlobalTestEnv.Enter();
         var dir = StageGameDir("atheriz_rebuild_noop_");
@@ -173,7 +166,7 @@ public class PluginRebuildReloadTests
             }
             var ticker = GlobalServices.GetAsyncTicker();
             var pool = GlobalServices.GetAsyncThreadPool();
-            var first = await PluginReloader.ReloadGameLogicWithBuildAsync(ticker, pool, settings, build, CancellationToken.None);
+            var first = (await PluginReloader.CheckReloadBuildAsync(settings, build, CancellationToken.None)).Message;
             Assert.StartsWith("Restart required", first);
             Assert.Contains("Built 1 project(s)", first);
             Assert.Equal(1, calls);
@@ -181,7 +174,7 @@ public class PluginRebuildReloadTests
             // a no-op and must not shell a build.
             Task<bool> mustNotBuild(string csproj, CancellationToken ct) =>
                 throw new InvalidOperationException("no build should run when nothing changed");
-            var second = await PluginReloader.ReloadGameLogicWithBuildAsync(ticker, pool, settings, mustNotBuild, CancellationToken.None);
+            var second = (await PluginReloader.CheckReloadBuildAsync(settings, mustNotBuild, CancellationToken.None)).Message;
             Assert.Equal("Reload not needed; already up to date.", second);
         }
         finally { try { Directory.Delete(dir, true); } catch { } }
@@ -189,45 +182,35 @@ public class PluginRebuildReloadTests
 
     [Fact]
     [Trait("Category", "Slow")]
-    public async Task WithBuild_RealBuild_Modify_Rebuild_ReportsRestartLiveUntouched()
+    public async Task LiveReload_ChangesBehaviorOnTheConnectedPuppetAcrossBuilds()
     {
         using var env = GlobalTestEnv.Enter();
         var dir = StageGameDir("atheriz_rebuild_real_");
         try
         {
-            WriteDotnetProject(dir, "minigame", AlphaGeneration);
             var settings = GameSettings(dir);
-            var ticker = GlobalServices.GetAsyncTicker();
-            var pool = GlobalServices.GetAsyncThreadPool();
-            var witness = new GameObject();
+            var witness = GameObject.Create("unsaved witness");
+            var session = new Session { Puppet = witness };
+            witness.Session = session;
             ObjectRegistry.AddObject(witness);
-            var countBefore = ObjectRegistry.FilterBy(_ => true).Count;
 
-            var first = await PluginReloader.ReloadGameLogicWithBuildAsync(ticker, pool, settings);
-            Assert.StartsWith("Restart required", first);
-            Assert.Contains("Built 1 project(s)", first);
-            Assert.Contains("Live code untouched", first);
-            var dllPath = Path.Combine(dir, "bin", "Release", "net11.0", "minigame.dll");
-            Assert.True(DllContainsGeneration(dllPath, AlphaGeneration), "rebuilt dll must contain the new generation");
-            // No live swap: the witness survives by reference and the world
-            // gained no replacement instances.
-            Assert.Contains(witness, ObjectRegistry.FilterBy(x => ReferenceEquals(x, witness)));
-            Assert.Equal(countBefore, ObjectRegistry.FilterBy(_ => true).Count);
-
-            // Edit the source, reload, and the rebuild must be reported —
-            // still with the live world untouched.
-            WriteDotnetProject(dir, "minigame", BetaGeneration);
-            var second = await PluginReloader.ReloadGameLogicWithBuildAsync(ticker, pool, settings);
-            Assert.StartsWith("Restart required", second);
-            Assert.Contains("Built 1 project(s)", second);
-            Assert.Contains("Live code untouched", second);
-            Assert.True(DllContainsGeneration(dllPath, BetaGeneration), "rebuilt dll must contain the new generation");
-            Assert.Contains(witness, ObjectRegistry.FilterBy(x => ReferenceEquals(x, witness)));
-            Assert.Equal(countBefore, ObjectRegistry.FilterBy(_ => true).Count);
-
-            // Nothing changed since: a no-op, not another restart demand.
-            var third = await PluginReloader.ReloadGameLogicWithBuildAsync(ticker, pool, settings);
-            Assert.Equal("Reload not needed; already up to date.", third);
+            foreach (var generation in new[] { AlphaGeneration, BetaGeneration })
+            {
+                WriteDotnetProject(dir, "minigame", generation);
+                var result = await PluginReloader.ReloadLiveAsync(settings);
+                Assert.Equal(ReloadBuildDisposition.Reloaded, result.Disposition);
+                var puppet = Assert.IsAssignableFrom<GameObject>(session.Puppet);
+                Assert.Same(ObjectRegistry.GetSingle(witness.Id), puppet);
+                Assert.Same(session, puppet.Session);
+                Assert.Equal(witness.Name, puppet.Name);
+                Assert.Equal(generation + "hello", puppet.AtPreSay("hello"));
+            }
+            var last = session.Puppet;
+            Assert.Equal(ReloadBuildDisposition.UpToDate, (await PluginReloader.ReloadLiveAsync(settings)).Disposition);
+            File.AppendAllText(Path.Combine(dir, "Probe.cs"), "invalid source");
+            Assert.Equal(ReloadBuildDisposition.Failure, (await PluginReloader.ReloadLiveAsync(settings)).Disposition);
+            Assert.Same(last, session.Puppet);
+            Assert.Equal(BetaGeneration + "hello", session.Puppet!.AtPreSay("hello"));
         }
         finally { try { Directory.Delete(dir, true); } catch { } }
     }

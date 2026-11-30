@@ -104,7 +104,7 @@ public class SourceHygieneTests
     private const string ReflectionPat =
         @"\.GetMethod\(|\.GetProperty\(|\.GetField\(|Activator\.CreateInstance|GetTypes\(\)|\.DynamicInvoke\(|Type\.GetType\(";
 
-    // --- Reflection guard: production uses explicit typed members, never reflection ---
+    // Prefer typed members where all types are known at build time.
 
     [Fact] public void NoReflection_Commands() =>
         AssertNoHits(Scan(Commands, ReflectionPat), "reflection in Commands");
@@ -118,15 +118,14 @@ public class SourceHygieneTests
     [Fact] public void NoReflection_NetworkConcurrency() =>
         AssertNoHits(Scan(NetConcurrency, ReflectionPat), "reflection in Network/Concurrency");
 
-    // Production uses explicit typed members everywhere, including the
-    // game-host registration path — no scanning or late-bound construction
-    // remains under Server/Utils.
+    // Live migration inspects fields supplied by separately built game assemblies.
+    // Ordinary startup and the rest of the engine use typed registrations.
     [Fact] public void NoReflection_ServerUtils() =>
-        AssertNoHits(Scan(ServerUtils, ReflectionPat),
+        AssertNoHits(Scan(ServerUtils, ReflectionPat, ["LiveGameModule.cs"]),
             "reflection in Server/Utils");
 
     [Fact] public void NoReflection_TypedGameHost() =>
-        AssertNoHits(Scan(["Atheriz.Core/Plugins", "Atheriz.PluginGen"], ReflectionPat),
+        AssertNoHits(Scan(["Atheriz.Core/Plugins", "Atheriz.PluginGen"], ReflectionPat, ["LiveGameModule.cs"]),
             "reflection in typed game-host registration");
 
     // --- Dynamic guard: production uses static typing, never dynamic dispatch ---

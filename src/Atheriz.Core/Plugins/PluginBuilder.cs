@@ -427,7 +427,10 @@ public static class PluginBuilder
     /// caller passes <see cref="CancellationToken.None"/> (in-game reload has
     /// no ambient deadline), so a hung compiler can never wedge the reload.
     /// </summary>
-    public static async Task<bool> BuildAsync(string csprojPath, CancellationToken cancellationToken, TimeSpan? timeout = null)
+    public static Task<bool> BuildAsync(string csprojPath, CancellationToken cancellationToken, TimeSpan? timeout = null)
+        => BuildAsync(csprojPath, cancellationToken, timeout, outputDirectory: null);
+
+    internal static async Task<bool> BuildAsync(string csprojPath, CancellationToken cancellationToken, TimeSpan? timeout, string? outputDirectory)
     {
         ArgumentNullException.ThrowIfNull(csprojPath);
         var limit = timeout ?? BuildTimeout;
@@ -456,12 +459,17 @@ public static class PluginBuilder
         startInfo.ArgumentList.Add("-c");
         startInfo.ArgumentList.Add("Release");
         startInfo.ArgumentList.Add("--nologo");
+        if (outputDirectory is not null)
+        {
+            startInfo.ArgumentList.Add("--output");
+            startInfo.ArgumentList.Add(outputDirectory);
+        }
         using var process = new Process
         {
             StartInfo = startInfo,
         };
-        process.OutputDataReceived += (_, e) => { if (e.Data is not null) output.AppendLine(e.Data); };
-        process.ErrorDataReceived += (_, e) => { if (e.Data is not null) output.AppendLine(e.Data); };
+        process.OutputDataReceived += (_, e) => { if (e.Data is not null) lock (output) output.AppendLine(e.Data); };
+        process.ErrorDataReceived += (_, e) => { if (e.Data is not null) lock (output) output.AppendLine(e.Data); };
         try
         {
             if (!process.Start())

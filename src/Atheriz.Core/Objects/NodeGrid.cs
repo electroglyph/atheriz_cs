@@ -80,6 +80,16 @@ public sealed class NodeGrid
         }
         finally { Lock.ExitWriteLock(); }
     }
+    internal void ReplaceNodes(IReadOnlyDictionary<int, Node> replacements)
+    {
+        Lock.EnterWriteLock();
+        try
+        {
+            foreach (var (key, current) in _nodes.ToArray())
+                if (replacements.TryGetValue(current.Id, out var replacement)) _nodes[key] = replacement;
+        }
+        finally { Lock.ExitWriteLock(); }
+    }
     public void SetData(string key, System.Text.Json.JsonElement value)
     {
         Lock.EnterWriteLock();

@@ -6,5 +6,6 @@ public enum ReloadBuildDisposition
     UpToDate,
     Busy,
     RestartRequired,
-    Failure
+    Failure,
+    Reloaded
 }

@@ -169,7 +169,7 @@ Seed timing in one paragraph: first boot (and `reset`) runs `InitialSetup`, whic
 ## 6. Game-dev guidance (from `persist.md`, condensed)
 
 - Save-sensitive patterns: anything your code builds at runtime (spawned rooms, granted items, scheduled alarms, channel joins your script performs) exists only in memory until the next save. If your feature creates state players will mourn, trigger or request a checkpoint after creating it rather than assuming the autosave will land in time.
-- What survives `reload` vs `restart` vs `reset`: `reload` rebuilds game-host projects and reports whether a restart is required — world state (positions, contents, time) is untouched either way. `restart` stops and starts the process with a shutdown save in between — state persists, connections drop, settings re-read. `reset` wipes `save/` and reseeds — nothing persists except game code. Pick the weakest tool that does the job.
+- What survives `reload` vs `restart` vs `reset`: `reload` rebuilds and applies game libraries — world state (positions, contents, time) is untouched either way. `restart` stops and starts the process with a shutdown save in between — state persists, connections drop, settings re-read. `reset` wipes `save/` and reseeds — nothing persists except game code. Pick the weakest tool that does the job.
 - Set state through properties so saves pick changes up. Direct field writes that bypass `ISettable` dirty flags are invisible to the checkpoint writer — the object looks changed in memory and reverts on next load. If your change is live after `restart` but gone after the next one, a missed dirty flag is the first suspect.
 - Never cache a database handle, row, or DTO across a save and write through it later. Handles belong to one load; the checkpoint owns the write path. Your code talks to live objects; the engine talks to SQLite.
 
@@ -241,13 +241,13 @@ Crash anatomy, concrete: power dies halfway between checkpoints — same story a
 
 | Goal | Command | State | Connections | Settings |
 |---|---|---|---|---|
-| New game code live | `reload` (builds stale projects) + `restart` (loads them) | kept | kept | not re-read |
+| New game code live | `reload` | kept | kept | not re-read |
 | New engine code live | `restart` (builds stale code first) | saved, reloaded | dropped | re-read |
 | New settings/ports live | `restart` | saved, reloaded | dropped | re-read |
 | Fresh world, same code | `reset` (`[y/N]`, no force) | wiped + reseeded | dropped | kept |
 | Durable now | `save` (superuser command) | kept | kept | kept |
 
-When two apply, pick the strongest: settings plus code means `restart` (reload would leave the settings unread); a ruined world plus new code means rebuild + `reset`. `reload` (check and build) is never a substitute for `restart` (loads the build), and `restart` is never a substitute for `reset` (wipes nothing). The tutorial loop in [Custom code and reload](11-custom-code-plugins.md) practices exactly this ladder: edit → `reload` → `restart`, escalating only when the symptom demands it.
+When two apply, pick the strongest: settings plus code means `restart` (reload would leave the settings unread); a ruined world plus new code means rebuild + `reset`. Game library changes alone take effect with `reload`. See [Custom code and reload](11-custom-code-plugins.md).
 
 ## 7.6 Scenarios: which knob your feature needs
 
@@ -277,7 +277,7 @@ Every risky operation in this doc — `reset`, migrations, engine upgrades, expe
 
 ## 7.9 Where to go next
 
-Reload-side mechanics (typed host bootstrap, restart-only loading, the `build.sh --reload` loop) continue in [Custom code and reload](11-custom-code-plugins.md). The CLI verbs that bracket every procedure here — `stop` (saves on the way down), `reset` (wipes and reseeds), `start` (loads once at boot) — are specified in [Running the server](07-server-lifecycle-cli.md). Ports, binds, and the admin-token gate behind those verbs live in [Hosting and configuration](08-hosting-configuration.md); the login-to-puppet flow players see after every restart lives in [Connecting: webclient and telnet](09-connecting.md).
+Reload-side mechanics (typed host bootstrap, live game updates, the `build.sh --reload` loop) continue in [Custom code and reload](11-custom-code-plugins.md). The CLI verbs that bracket every procedure here — `stop` (saves on the way down), `reset` (wipes and reseeds), `start` (loads once at boot) — are specified in [Running the server](07-server-lifecycle-cli.md). Ports, binds, and the admin-token gate behind those verbs live in [Hosting and configuration](08-hosting-configuration.md); the login-to-puppet flow players see after every restart lives in [Connecting: webclient and telnet](09-connecting.md).
 
 The one-paragraph version: memory leads, checkpoints commit, crashes rewind to the last commit. Back up `save/database.sqlite3` (plus `secret/salt.txt` and any TLS pair in `secret/`) with stop-then-copy, verify restores per §7.3, keep three checksumed generations, rehearse risk on staging, and push durable game state through settable properties.
 

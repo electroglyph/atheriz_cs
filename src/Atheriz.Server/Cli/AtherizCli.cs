@@ -104,7 +104,7 @@ public static class AtherizCli
             pr.GetValue(takeoverPid),
             pr.GetValue(takeoverPort), pr.GetValue(takeoverHost), TelnetPortOrEnv(pr.GetValue(takeoverTelnet)), bootstrap: bootstrap));
 
-        var reload = new Command("reload", "Check for rebuilt game code (restart to load it)");
+        var reload = new Command("reload", "Rebuild and reload game code in the running server");
         var reloadPort = PortOption();
         reload.Options.Add(reloadPort);
         reload.SetAction((ParseResult pr) => ReloadHandler.ReloadAsync(pr.GetValue(reloadPort)));

@@ -91,6 +91,21 @@ public partial class GameObject : IMessageTarget, ISessionProvider
     // id generator. Game-registered subtype factories (Func<GameObject>) draw
     // normally and adopt the stored id via SetIdRaw instead.
     internal static GameObject CreateForLoad(int id) => new GameObject(id);
+    // The replacement is unpublished and the caller holds the old object's write lock.
+    internal void RestoreLiveIdentity(GameObject old)
+    {
+        _id = old._id;
+        _hashCache = old._hashCache;
+        _lock = old._lock;
+        _session = old._session;
+        _puppetRestore = old._puppetRestore;
+        if (_puppetRestore is not null)
+        {
+            _flags.IsPc = old._flags.IsPc;
+            _privilege = old._privilege;
+        }
+    }
+
     // --- helpers for lock scope ---
     // Protected so derived holders (Account) reuse the same lock discipline
     // instead of duplicating tiny Enter/Exit wrappers per field.

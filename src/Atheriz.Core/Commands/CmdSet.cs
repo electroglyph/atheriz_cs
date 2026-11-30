@@ -6,7 +6,7 @@ namespace Atheriz.Core.Commands;
 public class CmdSet
 {
     private readonly Lock _lock = new();
-    private readonly Dictionary<string, Command> _commands = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, Command> _commands = new(StringComparer.OrdinalIgnoreCase);
     // Ordinal-sorted key snapshot for the dispatch hot path (AutoAlias). The
     // cached list is replaced, never mutated, so a reader holding a previous
     // snapshot enumerates consistently. Cleared under the write lock on every
@@ -75,6 +75,33 @@ public class CmdSet
             if (doomed is null) return;
             foreach (var k in doomed) _commands.Remove(k);
             _sortedKeysCache = null;
+        }
+    }
+
+    internal void ReplaceForReload(List<(Command Old, Command? New)> changes, bool validateOnly)
+    {
+        lock (_lock)
+        {
+            var oldCommands = changes.Select(change => change.Old).ToHashSet(ReferenceEqualityComparer.Instance);
+            var next = new Dictionary<string, Command>(_commands.Comparer);
+            foreach (var pair in _commands)
+                if (!oldCommands.Contains(pair.Value)) next.Add(pair.Key, pair.Value);
+            foreach (var (_, command) in changes)
+            {
+                if (command is null) continue;
+                Claim(command.Key, command);
+                foreach (var alias in command.Aliases) Claim(alias, command);
+            }
+            if (validateOnly) return;
+            _commands = next;
+            _sortedKeysCache = null;
+
+            void Claim(string key, Command command)
+            {
+                if (next.TryGetValue(key, out var other) && !ReferenceEquals(command, other))
+                    throw new InvalidOperationException($"Cannot reload command '{command.Key}': '{key}' is already registered.");
+                next[key] = command;
+            }
         }
     }
 

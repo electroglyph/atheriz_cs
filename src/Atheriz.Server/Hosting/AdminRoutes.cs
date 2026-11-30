@@ -33,7 +33,7 @@ public static class AdminRoutes
                 // retries or inspects the log (same 200+{status:error} contract).
                 async Task<ReloadBuildResult> CheckBuildAsync()
                 {
-                    try { return await PluginReloader.CheckReloadBuildAsync(settings).ConfigureAwait(false); }
+                    try { return await PluginReloader.ReloadLiveAsync(settings).ConfigureAwait(false); }
                     catch (Exception ex)
                     {
                         AtherizLogger.LogError($"[HotReload] PluginReloader failed: {ex.Message}");

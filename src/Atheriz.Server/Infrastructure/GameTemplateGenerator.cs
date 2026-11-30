@@ -730,7 +730,7 @@ public static partial class GameTemplateGenerator
         if [ -f "$HOST_PROJECT" ]; then
           # start/restart/reset/new run on fresh binaries, so the host is
           # built first. reload is deliberately absent: the server rebuilds
-          # stale game-host projects itself and reports restart-required —
+          # stale game-host projects itself and applies the game update —
           # pre-building here would only duplicate that build.
           case "${1:-}" in
             start|restart|reset|new)
@@ -978,8 +978,8 @@ public static partial class GameTemplateGenerator
         if (Test-Path $hostProject -PathType Leaf) {
           $command = if ($args.Count -gt 0) { $args[0] } else { '' }
           # start/restart/reset/new run on fresh binaries. reload is absent:
-          # the server rebuilds stale game-host projects itself and reports
-          # restart-required — pre-building here would only duplicate that.
+          # the server rebuilds stale game-host projects itself and applies
+          # the game update — pre-building here would only duplicate that.
           if (@('start', 'restart', 'reset', 'new') -contains $command) {
             & dotnet build $hostProject -c Release --nologo
             if ($LASTEXITCODE -ne 0) {
@@ -1091,7 +1091,7 @@ public static partial class GameTemplateGenerator
     // verb is always present). Default runs all three steps; --no-engine
     // trusts the current server dll, --no-web is game-only, --web is
     // web-only, --reload forwards to the sibling atheriz wrapper so a
-    // running server checks the fresh build and reports restart-required
+    // running server checks the fresh build and applies the game update
     // (loud failure when no server runs — a build must not mask that).
     // Engine resolution mirrors
     // the launchers, except the baked fallback is the relative path above.
@@ -1106,7 +1106,7 @@ public static partial class GameTemplateGenerator
         #   --no-web    plugin only (skip web redeploy)
         #   --web       web redeploy only (skip plugin build)
         #   --reload    after a successful build, ask the running server to check
-        #               (it reports restart-required; fails loudly if no server runs)
+        #               (it applies the game update; fails loudly if no server runs)
         #   --no-engine skip the engine freshness check (trust the current server dll)
         # Engine resolution: ATHERIZ_ROOT wins, then an upward search for the
         # engine checkout, then the relative path baked in at `new` time.
@@ -1226,7 +1226,7 @@ public static partial class GameTemplateGenerator
         REM   --no-web    plugin only (skip web redeploy)
         REM   --web       web redeploy only (skip plugin build)
         REM   --reload    after a successful build, ask the running server to check
-        REM               (it reports restart-required; fails loudly if no server runs)
+        REM               (it applies the game update; fails loudly if no server runs)
         REM   --no-engine skip the engine freshness check (trust the current server dll)
         REM Engine resolution: ATHERIZ_ROOT wins, then an upward search for the
         REM engine checkout, then the relative path baked in at `new` time.
@@ -1363,7 +1363,7 @@ public static partial class GameTemplateGenerator
         #   --no-web    plugin only (skip web redeploy)
         #   --web       web redeploy only (skip plugin build)
         #   --reload    after a successful build, ask the running server to check
-        #               (it reports restart-required; fails loudly if no server runs)
+        #               (it applies the game update; fails loudly if no server runs)
         #   --no-engine skip the engine freshness check (trust the current server dll)
         # Engine resolution: $env:ATHERIZ_ROOT wins, then an upward search for
         # the engine checkout, then the relative path baked in at `new` time.

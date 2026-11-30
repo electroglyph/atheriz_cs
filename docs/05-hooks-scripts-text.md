@@ -354,11 +354,11 @@ Command "set" not found.
 
 Guests see the smallest verb set; players the standard set; helpers sit between; builders gain build/admin verbs behind their single gates; admins gain shutdown and broadcast. A verb the caller may not use is skipped at dispatch, so it reads exactly like an unknown verb instead of a permission lecture. One gate per command — a builder verb never stacks a lock check on top of its privilege check. `help` lists only verbs the caller may actually use: hidden or inaccessible commands are never suggested, so a typo cannot oracle their names.
 
-Registration recap (the rule, quoted): game commands register with explicit `Add(new XxxCommand())` — never an assembly scan, and no `System.Reflection` in game code. Dispatch uses `switch`/`is` pattern matching and typed lists instead.
+Register commands with explicit `Add(new XxxCommand())` calls. Prefer typed APIs and reserve reflection for operations that need runtime type information. Dispatch uses `switch`/`is` pattern matching and typed lists instead.
 
 Threading recap (one line): hook and tick handlers run on pool/ticker threads — keep them short, never block or sleep, mutate the world only through the documented `GameObject` and command APIs. Locking rules live in [Engine internals](14-engine-internals.md).
 
-Where to go next: [Commands](06-commands.md) owns the verb catalog and the permission call sites behind the one-gate rule; [World and maps](04-world-maps.md) owns tick re-registration and alarms; [Custom code and reload](11-custom-code-plugins.md) owns the never-touch list (no assembly scan, no production reflection, explicit `Add`).
+Where to go next: [Commands](06-commands.md) owns the verb catalog and the permission call sites behind the one-gate rule; [World and maps](04-world-maps.md) owns tick re-registration and alarms; [Custom code and reload](11-custom-code-plugins.md) owns the game registration rules.
 
 Hook-site map (see §1 table for when each fires; the number is the handler argument count the site passes — install refuses anything else). The `HookName` enum is generated from these same declarations, so the enum and the `HookNames` constants cannot drift apart:
 
@@ -390,7 +390,7 @@ Small glossary: a hook *site* is where the engine fires; a *handler* is your fun
 
 `FuncParser.cs` + helpers: actor/width/reserved-precedence resolution, safe arithmetic evaluation with a depth cap. `Conjugate.cs`/`Pronouns.cs`: tense/case tables, person normalization. `IMessageTarget` contract: anything that can receive a message (`Msg`) — connections and game objects implement it.
 
-Threading note: hook and tick handlers run on pool/ticker threads — keep them short, never block, and mutate the world only through `GameObject`/command APIs. Locking rules and the never-touch list (no `Assembly`-scan, no `System.Reflection` in game code, explicit `Add`) are detailed in [Custom code and reload](11-custom-code-plugins.md).
+Threading note: hook and tick handlers run on pool/ticker threads — keep them short, never block, and mutate the world only through `GameObject`/command APIs. Locking rules and game registration are detailed in [Custom code and reload](11-custom-code-plugins.md).
 
 ---
 Next: [Commands: using and writing them](06-commands.md)

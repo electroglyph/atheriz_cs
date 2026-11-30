@@ -63,7 +63,9 @@ public static class ShutdownClient
                     SslPolicyErrors.RemoteCertificateChainErrors | SslPolicyErrors.RemoteCertificateNameMismatch;
                 return (errors & ~loopbackTolerated) == 0;
             } };
-            using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(5) };
+            // The reload route waits up to a minute for the compiler before answering.
+            var timeout = path == "/_internal/hot_reload" ? TimeSpan.FromSeconds(65) : TimeSpan.FromSeconds(5);
+            using var client = new HttpClient(handler) { Timeout = timeout };
             var req = new HttpRequestMessage(HttpMethod.Post, url);
             req.Headers.Add("X-Admin-Token", token);
             if (jsonPayload is not null) req.Content = new StringContent(jsonPayload, Encoding.UTF8, "application/json");

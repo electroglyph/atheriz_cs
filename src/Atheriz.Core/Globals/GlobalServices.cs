@@ -139,6 +139,12 @@ public static class GlobalServices
         }
     }
 
+    internal static void ReplaceCachedServerChannel(GameObject old, Channel replacement)
+    {
+        lock (_resetGate)
+            if (ReferenceEquals(_serverChannel, old)) _serverChannel = replacement;
+    }
+
     public static CmdSet GetLoggedInCmdSet() => ReadSlot(ref _loggedInCmdSet, FreshLoggedInCmdSet);
 
     public static CmdSet GetUnloggedInCmdSet() => ReadSlot(ref _unloggedInCmdSet, FreshUnloggedInCmdSet);

@@ -28,6 +28,11 @@ public class Script : GameObject
         get { using (ReadScope()) return _child; }
     }
 
+    internal void ClearChildForReload()
+    {
+        using (WriteScope()) _child = null;
+    }
+
     /// <inheritdoc/>
     public override bool IsKnownProperty(string name) => name switch
     {

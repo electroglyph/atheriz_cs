@@ -27,7 +27,7 @@ Success looks like this: a folder holding `MyGame.csproj`, `GameSettings.cs`, `A
 
 | File | What it is | What you do with it |
 |---|---|---|
-| `MyGame.csproj` | Game project on `net11.0` with a `ProjectReference` to the engine (`../Atheriz.Core`; generated folders get a NuGet-fallback variant instead). | Add game code files here; they compile into the typed host `reload` checks and `restart` loads. |
+| `MyGame.csproj` | Game project on `net11.0` with a `ProjectReference` to the engine (`../Atheriz.Core`; generated folders get a NuGet-fallback variant instead). | Add game code files here; they compile into the game library loaded by `reload`. |
 | `GameSettings.cs` | Two `const` overrides (`ServerName`, `WebclientSyncCheck`) with a doc comment. Doubles as the game-folder marker next to the csproj. | Conventional display name / sync flag for game code; server branding comes from `appsettings.json` (§2). |
 | `AssemblyInfo.cs` | Assembly metadata for the game plugin. | Leave alone unless branding the build. |
 | `GlobalUsings.cs` | Shared `using` lines in the repo template (generated folders rely on `ImplicitUsings` instead and do not get this file). | Copy one in if the game wants project-wide usings. |
@@ -70,7 +70,7 @@ nodes?.AddNode(townSquare);
 nodes?.AddNode(northRoad);
 ```
 
-Then reload, restart, and walk in:
+Then apply your world setup and walk in:
 
 ```bash
 ./atheriz.sh reload
@@ -91,7 +91,7 @@ A cobbled square with a fountain in the middle.
 Exits: north
 ```
 
-If `look` shows `limbo`, the fresh-game start room, the new rooms did not load — confirm the snippet ran in setup/seed and that `reload` rebuilt the host and a `restart` loaded it (check `save/server.log` for a build failure). If a lookup misses, players see the standard message from `CommandHelpers.FormatCouldNotFind`, e.g. `Could not find 'fountain'.`. The full object API (names, descriptions, tags) is in [Objects: creating and using them](03-objects-library.md).
+If `look` shows `limbo`, the fresh-game start room, the new rooms did not load — confirm the snippet ran in setup/seed and that the game setup seeded these rooms (check `save/server.log` for a build failure). If a lookup misses, players see the standard message from `CommandHelpers.FormatCouldNotFind`, e.g. `Could not find 'fountain'.`. The full object API (names, descriptions, tags) is in [Objects: creating and using them](03-objects-library.md).
 
 ## 4. EXAMPLE 2 — a takeable object
 
@@ -105,7 +105,7 @@ torch.MoveTo(townSquare);
 var found = townSquare.Search("torch");
 ```
 
-Reload, restart, and play:
+Reload and play:
 
 ```bash
 ./atheriz.sh reload
@@ -149,7 +149,7 @@ public sealed class WaveCommand : LoggedInCommand
 cmdSet.Add(new WaveCommand());
 ```
 
-Build and check in one step and try it next to the torch (then `restart` to load):
+Build and check in one step and try it next to the torch:
 
 ```bash
 ./build.sh --no-web --reload
@@ -167,10 +167,10 @@ Everyone else in Town Square sees `MyChar waves.` The full authoring guide — p
 The loop for all three examples above is the same:
 
 1. Edit game code.
-2. `./atheriz.sh reload` — it rebuilds stale projects itself and reports whether a restart is required (use `./build.sh --no-web --reload` to also skip the web redeploy).
-3. `./atheriz.sh restart`, then try it in the client (`look`, `get torch`, `wave`).
+2. `./atheriz.sh reload` — it builds and applies changes to the running game (use `./build.sh --no-web --reload` to also skip the web redeploy).
+3. Try the updated game code in the client (`look`, `get torch`, `wave`).
 
-`reload` builds before it reports — a compile error aborts with `Reload aborted: build failed (...)` and the live code is untouched. A changed build answers `Restart required ...` and loads at the next `restart`. When settings or ports change, `reload` is not enough: `restart` (stop plus start) instead — engine-code edits need `restart` too. When the world itself needs a fresh start, `reset` wipes `save/` and reseeds — it always prompts `[y/N]` and has no force flag, by design. Never edit `save/database.sqlite3` by hand; build in game or code, then save (why is in [Saves and backups](10-persistence-saves.md)).
+`reload` builds before it reports — a compile error aborts with `Reload aborted: build failed (...)` and the live code is untouched. A changed game library loads immediately. When settings or ports change, `reload` is not enough: `restart` (stop plus start) instead — engine-code edits need `restart` too. When the world itself needs a fresh start, `reset` wipes `save/` and reseeds — it always prompts `[y/N]` and has no force flag, by design. Never edit `save/database.sqlite3` by hand; build in game or code, then save (why is in [Saves and backups](10-persistence-saves.md)).
 
 ## 7. Invite someone
 
