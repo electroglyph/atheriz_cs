@@ -57,11 +57,10 @@ public class LimiterTickerReliefTests
     // tickable is evicted by id. No closure inspection — TickRegistrar
     // never reads Delegate.Target or compiler-generated fields.
     [Fact]
-    public void TickRegistrar_TracksOwnDelegates_EvictsDeletedById()
+    public void TickRegistrar_TracksOwnDelegatesWithoutInspectingClosures()
     {
         var src = SourceScan.Read("src", "Atheriz.Core", "Globals", "TickRegistrar.cs");
         Assert.Contains("ConditionalWeakTable<AsyncTicker, Registrations>", src);
-        Assert.Contains("slot.Coros.Contains(act)", src);
         Assert.DoesNotContain(".Target", src);
         Assert.DoesNotContain("GetField(", src);
         Assert.DoesNotContain("CompilerGenerated", src);

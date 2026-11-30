@@ -126,10 +126,7 @@ public static class TickRegistrar
     {
         try
         {
-            // Slot keys are millisecond-quantized (see AsyncTicker); apply
-            // the same rounding so the lookup names the real slot.
-            var key = Math.Round(interval.TotalSeconds, 3);
-            return ticker.Slots.TryGetValue(key, out var slot) && slot.Coros.Contains(act);
+            return ticker.TryGetSlot(interval.TotalSeconds, out var slot) && slot is not null && slot.ContainsCoro(act);
         }
         catch
         {

@@ -71,4 +71,51 @@ public class PortedReloadTicksTests
         }
         finally { ticker.Clear(); pool.Stop(); }
     }
+
+    [Fact]
+    public void ReregisterTicks_FractionalCadence_PreservesExternalCallback()
+    {
+        using var env = GlobalTestEnv.Enter();
+        var ticker = GlobalServices.GetAsyncTicker();
+        var obj = GameObject.Create("fractional tick");
+        obj.IsTickable = true;
+        obj.TickSeconds = 61.125;
+        ObjectRegistry.AddObject(obj);
+        Action external = static () => { };
+        ticker.AddCoro(external, 61.125);
+
+        TickRegistrar.ReregisterTicks(ticker);
+        var first = ticker.Slots[61.125].Coros;
+        TickRegistrar.ReregisterTicks(ticker);
+        Assert.True(first.SetEquals(ticker.Slots[61.125].Coros));
+
+        obj.TickSeconds = 72.375;
+        TickRegistrar.ReregisterTicks(ticker);
+        Assert.Same(external, Assert.Single(ticker.Slots[61.125].Coros));
+        Assert.Single(ticker.Slots[72.375].Coros);
+
+        ticker.Clear();
+        TickRegistrar.ReregisterTicks(ticker);
+        Assert.Single(ticker.Slots[72.375].Coros);
+    }
+
+    [Fact]
+    public void ReregisterTicks_RemovesDeletedTickableButLeavesSeparatelyRegisteredCallback()
+    {
+        using var env = GlobalTestEnv.Enter();
+        var ticker = GlobalServices.GetAsyncTicker();
+        const double interval = 61.125;
+        Action external = static () => { };
+        ticker.AddCoro(external, interval);
+        var removed = GameObject.Create("removed tickable");
+        removed.IsTickable = true;
+        removed.TickSeconds = interval;
+        ObjectRegistry.AddObject(removed);
+        TickRegistrar.ReregisterTicks(ticker);
+        Assert.Equal(2, ticker.Slots[interval].Coros.Count);
+
+        ObjectRegistry.RemoveObject(removed);
+        TickRegistrar.ReregisterTicks(ticker);
+        Assert.Same(external, Assert.Single(ticker.Slots[interval].Coros));
+    }
 }
