@@ -1,3 +1,5 @@
+using Atheriz.Core.Commands.LoggedIn;
+using Atheriz.Core.Persistence.Dto;
 using Atheriz.Core.Globals;
 using Atheriz.Core.Objects;
 using Atheriz.Core.Persistence;
@@ -162,5 +164,175 @@ public class CheckpointResilienceTests
             Assert.Empty(ObjectRegistry.Get(102));
         }
         finally { NodeHandler.SetCurrent(null); }
+    }
+
+    [Theory]
+    [InlineData("dirty", false)]
+    [InlineData("clean", true)]
+    public void WriteCheckpoint_JournalFailure_ReportsWhetherWorldCommitted(string state, bool committed)
+    {
+        using var env = GlobalTestEnv.Enter();
+        var settings = Settings.AtherizSettings.Global;
+        var obj = GameObject.Create("before checkpoint");
+        ObjectRegistry.AddObject(obj);
+        Assert.Empty(CheckpointWriter.WriteCheckpoint(settings, "seed", includeTime: false));
+        obj.Name = "after checkpoint";
+        using (var db = new AtherizDbContext(env.TempPath))
+        {
+            var condition = committed ? "clean" : "dirty";
+            db.Database.ExecuteSqlRaw("""
+                CREATE TRIGGER reject_checkpoint BEFORE UPDATE ON checkpoints
+                WHEN NEW.State = 'STATE' BEGIN SELECT RAISE(ABORT, 'injected journal failure'); END;
+                """.Replace("STATE", condition, StringComparison.Ordinal));
+        }
+        var failure = Assert.Single(CheckpointWriter.WriteCheckpoint(settings, "test", includeTime: false));
+        Assert.Equal($"journal-{state}", failure.Name);
+        Assert.Equal(committed, failure.Message.Contains("World committed", StringComparison.Ordinal));
+        Assert.Equal(!committed, obj.IsModified);
+        Assert.Equal(committed, CheckpointJournal.IsDirty(env.TempPath));
+        using var probe = new AtherizDbContext(env.TempPath);
+        var row = Assert.Single(probe.Objects);
+        Assert.Equal(committed ? "after checkpoint" : "before checkpoint",
+            GameObjectDtoSerializer.FromJson(row.Data).Name);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task WriteCheckpoint_BusyGate_PreservesJournalAndPendingWorldChanges()
+    {
+        using var env = await GlobalTestEnv.EnterAsync();
+        var settings = Settings.AtherizSettings.Global;
+        var map = GlobalServices.GetMapHandler();
+        var obj = GameObject.Create("before admission");
+        var originalLocation = LocationRef.FromCoord(new Coord("original floor", 0, 0, 0));
+        obj.Location = originalLocation;
+        ObjectRegistry.AddObject(obj);
+        Assert.Empty(CheckpointWriter.WriteCheckpoint(settings, "seed", includeTime: false));
+        string token;
+        using (var db = new AtherizDbContext(env.TempPath)) token = db.Checkpoints.Single().Token;
+
+        obj.Name = "after admission";
+        var location = LocationRef.FromCoord(new Coord("new floor", 1, 2, 0));
+        obj.Location = location;
+        map.SetMapInfo("new floor", 0, new MapInfo { IsModified = true });
+        using var held = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var holder = Task.Run(() =>
+        {
+            Assert.True(DbWriteGate.TryEnter(TimeSpan.FromSeconds(5)));
+            try
+            {
+                held.Set();
+                Assert.True(release.Wait(TimeSpan.FromSeconds(45)));
+            }
+            finally { DbWriteGate.Exit(); }
+        });
+        try
+        {
+            Assert.True(held.Wait(TimeSpan.FromSeconds(6)));
+            var failure = Assert.Single(CheckpointWriter.WriteCheckpoint(settings, "busy", includeTime: false));
+            Assert.Equal("gate", failure.Name);
+        }
+        finally
+        {
+            release.Set();
+            await holder.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        using (var db = new AtherizDbContext(env.TempPath))
+        {
+            Assert.Equal(token, db.Checkpoints.Single().Token);
+            var persisted = GameObjectDtoSerializer.FromJson(db.Objects.Single().Data);
+            Assert.Equal("before admission", persisted.Name);
+            Assert.Equal(originalLocation, persisted.Location);
+            Assert.Empty(db.MapData);
+        }
+        Assert.True(obj.IsModified);
+        Assert.Empty(CheckpointWriter.WriteCheckpoint(settings, "retry", includeTime: false));
+        using var saved = new AtherizDbContext(env.TempPath);
+        var persistedAfterRetry = GameObjectDtoSerializer.FromJson(saved.Objects.Single().Data);
+        Assert.Equal("after admission", persistedAfterRetry.Name);
+        Assert.Equal(location, persistedAfterRetry.Location);
+        Assert.Single(saved.MapData);
+    }
+
+    private sealed class FailingMap : MapHandler
+    {
+        public FailingMap() : base(autoLoad: false) { }
+        public int Attempts { get; private set; }
+        public override void Save(AtherizDbContext db, bool force = false)
+        {
+            Attempts++;
+            throw new InvalidOperationException("map unavailable");
+        }
+    }
+
+    [Fact]
+    public void WriteCheckpoint_SectionFailure_RestoresDirtyObjectsAndDeletesForRetry()
+    {
+        using var env = GlobalTestEnv.Enter();
+        var settings = Settings.AtherizSettings.Global;
+        var changed = GameObject.Create("before rollback");
+        var removed = GameObject.Create("to be deleted");
+        ObjectRegistry.AddObject(changed);
+        ObjectRegistry.AddObject(removed);
+        Assert.Empty(CheckpointWriter.WriteCheckpoint(settings, "seed", includeTime: false));
+        changed.Name = "after rollback";
+        ObjectRegistry.RemoveObject(removed);
+        ObjectRegistry.NoteDeleted(removed.Id);
+
+        var map = new FailingMap();
+        var failure = Assert.Single(CheckpointWriter.WriteCheckpoint(settings, "rollback", map, includeTime: false));
+        Assert.Equal("map", failure.Name);
+        Assert.Equal(2, map.Attempts);
+        Assert.True(changed.IsModified);
+        Assert.True(CheckpointJournal.IsDirty(env.TempPath));
+        using (var db = new AtherizDbContext(env.TempPath))
+        {
+            Assert.Contains("before rollback", db.Objects.Find(changed.Id)?.Data);
+            Assert.NotNull(db.Objects.Find(removed.Id));
+        }
+
+        Assert.Empty(CheckpointWriter.WriteCheckpoint(settings, "retry", includeTime: false));
+        using var probe = new AtherizDbContext(env.TempPath);
+        Assert.Contains("after rollback", Assert.Single(probe.Objects).Data);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CheckpointCallers_ReportRefusedAdmission(bool autosave)
+    {
+        using var env = GlobalTestEnv.Enter();
+        using var log = new CaptureAtherizLog();
+        using var finished = new ManualResetEventSlim();
+        var caller = GameObject.Create("save operator", privilege: Privilege.Admin);
+        Task? save = null;
+        await Task.Run(() =>
+        {
+            Assert.True(DbWriteGate.TryEnter(TimeSpan.FromSeconds(5)));
+            try
+            {
+                // A fork inherits the gate's context but cannot enter while
+                // the parent owns it. The independent timeout is tested separately.
+                save = Task.Run(() =>
+                {
+                    try
+                    {
+                        if (autosave) Autosave.AutosaveTick();
+                        else new SaveCommand().Run(caller, "");
+                    }
+                    finally { finished.Set(); }
+                });
+                Assert.True(finished.Wait(TimeSpan.FromSeconds(5)));
+            }
+            finally { DbWriteGate.Exit(); }
+        }).WaitAsync(TimeSpan.FromSeconds(12));
+        Assert.NotNull(save);
+        await save.WaitAsync(TimeSpan.FromSeconds(5));
+
+        if (autosave)
+            Assert.Contains("Autosave failed for: gate", log.Read(), StringComparison.Ordinal);
+        else
+            Assert.Contains(caller.PeekMessages(), message => message.Contains("gate failed", StringComparison.Ordinal));
     }
 }

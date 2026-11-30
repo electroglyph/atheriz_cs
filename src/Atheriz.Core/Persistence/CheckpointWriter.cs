@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Atheriz.Core.Globals;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace Atheriz.Core.Persistence;
 
@@ -9,10 +10,8 @@ namespace Atheriz.Core.Persistence;
 /// context with a single transaction covering objects, map, node, and time.
 /// Each section still logs its own failure; the transaction commits only when
 /// every section succeeded, so a crash never tears between tables. Section
-/// failures roll back the healthy rows too — most failures are DB-level and
-/// hit all sections alike, and a torn partial would leave dangling references
-/// (object Location rows vs map rows). The journal stays dirty on any failure
-/// so boot reports the torn state loudly.
+/// failures roll back the healthy rows too. The journal is marked dirty before
+/// the transaction and clean after the commit and its acknowledgments.
 /// </summary>
 public static class CheckpointWriter
 {
@@ -35,55 +34,62 @@ public static class CheckpointWriter
         ArgumentNullException.ThrowIfNull(settings);
         string savePath = AtherizDbContextFactory.ResolveSavePath(settings);
         List<SectionFailure> failures = [];
-        var sw = Stopwatch.StartNew();
-        // The gate is held for the whole checkpoint: the inner saves re-enter
-        // through the re-entrant gate (AsyncLocal holder count), so without
-        // this a concurrent tick could interleave mid-checkpoint. Bounded
-        // take: on timeout the checkpoint still runs without the atomic
-        // transaction (degraded mode; the journal still reports failures).
-        // The dirty mark follows the bounded take so it re-enters instead of
-        // hanging past the timeout on an unbounded journal mark.
-        bool atomic = DbWriteGate.TryEnter(TimeSpan.FromSeconds(30));
-        if (!atomic)
-            AtherizLogger.LogWarning($"checkpoint {caller}: gate busy; saving without atomic transaction (journal still detects).");
+        var wait = Stopwatch.StartNew();
+        if (!DbWriteGate.TryEnter(TimeSpan.FromSeconds(30)))
+        {
+            const string message = "DbWriteGate held for over 30s; checkpoint was not admitted.";
+            failures.Add(new("gate", message));
+            AtherizLogger.LogRobust(LogLevel.Warning, $"checkpoint {caller}: {message} (waited {wait.Elapsed.TotalMilliseconds} milliseconds)");
+            return failures;
+        }
+
+        wait.Stop();
+        var hold = Stopwatch.StartNew();
+        string stage = "journal-dirty";
         try
         {
-            CheckpointJournal.MarkDirty(savePath);
-            using var db = AtherizDbContextFactory.CreateForSettings(settings);
-            db.Database.EnsureCreated();
-            if (atomic)
+            CheckpointJournal.MarkChecked(savePath, "dirty");
+            stage = "context";
+            using var db = AtherizDbContextFactory.Create(savePath);
+            List<(Action? Commit, Action? Rollback)> actions = [];
+            db.CheckpointActions = actions;
+            bool committed = false;
+            try
             {
-                List<(Action? Commit, Action? Rollback)> actions = [];
-                db.CheckpointActions = actions;
-                bool committed = false;
-                try
+                using var tx = db.Database.BeginTransaction();
+                RunSections(db, failures, caller, map, nodes, time, includeTime, forceNodes);
+                if (failures.Count == 0)
                 {
-                    using var tx = db.Database.BeginTransaction();
-                    RunSections(db, failures, caller, map, nodes, time, includeTime, forceNodes);
-                    if (failures.Count == 0)
-                    {
-                        tx.Commit();
-                        committed = true;
-                    }
-                }
-                finally
-                {
-                    foreach (var (commit, rollback) in actions)
-                        RunSection(db, failures, caller, committed ? "acknowledge" : "restore",
-                            _ => (committed ? commit : rollback)?.Invoke());
+                    stage = "commit";
+                    tx.Commit();
+                    committed = true;
                 }
             }
-            else RunSections(db, failures, caller, map, nodes, time, includeTime, forceNodes);
-            if (failures.Count == 0) CheckpointJournal.MarkClean(savePath);
+            finally
+            {
+                foreach (var (commit, rollback) in actions)
+                    RunSection(db, failures, caller, committed ? "acknowledge" : "restore",
+                        _ => (committed ? commit : rollback)?.Invoke());
+            }
+
+            if (failures.Count == 0)
+            {
+                stage = "journal-clean";
+                CheckpointJournal.MarkChecked(savePath, "clean");
+            }
         }
         catch (Exception ex)
         {
-            failures.Add(new SectionFailure("context", ex.Message));
-            AtherizLogger.LogError($"checkpoint {caller} context failed:\n{ex}");
+            var message = stage == "journal-clean" ? $"World committed; {ex.Message}" : ex.Message;
+            failures.Add(new(stage, message));
+            AtherizLogger.LogErrorRobust($"checkpoint {caller}: {stage} failed:\n{ex}");
         }
-        finally { if (atomic) DbWriteGate.Exit(); }
-        sw.Stop();
-        AtherizLogger.LogInformation($"checkpoint {caller} held the gate {sw.Elapsed.TotalMilliseconds} milliseconds ({failures.Count} failures).");
+        finally
+        {
+            hold.Stop();
+            DbWriteGate.Exit();
+            AtherizLogger.LogInformationRobust($"checkpoint {caller} waited {wait.Elapsed.TotalMilliseconds} milliseconds and held the gate {hold.Elapsed.TotalMilliseconds} milliseconds ({failures.Count} failures).");
+        }
         return failures;
     }
 
@@ -125,7 +131,7 @@ public static class CheckpointWriter
             if (retry is null)
             {
                 failures.Add(new SectionFailure(name, ex.Message));
-                AtherizLogger.LogError($"checkpoint {caller}: {name} failed:\n{ex}");
+                AtherizLogger.LogErrorRobust($"checkpoint {caller}: {name} failed:\n{ex}");
                 return;
             }
             try
@@ -136,7 +142,7 @@ public static class CheckpointWriter
             catch (Exception retryEx)
             {
                 failures.Add(new SectionFailure(name, retryEx.Message));
-                AtherizLogger.LogError($"checkpoint {caller}: {name} failed:\n{retryEx}");
+                AtherizLogger.LogErrorRobust($"checkpoint {caller}: {name} failed:\n{retryEx}");
             }
         }
     }

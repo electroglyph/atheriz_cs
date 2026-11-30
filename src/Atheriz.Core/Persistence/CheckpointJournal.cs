@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Atheriz.Core.Persistence;
 
@@ -8,7 +7,7 @@ namespace Atheriz.Core.Persistence;
 /// A full checkpoint marks the row dirty BEFORE writing tables and clean AFTER
 /// all tables commit. A dirty row at startup means the previous checkpoint died
 /// mid-way and tables may be torn. Single-table saves never touch the journal.
-/// The journal itself must never break a save: all methods swallow errors.
+/// Standalone marks are best effort. Full checkpoints check both marks.
 /// </summary>
 public static class CheckpointJournal
 {
@@ -52,14 +51,16 @@ public static class CheckpointJournal
             try { Console.Error.WriteLine($"checkpoint journal {state}-mark failed: DbWriteGate held for over 30s; refusing to hang the save."); } catch (Exception) { }
             return;
         }
-        try
-        {
-            using var db = AtherizDbContextFactory.Create(savePath);
-            db.Database.EnsureCreated();
-            Upsert(db, state);
-        }
+        try { MarkChecked(savePath, state); }
         catch (Exception ex) { try { Console.Error.WriteLine($"checkpoint journal {state}-mark failed: {ex.Message}"); } catch (Exception) { } }
         finally { try { DbWriteGate.Exit(); } catch (Exception) { } }
+    }
+
+    internal static void MarkChecked(string savePath, string state)
+    {
+        using var db = AtherizDbContextFactory.Create(savePath);
+        db.Database.EnsureCreated();
+        Upsert(db, state);
     }
 
     private static void Upsert(AtherizDbContext db, string state)
