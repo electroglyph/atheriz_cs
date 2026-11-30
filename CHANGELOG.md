@@ -4,6 +4,13 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.53.0.3] - 2026-11-29
+
+### Engine
+
+- `stop --port` waits for the specified port to close after graceful shutdown, even when another server is listening on the configured port.
+- The engine CLI refuses a game reset that requires a typed host before stopping the server or deleting world data.
+
 ## [0.53.0.2] - 2026-11-29
 
 ### Engine
