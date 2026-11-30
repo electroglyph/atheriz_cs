@@ -328,8 +328,10 @@ public static class StartStop
     private static void ReregisterTicks(AsyncTicker ticker) => TickRegistrar.ReregisterTicks(ticker);
 
     public static void DoReload(AtherizSettings? settings = null, AsyncTicker? ticker = null)
+        => RefreshLiveWorld(settings ?? AtherizSettings.Global, ticker);
+
+    private static void RefreshLiveWorld(AtherizSettings settings, AsyncTicker? ticker)
     {
-        settings ??= AtherizSettings.Global;
         lock (_worldLock)
         {
             // Single ticker resolve: every step below used to resolve

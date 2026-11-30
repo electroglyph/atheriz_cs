@@ -31,43 +31,26 @@ public static class AdminRoutes
                 // Watchdog: a hung reload must not pin the worker forever.
                 // On timeout the background reload keeps running; the caller
                 // retries or inspects the log (same 200+{status:error} contract).
-                // single thread-pool hop — the work runs as a named
-                // local function, not an async lambda (same one hop).
-                async Task<string> DoReloadWork()
+                async Task<ReloadBuildResult> CheckBuildAsync()
                 {
-                    string msg;
-                    try
-                    {
-                        var ticker = GlobalServices.GetAsyncTicker();
-                        var pool = GlobalServices.GetAsyncThreadPool();
-                        // Restart-only contract, same build-first path as the
-                        // in-game `reload` verb: stale game-host projects are
-                        // rebuilt before answering, so the CLI (which only
-                        // triggers this route) and the verb share one
-                        // behavior. A failed build aborts with its message;
-                        // a changed build names the required restart. Live
-                        // types are never swapped and connections are never
-                        // dropped here — the restart loads the new binaries.
-                        msg = await PluginReloader.ReloadGameLogicWithBuildAsync(ticker, pool, settings).ConfigureAwait(false);
-                    }
+                    try { return await PluginReloader.CheckReloadBuildAsync(settings).ConfigureAwait(false); }
                     catch (Exception ex)
                     {
                         AtherizLogger.LogError($"[HotReload] PluginReloader failed: {ex.Message}");
-                        msg = $"Reload failed: {ex.Message}";
+                        return new ReloadBuildResult(ReloadBuildDisposition.Failure, $"Reload failed: {ex.Message}");
                     }
-                    return msg;
                 }
-                var work = Task.Run(DoReloadWork);
+                var work = Task.Run(CheckBuildAsync);
                 var done = await Task.WhenAny(work, Task.Delay(TimeSpan.FromSeconds(60))).ConfigureAwait(false);
                 if (done != work)
                 {
                     AtherizLogger.LogError("[HotReload] Reload exceeded 60s watchdog; continuing in background.");
                     return AdminError("Reload timed out after 60s; still running in background.");
                 }
-                var message = await work.ConfigureAwait(false);
-                // A failed build aborts server-side with its message: report
-                // it as an error, not a success, so the CLI exits non-zero.
-                return IsReloadFailureMessage(message) ? AdminError(message) : AdminOk(message);
+                var result = await work.ConfigureAwait(false);
+                return result.Disposition == ReloadBuildDisposition.Failure
+                    ? AdminError(result.Message)
+                    : AdminOk(result.Message);
             }
             catch (Exception ex)
             {
@@ -181,17 +164,6 @@ public static class AdminRoutes
             }
         }).RequireAuthorization(AdminAuthServices.Policy);
     }
-
-    /// <summary>
-    /// Whether a hot-reload result message reports a failed build rather
-    /// than a successful check: the reloader's abort ("Reload aborted: ...")
-    /// and exception ("Reload failed: ...") shapes must surface as errors
-    /// so callers exit non-zero, while restart-required and up-to-date
-    /// messages stay successes.
-    /// </summary>
-    internal static bool IsReloadFailureMessage(string? message) =>
-        message is not null && (message.StartsWith("Reload aborted:", StringComparison.Ordinal)
-            || message.StartsWith("Reload failed:", StringComparison.Ordinal));
 
     /// <summary>
     /// Typed create_account body. Property names match the JSON contract.

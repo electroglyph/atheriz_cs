@@ -286,28 +286,59 @@ public class PluginRebuildReloadTests
     }
 
     [Fact]
-    public void ReloadCommand_UsesBuildFirstReload()
+    public async Task ReloadCommand_ReportsFailedGameCompilation()
     {
-        // The in-game `reload` verb must drive the build-first path, or code
-        // edits silently need a separate build step again. Source pin (same
-        // style as HotReloadBlocksLoop): the command is fire-and-forget, so
-        // there is no result string to assert on behaviorally.
-        var root = FindRepoRoot();
-        var src = File.ReadAllText(Path.Combine(root, "src", "Atheriz.Core", "Commands", "LoggedIn", "AdminCommands.cs"));
-        Assert.Contains("ReloadGameLogicWithBuildAsync", src);
+        using var env = GlobalTestEnv.Enter();
+        var dir = StageGameDir("atheriz_reload_verb_");
+        var previous = AtherizSettings.Global;
+        try
+        {
+            AtherizSettings.Global = GameSettings(dir);
+            File.WriteAllText(Path.Combine(dir, "broken.csproj"), "<Project><broken>");
+            Assert.Contains(PluginBuilder.FindBuildProjects(AtherizSettings.Global),
+                project => Path.GetFileName(project) == "broken.csproj");
+            var caller = GameObject.Create("reload operator", privilege: Privilege.Admin);
+            new Atheriz.Core.Commands.LoggedIn.ReloadCommand().Run(caller, "");
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(25));
+            while (!caller.PeekMessages().Any(message => message.Contains("broken.csproj", StringComparison.Ordinal)))
+                await timer.WaitForNextTickAsync(deadline.Token);
+            Assert.Contains(caller.PeekMessages(), message => message.Contains("build failed", StringComparison.Ordinal));
+        }
+        finally
+        {
+            AtherizSettings.Global = previous;
+            Directory.Delete(dir, recursive: true);
+        }
     }
 
-    private static string FindRepoRoot()
+    [Fact]
+    public async Task CheckReloadBuild_ConcurrentCheckReportsBusyUntilBuildFinishes()
     {
-        foreach (var start in new[] { AppContext.BaseDirectory, Directory.GetCurrentDirectory() })
+        using var env = GlobalTestEnv.Enter();
+        var dir = StageGameDir("atheriz_reload_busy_");
+        try
         {
-            var d = new DirectoryInfo(start);
-            while (d is not null)
+            var settings = GameSettings(dir);
+            File.WriteAllText(Path.Combine(dir, "waiting.csproj"), "<Project />");
+            var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            var building = PluginReloader.CheckReloadBuildAsync(settings, async (_, ct) =>
             {
-                if (Directory.Exists(Path.Combine(d.FullName, "src"))) return d.FullName;
-                d = d.Parent;
+                started.SetResult();
+                return await release.Task.WaitAsync(ct);
+            }, deadline.Token);
+            try
+            {
+                await started.Task.WaitAsync(deadline.Token);
+                var concurrent = await PluginReloader.CheckReloadBuildAsync(settings, deadline.Token);
+                Assert.Equal(ReloadBuildDisposition.Busy, concurrent.Disposition);
             }
+            finally { release.TrySetResult(false); }
+            var result = await building.WaitAsync(deadline.Token);
+            Assert.Equal(ReloadBuildDisposition.Failure, result.Disposition);
         }
-        throw new InvalidOperationException("repo root with src/ not found");
+        finally { Directory.Delete(dir, recursive: true); }
     }
 }

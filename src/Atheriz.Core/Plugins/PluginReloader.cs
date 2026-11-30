@@ -329,24 +329,25 @@ public static class PluginReloader
         }
         finally { ExitGate(); }
     }
-    // Build-first reload for the in-game command and the admin route:
-    // rebuilds stale game-host projects (dotnet build, Release) before
-    // deciding. A failed build aborts before touching the live code. The
-    // build runs outside the reload gate; with no stale projects this is
-    // just a fast staleness scan. When code changed, the result names the
-    // required restart — the new binaries load at next boot through the
-    // typed game host, never into this process.
-    public static Task<string> ReloadGameLogicWithBuildAsync(AsyncTicker ticker, AsyncThreadPool pool, AtherizSettings settings)
-        => ReloadGameLogicWithBuildAsync(ticker, pool, settings, (csproj, ct) => PluginBuilder.BuildAsync(csproj, ct), CancellationToken.None);
-    public static Task<string> ReloadGameLogicWithBuildAsync(AsyncTicker ticker, AtherizSettings settings)
-        => ReloadGameLogicWithBuildAsync(ticker, GlobalServices.GetAsyncThreadPool(), settings, (csproj, ct) => PluginBuilder.BuildAsync(csproj, ct), CancellationToken.None);
+    /// <summary>Checks game outputs and builds stale projects before deciding whether a restart is needed.</summary>
+    public static Task<ReloadBuildResult> CheckReloadBuildAsync(AtherizSettings settings, CancellationToken cancellationToken = default)
+        => CheckReloadBuildAsync(settings, static (project, ct) => PluginBuilder.BuildAsync(project, ct), cancellationToken);
+
+    public static async Task<string> ReloadGameLogicWithBuildAsync(AsyncTicker ticker, AsyncThreadPool pool, AtherizSettings settings)
+        => (await CheckReloadBuildAsync(settings).ConfigureAwait(false)).Message;
+
+    public static async Task<string> ReloadGameLogicWithBuildAsync(AsyncTicker ticker, AtherizSettings settings)
+        => (await CheckReloadBuildAsync(settings).ConfigureAwait(false)).Message;
+
     public static async Task<string> ReloadGameLogicWithBuildAsync(AsyncTicker ticker, AsyncThreadPool pool, AtherizSettings settings, Func<string, CancellationToken, Task<bool>> buildAsync, CancellationToken cancellationToken)
+        => (await CheckReloadBuildAsync(settings, buildAsync, cancellationToken).ConfigureAwait(false)).Message;
+
+    internal static async Task<ReloadBuildResult> CheckReloadBuildAsync(AtherizSettings settings,
+        Func<string, CancellationToken, Task<bool>> buildAsync, CancellationToken cancellationToken)
     {
         settings ??= AtherizSettings.Global;
-        ticker ??= GlobalServices.GetAsyncTicker();
-        pool ??= GlobalServices.GetAsyncThreadPool();
         ArgumentNullException.ThrowIfNull(buildAsync);
-        if (!TryEnterGate()) return "Reload already in progress; skipping.";
+        if (!TryEnterGate()) return new(ReloadBuildDisposition.Busy, "Reload already in progress; skipping.");
         try
         {
             int built = 0;
@@ -370,46 +371,40 @@ public static class PluginReloader
                         failures.Add($"{Path.GetFileName(csproj)}: build failed.");
                     var abort = $"Reload aborted: build failed ({string.Join("; ", failures)}). Live code untouched.";
                     AtherizLogger.LogWarning($"[HotReload] {abort}", "PluginReloader");
-                    return abort;
+                    return new(ReloadBuildDisposition.Failure, abort);
                 }
                 built++;
             }
             if (built == 0)
             {
-                if (failures.Count == 0)
+                var warnings = failures.Count == 0 ? "" : $"\nBuild warnings: {string.Join("; ", failures)}";
+                var dlls = CurrentOutputs(settings);
+                if (dlls.Count != 0 && !StampsMatchReported(dlls))
                 {
-                    var dlls = CurrentOutputs(settings);
-                    if (dlls.Count != 0 && !StampsMatchReported(dlls))
+                    var boot = BootTimeUtc();
+                    foreach (var dll in dlls)
                     {
-                        var boot = BootTimeUtc();
-                        bool newer = false;
-                        foreach (var dll in dlls)
-                        {
-                            try { if (File.GetLastWriteTimeUtc(dll) > boot) { newer = true; break; } }
-                            catch (Exception ex) { Suppress("ReloadGameLogicWithBuildAsync", ex); }
-                        }
-                        if (newer)
-                        {
-                            const string rebuilt = "Restart required: game code was rebuilt; restart the server to load it. Live code untouched.";
-                            RecordReported(dlls);
-                            AtherizLogger.LogInformation($"[HotReload] {rebuilt}", "PluginReloader");
-                            return rebuilt;
-                        }
+                        try { if (File.GetLastWriteTimeUtc(dll) <= boot) continue; }
+                        catch (Exception ex) { Suppress("ReloadGameLogicWithBuildAsync", ex); continue; }
+
+                        var rebuilt = "Restart required: game code was rebuilt; restart the server to load it. Live code untouched." + warnings;
+                        RecordReported(dlls);
+                        AtherizLogger.LogInformation($"[HotReload] {rebuilt}", "PluginReloader");
+                        return new(ReloadBuildDisposition.RestartRequired, rebuilt);
                     }
-                    const string noop = "Reload not needed; already up to date.";
-                    AtherizLogger.LogInformation($"[HotReload] {noop}", "PluginReloader");
-                    return noop;
                 }
-                var warningsOnly = $"Reload not needed; already up to date.\nBuild warnings: {string.Join("; ", failures)}";
-                AtherizLogger.LogWarning($"[HotReload] {warningsOnly}", "PluginReloader");
-                return warningsOnly;
+
+                var noop = "Reload not needed; already up to date." + warnings;
+                if (failures.Count == 0) AtherizLogger.LogInformation($"[HotReload] {noop}", "PluginReloader");
+                else AtherizLogger.LogWarning($"[HotReload] {noop}", "PluginReloader");
+                return new(ReloadBuildDisposition.UpToDate, noop);
             }
             var result = $"Restart required: Built {built} project(s); restart the server to load it. Live code untouched.";
             if (failures.Count > 0)
                 result += $"\nBuild warnings: {string.Join("; ", failures)}";
             RecordReported(CurrentOutputs(settings));
             AtherizLogger.LogInformation($"[HotReload] {result}", "PluginReloader");
-            return result;
+            return new(ReloadBuildDisposition.RestartRequired, result);
         }
         finally { ExitGate(); }
     }

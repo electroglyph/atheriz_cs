@@ -1,44 +1,49 @@
-using System.Reflection;
+using System.Net;
+using System.Text.Json;
+using Atheriz.Core.Settings;
 using Atheriz.Server.Hosting;
+using Atheriz.Server.Infrastructure;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Atheriz.Core.Tests.Features.Regression;
 
-// A failed game build must not be reported as a successful reload: the
-// abort/failure messages have to map to an error result (non-zero exit),
-// while restart-required and up-to-date messages stay successes.
 [Collection("Ported")]
 public class ReloadFailureStatusTests
 {
-    private static bool IsReloadFailureMessage(string? message)
-    {
-        var method = typeof(AdminRoutes).GetMethod(
-            "IsReloadFailureMessage", BindingFlags.NonPublic | BindingFlags.Static);
-        Assert.NotNull(method);
-        return (bool)method.Invoke(null, [message])!;
-    }
-
     [Fact]
-    public void FailedBuild_AbortMessage_IsFailure()
+    public async Task ReloadRoute_CompilationFailureReportsErrorInSuccessfulHttpResponse()
     {
-        Assert.True(IsReloadFailureMessage(
-            "Reload aborted: build failed (mygame.csproj: build failed.). Live code untouched."));
-    }
+        using var env = GlobalTestEnv.Enter();
+        var save = Path.Combine(env.TempPath, "save");
+        Directory.CreateDirectory(save);
+        var settings = new AtherizSettings { SavePath = save, SecretPath = Path.Combine(env.TempPath, "secret") };
+        var token = AdminToken.EnsureToken(settings.SecretPath);
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = env.TempPath });
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Services.AddSingleton(settings);
+        AdminAuthServices.AddAdminAuth(builder.Services);
+        await using var app = builder.Build();
+        app.MapAdminRoutes(settings);
+        app.UseAuthentication();
+        app.UseAuthorization();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await app.StartAsync(deadline.Token);
+        using var client = new HttpClient { BaseAddress = new Uri(Assert.Single(app.Urls)) };
 
-    [Fact]
-    public void FailedReload_ExceptionMessage_IsFailure()
-    {
-        Assert.True(IsReloadFailureMessage("Reload failed: boom"));
-    }
+        async Task<string?> ReadStatus()
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/_internal/hot_reload");
+            request.Headers.Add("X-Admin-Token", token);
+            using var response = await client.SendAsync(request, deadline.Token);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(deadline.Token));
+            return body.RootElement.GetProperty("status").GetString();
+        }
 
-    [Fact]
-    public void RestartRequired_And_UpToDate_AreNotFailures()
-    {
-        Assert.False(IsReloadFailureMessage(
-            "Restart required: Built 1 project(s); restart the server to load it. Live code untouched."));
-        Assert.False(IsReloadFailureMessage("Reload not needed; already up to date."));
-        Assert.False(IsReloadFailureMessage(
-            "Reload not needed; already up to date.\nBuild warnings: mygame.csproj: staleness check failed: denied"));
-        Assert.False(IsReloadFailureMessage(null));
-        Assert.False(IsReloadFailureMessage(""));
+        Assert.Equal("ok", await ReadStatus());
+        File.WriteAllText(Path.Combine(env.TempPath, "broken.csproj"), "<Project><broken>");
+        Assert.Equal("error", await ReadStatus());
     }
 }

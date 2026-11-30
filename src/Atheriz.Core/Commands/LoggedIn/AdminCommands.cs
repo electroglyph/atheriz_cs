@@ -1,3 +1,4 @@
+using Atheriz.Core.Plugins;
 using System.IO;
 using Atheriz.Core.Commands.UnloggedIn;
 using Atheriz.Core.Network;
@@ -30,11 +31,8 @@ public sealed class ReloadCommand : LoggedInCommand
         var capturedChannel = channel;
         try
         {
-// use PluginReloader async API or ServerLifecycle.
-            // Arguments evaluate here (not inside the async method) so a
-            // throwing ticker fetch lands in this catch, as before.
             _ = FinishReloadAsync(
-                Atheriz.Core.Plugins.PluginReloader.ReloadGameLogicWithBuildAsync(GlobalServices.GetAsyncTicker(), AtherizSettings.Global),
+                PluginReloader.CheckReloadBuildAsync(AtherizSettings.Global, ct),
                 capturedGo, capturedChannel);
         }
         catch (Exception ex) { try { go.Msg($"Reload failed: {ex.Message}"); } catch (Exception) { } }
@@ -43,13 +41,13 @@ public sealed class ReloadCommand : LoggedInCommand
     // Async form of the old ContinueWith chain: canceled reports "canceled"
     // and every other outcome reports the reloader's own result, including
     // the restart-required message when the build changed. Same outcome strings.
-    private static async Task FinishReloadAsync(Task<string> reloadTask, Atheriz.Core.Objects.GameObject go, Atheriz.Core.Objects.GameObject? channel)
+    private static async Task FinishReloadAsync(Task<ReloadBuildResult> reloadTask, Atheriz.Core.Objects.GameObject go, Atheriz.Core.Objects.GameObject? channel)
     {
         ArgumentNullException.ThrowIfNull(reloadTask);
         string result;
         try
         {
-            result = await reloadTask.ConfigureAwait(false);
+            result = (await reloadTask.ConfigureAwait(false)).Message;
         }
         catch (OperationCanceledException) { result = "Reload canceled."; }
         catch (Exception ex)
