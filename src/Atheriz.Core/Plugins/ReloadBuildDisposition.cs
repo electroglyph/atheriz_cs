@@ -7,5 +7,6 @@ public enum ReloadBuildDisposition
     Busy,
     RestartRequired,
     Failure,
-    Reloaded
+    Reloaded,
+    Restarting
 }

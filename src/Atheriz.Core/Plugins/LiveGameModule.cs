@@ -22,6 +22,14 @@ internal static class LiveGameModule
         }
     }
 
+    internal static bool BuildChanged(Assembly loaded)
+    {
+        using var input = new FileStream(loaded.Location, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        using var pe = new PEReader(input);
+        var metadata = pe.GetMetadataReader();
+        return loaded.ManifestModule.ModuleVersionId != metadata.GetGuid(metadata.GetModuleDefinition().Mvid);
+    }
+
     internal static Version? RequiredCoreVersion(string path)
     {
         using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);

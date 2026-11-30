@@ -8,7 +8,7 @@ Webclient release notes live in `webclient/CHANGELOG.md`.
 
 ### Engine
 
-- Reload rebuilds a stale engine and checks game libraries against the running engine before applying them. Games requiring a newer engine report the versions and request a restart.
+- Reload rebuilds a stale engine and checks game libraries against the running engine before applying them. Engine and host updates automatically checkpoint the world and hand over to the rebuilt server.
 
 - Live reload preserves active game effects, shared object references, collection membership, and callbacks across game builds.
 

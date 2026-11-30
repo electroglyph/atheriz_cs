@@ -300,6 +300,21 @@ public static class PluginReloader
         }
         finally { ExitGate(); }
     }
+    private static Func<CancellationToken, Task<ReloadBuildResult>>? _restartHost;
+
+    /// <summary>Attaches the running host's checkpoint and restart operation for the duration of its lifetime.</summary>
+    public static IDisposable RegisterReloadRestart(Func<CancellationToken, Task<ReloadBuildResult>> restart)
+    {
+        ArgumentNullException.ThrowIfNull(restart);
+        Interlocked.Exchange(ref _restartHost, restart);
+        return new RestartRegistration(restart);
+    }
+
+    private sealed class RestartRegistration(Func<CancellationToken, Task<ReloadBuildResult>> restart) : IDisposable
+    {
+        public void Dispose() => Interlocked.CompareExchange(ref _restartHost, null, restart);
+    }
+
     public static Task<ReloadBuildResult> ReloadLiveAsync(AtherizSettings settings, CancellationToken cancellationToken = default)
         => ReloadLiveAsync(settings, null, cancellationToken);
 
@@ -334,19 +349,28 @@ public static class PluginReloader
                 outputs.Add(output);
             }
             var modules = outputs.Concat(PluginBuilder.FindDroppedPlugins(settings)).Distinct(PluginBuilder.PathComparer).ToList();
-            var running = typeof(PluginReloader).Assembly.GetName();
-            foreach (var module in modules)
+            var core = typeof(PluginReloader).Assembly;
+            var required = modules.Select(LiveGameModule.RequiredCoreVersion).Max();
+            var running = core.GetName().Version;
+            var restart = Volatile.Read(ref _restartHost);
+            foreach (var host in PluginBuilder.FindGameHostProjects(settings))
             {
-                var required = LiveGameModule.RequiredCoreVersion(module);
-                if (required is null || required <= running.Version) continue;
-                // A new game assembly can be swapped in place. The shared engine
-                // belongs to the host process, so prepare its executable for restart.
-                foreach (var host in PluginBuilder.FindGameHostProjects(settings))
-                    if (!await PluginBuilder.BuildAsync(host, cancellationToken).ConfigureAwait(false))
-                        return new(ReloadBuildDisposition.Failure, $"Reload aborted: build failed ({Path.GetFileName(host)}).");
-                return new(ReloadBuildDisposition.RestartRequired,
-                    $"Restart required: {Path.GetFileName(module)} needs Atheriz.Core {required}; the running server has {running.Version}. Use restart to load the updated engine.");
+                if (!await PluginBuilder.BuildAsync(host, cancellationToken).ConfigureAwait(false))
+                    return new(ReloadBuildDisposition.Failure, $"Reload aborted: build failed ({Path.GetFileName(host)}).");
             }
+            if (required > running)
+            {
+                if (restart is null)
+                    return new(ReloadBuildDisposition.RestartRequired, $"Game code requires Atheriz.Core {required}; the running version is {running}.");
+                var built = System.Reflection.AssemblyName.GetAssemblyName(core.Location).Version;
+                if (built < required)
+                    return new(ReloadBuildDisposition.Failure, $"Game code requires Atheriz.Core {required}, but the build produced {built}.");
+                return await restart(cancellationToken).ConfigureAwait(false);
+            }
+            if (restart is not null && System.Runtime.Loader.AssemblyLoadContext.Default.Assemblies.Any(a =>
+                (a == core || a == System.Reflection.Assembly.GetEntryAssembly() || a.GetName().Name == "Atheriz.Server") &&
+                !string.IsNullOrEmpty(a.Location) && LiveGameModule.BuildChanged(a)))
+                return await restart(cancellationToken).ConfigureAwait(false);
             var count = 0;
             foreach (var output in modules)
                 if (LiveGameModule.Apply(output)) count++;
