@@ -340,4 +340,49 @@ public class PortedSessionTestsPart2
         public RecordingPuppet(string name, double delay=0){ Name=name; Delay=delay; IsPc=true; }
         public override void AtDisconnect(){ Calls++; Threads.Add(Thread.CurrentThread); if(Delay>0) Thread.Sleep(TimeSpan.FromSeconds(Delay)); Ran.Set(); base.AtDisconnect(); }
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Disconnect_SyncAndAsyncPaths_TearDownOneRegisteredSession(bool asyncFirst)
+    {
+        using var env = GlobalTestEnv.Enter();
+        var pool = new AsyncThreadPool(maxThreads: 1, queueLimit: 10);
+        var manager = PortedHelpers.MakeManager(pool: pool);
+        using var connection = new TestConnection();
+        var puppet = new DisconnectCountingPuppet();
+        var drained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            Assert.True(manager.RegisterConnection("shared-disconnect", connection));
+            connection.Session.Puppet = puppet;
+            if (asyncFirst)
+            {
+                await manager.DisconnectAsync(connection).WaitAsync(TimeSpan.FromSeconds(5));
+                manager.Disconnect(connection);
+            }
+            else
+            {
+                manager.Disconnect(connection);
+                await manager.DisconnectAsync(connection).WaitAsync(TimeSpan.FromSeconds(5));
+            }
+            Assert.True(pool.AddTask(drained.SetResult));
+            await drained.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.Empty(manager.GetAllConnections());
+            Assert.Null(connection.Session.Puppet);
+            Assert.Equal(1, puppet.DisconnectCount);
+        }
+        finally { pool.Stop(); }
+    }
+
+    private sealed class DisconnectCountingPuppet : GameObject
+    {
+        public int DisconnectCount { get; private set; }
+        public override void AtDisconnect()
+        {
+            DisconnectCount++;
+            base.AtDisconnect();
+        }
+    }
 }
