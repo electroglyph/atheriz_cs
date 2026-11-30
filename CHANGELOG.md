@@ -16,6 +16,7 @@ Webclient release notes live in `webclient/CHANGELOG.md`.
 - Hook dispatch uses the callback order captured at invocation, even if a callback removes its own script.
 - Vetoed, nested, and failed moves leave other moves' follower state intact.
 - Logged-in command resolution handles a refused alias explicitly while preserving command precedence and arguments.
+- Accounts and characters created by `spam` persist at the next world checkpoint.
 
 ### Server
 

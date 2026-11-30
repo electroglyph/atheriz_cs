@@ -352,11 +352,6 @@ public sealed class SpamCommand : LoggedInCommand
             catch (InvalidOperationException) { go.Msg($"Account '{an}' already exists, skipping..."); }
             catch (Exception ex) { go.Msg($"Failed {an}: {ex.Message}"); }
         }
-        // single save after the loop, not O(n) saves inside it.
-        // Best-effort: spam's job is creating the accounts in-registry; a
-        // bad save path reports instead of discarding the created accounts.
-        try { ObjectRegistry.SaveObjects(Atheriz.Core.Persistence.AtherizDbContextFactory.ResolveSavePath(settings)); }
-        catch (Exception ex) { go.Msg($"Save failed: {ex.Message}"); }
         var credsFile = Path.Combine(settings.SavePath, "spam_accounts.txt");
         try
         {

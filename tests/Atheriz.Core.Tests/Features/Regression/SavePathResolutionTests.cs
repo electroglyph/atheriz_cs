@@ -19,8 +19,8 @@ public sealed class SavePathResolutionTests
         var lifecycle = SourceScan.Read("src", "Atheriz.Server", "Infrastructure", "ServerLifecycle.cs");
         Assert.Contains("new AtherizDbContext(AtherizDbContextFactory.ResolveSavePath(settings))", lifecycle, StringComparison.Ordinal);
 
-        var admin = SourceScan.Read("src", "Atheriz.Core", "Commands", "LoggedIn", "AdminCommands.cs");
-        Assert.Contains("SaveObjects(Atheriz.Core.Persistence.AtherizDbContextFactory.ResolveSavePath(settings))", admin, StringComparison.Ordinal);
+        var checkpoint = SourceScan.Read("src", "Atheriz.Core", "Persistence", "CheckpointWriter.cs");
+        Assert.Contains("AtherizDbContextFactory.ResolveSavePath(settings)", checkpoint, StringComparison.Ordinal);
 
         var factory = SourceScan.Read("src", "Atheriz.Core", "Persistence", "AtherizDbContextFactory.cs");
         Assert.Contains("ResolveSavePath(AtherizSettings.Global)", factory, StringComparison.Ordinal);
