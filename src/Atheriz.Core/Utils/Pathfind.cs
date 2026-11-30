@@ -82,32 +82,39 @@ public static class Pathfind
 
     public static (bool Found, List<Node> Path, List<Coord> ClosedSet) AStar(Node start, Node end, GameObject? caller = null, NodeHandler? handler = null, int? maxIterationsOverride = null)
     {
-        var nh = handler ?? NodeHandler.GetCurrent();
-        if (nh is null) return (false, [], []);
-        if (start.Grid is null) return (false, [], []);
+        List<Coord> visited = [];
+        var path = Search(start, end, caller, handler ?? NodeHandler.GetCurrent(), maxIterationsOverride, visited);
+        return (path is not null, path ?? [], visited);
+    }
+
+    private static List<Node>? Search(Node start, Node end, GameObject? caller, NodeHandler? handler,
+        int? maxIterationsOverride, List<Coord>? visited = null)
+    {
+        if (handler is null || start.Grid is null) return null;
 
         // All exits cost one hop. Coordinate distance can overestimate the
         // remaining cost because an exit can connect distant rooms.
         Queue<PathNode> frontier = new();
         HashSet<Coord> seen = [start.Coord];
-        List<Coord> closedSet = [];
+        int count = 0;
         int maxIterations = ResolveMaxIterations(maxIterationsOverride);
         frontier.Enqueue(new PathNode(null, start));
         while (frontier.TryDequeue(out var current))
         {
             var position = current.Position;
-            closedSet.Add(position.Coord);
+            count++;
+            visited?.Add(position.Coord);
             if (position.Coord.Equals(end.Coord))
-                return (true, GetPath(current), closedSet);
-            if (closedSet.Count > maxIterations)
+                return GetPath(current);
+            if (count > maxIterations)
                 break;
 
-            var neighbors = caller is null ? GetLinkNodes(position, nh) : GetLinkNodesCaller(position, nh, caller);
+            var neighbors = caller is null ? GetLinkNodes(position, handler) : GetLinkNodesCaller(position, handler, caller);
             foreach (var neighbor in neighbors)
                 if (seen.Add(neighbor.Coord))
                     frontier.Enqueue(new PathNode(current, neighbor));
         }
-        return (false, [], closedSet);
+        return null;
     }
 
     public static List<Coord>? FindPath(Coord start, Coord goal, NodeHandler handler, int? maxIterations = null)
@@ -116,18 +123,12 @@ public static class Pathfind
     // Overload with caller for door-aware pathfind — preserves pathfind.py:39 caller param
     public static List<Coord>? FindPath(Coord start, Coord goal, NodeHandler handler, GameObject? caller, int? maxIterations = null)
     {
-        if (handler is null) handler = NodeHandler.GetCurrent()!;
-        if (handler is null) return null;
-        var s = handler.GetNode(start);
-        var e = handler.GetNode(goal);
+        var nh = handler ?? NodeHandler.GetCurrent();
+        if (nh is null) return null;
+        var s = nh.GetNode(start);
+        var e = nh.GetNode(goal);
         if (s is null || e is null) return null;
-// an explicit cap wins; otherwise the
-        // configured value (null marks "no explicit cap", so any configured
-        // value, including the default, is honored as-is).
-        int effective = ResolveMaxIterations(maxIterations);
-        var (found, path, _) = AStar(s, e, caller, handler, effective);
-        if (!found) return null;
-        return path.Select(n => n.Coord).ToList();
+        return Search(s, e, caller, nh, maxIterations)?.Select(n => n.Coord).ToList();
     }
 
     // Neighbor listing shares AStar's caller dispatch (blind for

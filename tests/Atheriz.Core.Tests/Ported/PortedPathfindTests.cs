@@ -252,4 +252,28 @@ public class PortedPathfindTests
         Assert.True(elapsed < 2.0);
         Assert.All(closed, c=> Assert.IsType<Coord>(c));
     }
+
+    [Fact]
+    public void AStar_GoalAtDequeueBoundary_PreservesVisitOrder()
+    {
+        using var env = GlobalTestEnv.Enter();
+        var (handler, _, _, nodes) = SetupPathfindArea();
+        var start = nodes[(0, 0)];
+        var east = nodes[(1, 0)];
+        var north = nodes[(0, 1)];
+        var goal = nodes[(1, 1)];
+        east.AddLink(new NodeLink("north", goal.Coord, []));
+
+        var capped = Pathfind.AStar(start, east, handler: handler, maxIterationsOverride: 0);
+        Assert.False(capped.Found);
+        Assert.Equal([start.Coord], capped.ClosedSet);
+        Assert.Null(Pathfind.FindPath(start.Coord, east.Coord, handler, maxIterations: 0));
+        Assert.True(Pathfind.AStar(start, start, handler: handler, maxIterationsOverride: 0).Found);
+        Assert.True(Pathfind.AStar(start, east, handler: handler, maxIterationsOverride: 1).Found);
+
+        var diamond = Pathfind.AStar(start, goal, handler: handler);
+        Assert.Equal([start, east, goal], diamond.Path);
+        Assert.Equal([start.Coord, east.Coord, north.Coord, nodes[(2, 0)].Coord, goal.Coord], diamond.ClosedSet);
+        Assert.Equal(diamond.Path.Select(node => node.Coord), Pathfind.FindPath(start.Coord, goal.Coord, handler));
+    }
 }
