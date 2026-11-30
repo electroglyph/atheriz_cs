@@ -312,17 +312,18 @@ public static class ObjectRegistry
         {
             if (!AllObjects.TryGetValue(id, out var cur) || !ReferenceEquals(cur, obj)) return false;
         }
-        bool deleted, temporary, modified;
+        bool deleted, temporary, modified, node;
         obj.SyncRoot.EnterReadLock();
         try
         {
             deleted = obj.IsDeleted;
             temporary = obj.IsTemporary;
             modified = obj.IsModified;
+            node = obj.IsNode;
         }
         finally { obj.SyncRoot.ExitReadLock(); }
         if (deleted) return false;
-        if (temporary) return false;
+        if (temporary || node) return false;
         if (forSave && !AlwaysSaveAll && !force && !modified) return false;
         lock (AllLock)
         {
@@ -527,16 +528,6 @@ public static class ObjectRegistry
         List<GameObject> snapshot;
         lock (AllLock) { snapshot = AllObjects.Values.ToList(); }
 
-        List<GameObject> filtered = new(snapshot.Count);
-        foreach (var o in snapshot)
-        {
-            o.SyncRoot.EnterReadLock();
-            bool keep;
-            try { keep = !o.IsTemporary && !o.IsNode && !o.IsDeleted; }
-            finally { o.SyncRoot.ExitReadLock(); }
-            if (keep) filtered.Add(o);
-        }
-
         // Drain the delete journal with this checkpoint: ids re-registered
         // since the delete (same-id recreate) are live and must survive.
         List<int> tombstones;
@@ -577,7 +568,7 @@ public static class ObjectRegistry
 
         List<(GameObject obj, string json)> pending = [];
         List<GameObject> skipped = [];
-        foreach (var obj in filtered)
+        foreach (var obj in snapshot)
         {
             if (!IsStillSaveable(obj, forSave: true, force: force)) continue;
             try
