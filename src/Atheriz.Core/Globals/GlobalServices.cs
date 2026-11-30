@@ -6,47 +6,22 @@ namespace Atheriz.Core.Globals;
 
 public static class GlobalServices
 {
-    // Publication without a manual RWL: each slot is a Lazy<T> with
-    // ExecutionAndPublication (exactly-once factory, lock-free hot path).
-    // The reset gate is taken only to swap in fresh instances on
-    // Reset/ClearForShutdown and to arbitrate the settings-pinned
-    // first-creation race. Factories never run under the gate, so the old
-    // GetTicker-while-holding-the-lock nesting is gone by construction.
     private static readonly Lock _resetGate = new();
-
-    // Startup seal: set once DoStartup finishes resolving world services.
-    // While sealed, the three database-backed slots (node/map/time) never
-    // trigger a factory (no EnsureCreated, no table read). A missing or
-    // faulted slot fails closed instead. Pre-boot and test paths (unsealed)
-    // keep the legacy auto-load and first-creation pinning.
-    private static volatile bool _startupSealed;
-    internal static bool StartupSealed => _startupSealed;
-    internal static void SealStartup() => _startupSealed = true;
 
     private static Lazy<AsyncThreadPool> _asyncThreadPool = FreshPool();
     private static Lazy<AsyncTicker> _asyncTicker = FreshTicker();
-    private static Lazy<NodeHandler> _nodeHandler = FreshNodeHandler();
-    private static Lazy<MapHandler> _mapHandler = FreshMapHandler();
-    private static Lazy<GameTime> _gameTime = FreshGameTime();
+    private static volatile NodeHandler? _nodeHandler;
+    private static volatile MapHandler? _mapHandler;
+    private static volatile GameTime? _gameTime;
     private static Lazy<CmdSet> _loggedInCmdSet = FreshLoggedInCmdSet();
     private static Lazy<CmdSet> _unloggedInCmdSet = FreshUnloggedInCmdSet();
     private static Lazy<ConnectionManager> _connectionManager = FreshConnectionManager();
 
-    // Ambient makers: the canonical uncreated slot for each singleton. The
-    // field initializers, Reset, the parameterless getters' fault-restore,
-    // and the pinned overloads' fault-restore all share these, so a faulted
-    // slot always falls back to the ambient factory — never to a foreign
-    // settings-pinned one and never to a cached exception.
+    // Reset and failed first reads restore the default factory for each lazy service.
     private static Lazy<AsyncThreadPool> FreshPool() =>
         new(CreatePool, LazyThreadSafetyMode.ExecutionAndPublication);
     private static Lazy<AsyncTicker> FreshTicker() =>
         new(() => new AsyncTicker(GetAsyncThreadPool()), LazyThreadSafetyMode.ExecutionAndPublication);
-    private static Lazy<NodeHandler> FreshNodeHandler() =>
-        new(() => CreateNodeHandler(null), LazyThreadSafetyMode.ExecutionAndPublication);
-    private static Lazy<MapHandler> FreshMapHandler() =>
-        new(() => CreateMapHandler(AtherizSettings.Global), LazyThreadSafetyMode.ExecutionAndPublication);
-    private static Lazy<GameTime> FreshGameTime() =>
-        new(() => CreateGameTime(AtherizSettings.Global), LazyThreadSafetyMode.ExecutionAndPublication);
     private static Lazy<CmdSet> FreshLoggedInCmdSet() =>
         new(() => CommandRegistry.LoggedIn, LazyThreadSafetyMode.ExecutionAndPublication);
     private static Lazy<CmdSet> FreshUnloggedInCmdSet() =>
@@ -80,57 +55,17 @@ public static class GlobalServices
 
     public static AsyncTicker GetAsyncTicker() => ReadSlot(ref _asyncTicker, FreshTicker);
 
-    // the singleton owner publishes itself as current explicitly
-    // (the ctor no longer hijacks it).
-    // Null settings means ambient: the parameterless overload keeps the
-    // ambient Load() path instead of passing Global explicitly, preserving
-    // the ambient-vs-explicit DB-resolution difference.
-    private static NodeHandler CreateNodeHandler(AtherizSettings? settings)
-    {
-        var h = settings is null ? new NodeHandler(autoLoad: true) : new NodeHandler(settings, autoLoad: true);
-        NodeHandler.SetCurrent(h);
-        return h;
-    }
-    public static NodeHandler GetNodeHandler() => ReadWorldSlot(ref _nodeHandler, FreshNodeHandler, "node handler");
-    // Settings-pinned boot: first creation loads from settings.SavePath instead
-    // of the ambient path, so DoStartup(settings) uses one database .
-    // First creation wins: a concurrent parameterless creation keeps the
-    // ambient slot, exactly like the old double-checked path.
-    public static NodeHandler GetNodeHandler(AtherizSettings settings) =>
-        GetOrCreatePinnedWorld(ref _nodeHandler, () => CreateNodeHandler(settings), FreshNodeHandler, "node handler");
-
-    private static MapHandler CreateMapHandler(AtherizSettings settings) => new(settings, autoLoad: true);
-    public static MapHandler GetMapHandler() => ReadWorldSlot(ref _mapHandler, FreshMapHandler, "map handler");
-    public static MapHandler GetMapHandler(AtherizSettings settings) =>
-        GetOrCreatePinnedWorld(ref _mapHandler, () => CreateMapHandler(settings), FreshMapHandler, "map handler");
-
-    // Best-effort map handler for paint/move paths: created on demand, but a
-    // creation failure yields null instead of throwing out of the paint path.
-    // Once startup seals, a missing handler stays missing (no mid-game load).
-    public static MapHandler? GetMapHandlerOrDefault()
-    {
-        try
-        {
-            var existing = TryGetMapHandler();
-            if (existing is not null) return existing;
-            if (_startupSealed) return null;
-            return GetMapHandler();
-        }
-        catch { return null; }
-    }
-
-    private static GameTime CreateGameTime(AtherizSettings settings)
-    {
-        // volatile reads — these slots are swapped by Reset/ClearForShutdown on other threads.
-        var ticker = Volatile.Read(ref _asyncTicker);
-        var pool = Volatile.Read(ref _asyncThreadPool);
-        if (ticker.IsValueCreated || pool.IsValueCreated)
-            return new GameTime(settings, ticker.Value, pool.Value, autoLoad: true);
-        return new GameTime(settings, autoLoad: true);
-    }
-    public static GameTime GetGameTime() => ReadWorldSlot(ref _gameTime, FreshGameTime, "game time");
-    public static GameTime GetGameTime(AtherizSettings settings) =>
-        GetOrCreatePinnedWorld(ref _gameTime, () => CreateGameTime(settings), FreshGameTime, "game time");
+    // Boot publishes these services in stages. Reads never open a world database.
+    public static NodeHandler GetNodeHandler() =>
+        _nodeHandler ?? throw new InvalidOperationException("The node handler has not been initialized.");
+    public static NodeHandler GetNodeHandler(AtherizSettings settings) => GetNodeHandler();
+    public static MapHandler GetMapHandler() =>
+        _mapHandler ?? throw new InvalidOperationException("The map handler has not been initialized.");
+    public static MapHandler GetMapHandler(AtherizSettings settings) => GetMapHandler();
+    public static MapHandler? GetMapHandlerOrDefault() => _mapHandler;
+    public static GameTime GetGameTime() =>
+        _gameTime ?? throw new InvalidOperationException("Game time has not been initialized.");
+    public static GameTime GetGameTime(AtherizSettings settings) => GetGameTime();
 
     // Fault-tolerant slot read. Lazy<T> caches factory exceptions, but the
     // pre-Lazy manual singletons stored nothing on failure so later callers
@@ -148,24 +83,6 @@ public static class GlobalServices
             Interlocked.CompareExchange(ref slot, fresh(), snap);
             throw;
         }
-    }
-
-    // Sealed world-service read: after DoStartup no factory may run, so a
-    // missing slot fails closed without touching the database. A created
-    // slot returns live without a read; a faulted one stays faulted without
-    // swapping in a fresh auto-loading factory.
-    private static T ReadWorldSlot<T>(ref Lazy<T> slot, Func<Lazy<T>> fresh, string name)
-    {
-        var snap = Volatile.Read(ref slot);
-        if (_startupSealed)
-        {
-            if (!snap.IsValueCreated)
-                throw new InvalidOperationException($"{name} is not initialized; startup is complete and mid-game database loading is disabled.");
-            try { return snap.Value; }
-            catch (InvalidOperationException) { throw; }
-            catch (Exception ex) { throw new InvalidOperationException($"{name} is not initialized; startup is complete and mid-game database loading is disabled.", ex); }
-        }
-        return ReadSlot(ref slot, fresh);
     }
 
     // First-creation-wins for the settings-pinned overloads. The gate is
@@ -189,24 +106,6 @@ public static class GlobalServices
                 throw;
             }
         }
-    }
-
-    // Sealed pinned read: same fail-closed contract as ReadWorldSlot, but for
-    // the explicit-settings overloads. A created slot returns live (first
-    // creation still wins); a missing or faulted one throws without running
-    // any factory, so post-start callers never pin a new database path.
-    private static T GetOrCreatePinnedWorld<T>(ref Lazy<T> slot, Func<T> factory, Func<Lazy<T>> ambientFresh, string name)
-    {
-        var snap = Volatile.Read(ref slot);
-        if (_startupSealed)
-        {
-            if (!snap.IsValueCreated)
-                throw new InvalidOperationException($"{name} is not initialized; startup is complete and mid-game database loading is disabled.");
-            try { return snap.Value; }
-            catch (InvalidOperationException) { throw; }
-            catch (Exception ex) { throw new InvalidOperationException($"{name} is not initialized; startup is complete and mid-game database loading is disabled.", ex); }
-        }
-        return GetOrCreatePinned(ref slot, factory, ambientFresh);
     }
 
     // One choke point for the fast-path and post-upgrade server-channel
@@ -267,12 +166,9 @@ public static class GlobalServices
     // (reusing them across a world reload keeps references to discarded world).
     private static void ClearHoldersLocked()
     {
-        _startupSealed = false;
+        ClearWorldServicesLocked();
         _asyncThreadPool = FreshPool();
         _asyncTicker = FreshTicker();
-        _nodeHandler = FreshNodeHandler();
-        _mapHandler = FreshMapHandler();
-        _gameTime = FreshGameTime();
         _serverChannel = null;
         _loggedInCmdSet = FreshLoggedInCmdSet();
         _unloggedInCmdSet = FreshUnloggedInCmdSet();
@@ -311,9 +207,9 @@ public static class GlobalServices
 
     public static AsyncTicker? TryGetTicker() => TryRead(ref _asyncTicker);
     public static AsyncThreadPool? TryGetPool() => TryRead(ref _asyncThreadPool);
-    public static GameTime? TryGetGameTime() => TryRead(ref _gameTime);
-    public static MapHandler? TryGetMapHandler() => TryRead(ref _mapHandler);
-    public static NodeHandler? TryGetNodeHandler() => TryRead(ref _nodeHandler);
+    public static GameTime? TryGetGameTime() => _gameTime;
+    public static MapHandler? TryGetMapHandler() => _mapHandler;
+    public static NodeHandler? TryGetNodeHandler() => _nodeHandler;
     public static ConnectionManager? TryGetConnectionManager() => TryRead(ref _connectionManager);
 
     // Swap core for the Set overrides below. The replacement is forced to
@@ -344,23 +240,37 @@ public static class GlobalServices
             SwapCreated(ref _asyncThreadPool, pool);
         }
     }
-    // Typed singleton override (replaces the old reflection writes in
-    // MazeCommand). Same-gate swap, no behavior change.
     public static void SetNodeHandler(NodeHandler nh)
     {
+        ArgumentNullException.ThrowIfNull(nh);
         lock (_resetGate)
         {
-            SwapCreated(ref _nodeHandler, nh);
+            NodeHandler.SetCurrent(nh);
+            _nodeHandler = nh;
         }
-        // Publish the twin slot too: NodeHandler.GetCurrent reads a separate
-        // static, so setting only this slot would fork the two singletons.
-        NodeHandler.SetCurrent(nh);
     }
+
     public static void SetMapHandler(MapHandler mh)
     {
-        lock (_resetGate)
-        {
-            SwapCreated(ref _mapHandler, mh);
-        }
+        ArgumentNullException.ThrowIfNull(mh);
+        lock (_resetGate) _mapHandler = mh;
+    }
+
+    internal static void SetGameTime(GameTime clock)
+    {
+        lock (_resetGate) _gameTime = clock;
+    }
+
+    internal static void ClearWorldServices()
+    {
+        lock (_resetGate) ClearWorldServicesLocked();
+    }
+
+    private static void ClearWorldServicesLocked()
+    {
+        _nodeHandler = null;
+        NodeHandler.SetCurrent(null);
+        _mapHandler = null;
+        _gameTime = null;
     }
 }

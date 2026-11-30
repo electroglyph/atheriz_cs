@@ -2,84 +2,110 @@ using Atheriz.Core.Globals;
 using Atheriz.Core.Objects;
 using Atheriz.Core.Persistence;
 using Atheriz.Core.Settings;
-using Atheriz.Core.Tests;
-using Atheriz.Core.Tests.Features.Regression;
+using Microsoft.EntityFrameworkCore;
 
 namespace Atheriz.Core.Tests.Features.Globals;
 
-// The node/map factory pairs share one core each: explicit settings pin the
-// boot database, the parameterless overloads keep the ambient path, and both
-// overloads publish the same singleton.
 [Collection("Ported")]
 public sealed class HandlerFactoryTests
 {
     [Fact]
-    public void GetNodeHandler_Settings_LoadsFromPinnedPath()
+    public void EarlyWorldLookupsLeaveTheDatabaseUnopened()
     {
-        using var env = GlobalTestEnv.Enter();
-        // Settings-pinning is exercised with the env override cleared:
-        // with ATHERIZ_SAVE_PATH set, the override wins everywhere by
-        // design (one database), so the pinned path only discriminates
-        // when the override is absent.
-        var orig = Environment.GetEnvironmentVariable("ATHERIZ_SAVE_PATH");
+        using var env = GlobalTestEnv.Enter(withWorld: false);
+        var missing = Path.Combine(env.TempPath, "unopened");
+        var settings = new AtherizSettings { SavePath = missing };
+        Environment.SetEnvironmentVariable("ATHERIZ_SAVE_PATH", missing);
+        Assert.Throws<InvalidOperationException>(() => GlobalServices.GetMapHandler());
+        Assert.Throws<InvalidOperationException>(() => GlobalServices.GetNodeHandler(settings));
+        Assert.Throws<InvalidOperationException>(() => GlobalServices.GetGameTime());
+        Assert.Null(GlobalServices.GetMapHandlerOrDefault());
+        Assert.Null(NodeHandler.GetCurrent());
+        Assert.False(Directory.Exists(missing));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StartupLoadsAllWorldDataFromTheSelectedDatabase(bool useEnvironmentOverride)
+    {
+        using var env = GlobalTestEnv.Enter(withWorld: false);
+        var original = AtherizSettings.Global;
         Environment.SetEnvironmentVariable("ATHERIZ_SAVE_PATH", null);
         try
         {
-            var dirA = Path.Combine(env.TempPath, "pinnedA");
-            Directory.CreateDirectory(dirA);
-            var seed = new NodeHandler(autoLoad: false);
-            seed.AddArea(new NodeArea("pinnedA"));
-            using (var db = new AtherizDbContext(dirA))
-            {
-                db.Database.EnsureCreated();
-                seed.Save(db, force: true);
-            }
+            var ambient = SeedWorld(env.TempPath, "ambient", 17);
+            var selected = SeedWorld(env.TempPath, "selected", 31);
+            AtherizSettings.Global = ambient;
+            // An explicitly installed setup handler must not leak into the live world.
+            GlobalServices.SetMapHandler(new MapHandler(ambient));
+            Assert.NotNull(GlobalServices.GetMapHandler().GetMapInfo("ambient", 0));
+            if (useEnvironmentOverride)
+                Environment.SetEnvironmentVariable("ATHERIZ_SAVE_PATH", selected.SavePath);
+            StartStop.DoStartup(settings: useEnvironmentOverride ? ambient : selected);
 
-            GlobalServices.Reset();
-            var settingsA = new AtherizSettings { SavePath = dirA };
-            var h = GlobalServices.GetNodeHandler(settingsA);
-
-            Assert.NotNull(h.GetArea("pinnedA"));
-            Assert.Same(h, NodeHandler.GetCurrent());
-            Assert.Same(h, GlobalServices.TryGetNodeHandler());
+            Assert.Single(ObjectRegistry.FilterBy(o => o.Name == "selected"));
+            Assert.Empty(ObjectRegistry.FilterBy(o => o.Name == "ambient"));
+            Assert.NotNull(GlobalServices.GetMapHandler(ambient).GetMapInfo("selected", 0));
+            var nodes = GlobalServices.GetNodeHandler();
+            Assert.Same(nodes, NodeHandler.GetCurrent());
+            Assert.NotNull(nodes.GetArea("selected"));
+            Assert.Equal(31, GlobalServices.GetGameTime(ambient).Ticks);
         }
-        finally
+        finally { AtherizSettings.Global = original; }
+    }
+
+    [Fact]
+    public void RepeatedStartupKeepsTheLiveClockAndItsUnsavedTicks()
+    {
+        using var env = GlobalTestEnv.Enter(withWorld: false);
+        var settings = new AtherizSettings { SavePath = env.TempPath, AutosaveMinutes = 0, TimeSystemEnabled = true, TimeUpdateSeconds = 3600 };
+        StartStop.DoStartup(settings: settings);
+        var clock = GlobalServices.GetGameTime();
+        clock.Ticks = 91;
+        StartStop.DoStartup(settings: settings);
+        Assert.Same(clock, GlobalServices.GetGameTime());
+        Assert.Equal(91, clock.Ticks);
+    }
+
+    [Fact]
+    public void FreshBootAfterFailedNodeLoadPublishesTheRecoveredWorld()
+    {
+        using var env = GlobalTestEnv.Enter(withWorld: false);
+        var settings = new AtherizSettings { SavePath = env.TempPath, AutosaveMinutes = 0, TimeSystemEnabled = false };
+        AtherizDbContextFactory.CloseDatabase();
+        try
         {
-            Environment.SetEnvironmentVariable("ATHERIZ_SAVE_PATH", orig);
+            StartStop.DoStartup(settings: settings);
+            Assert.Null(GlobalServices.TryGetNodeHandler());
         }
+        finally { AtherizDbContextFactory.ReopenDatabase(); }
+        StartStop.Reset();
+        StartStop.DoStartup(settings: settings);
+        Assert.Same(GlobalServices.GetNodeHandler(), NodeHandler.GetCurrent());
     }
 
-    [Fact]
-    public void GetNodeHandler_Parameterless_UsesAmbientPath()
+    private static AtherizSettings SeedWorld(string root, string name, long ticks)
     {
-        using var env = GlobalTestEnv.Enter();
-        var h = GlobalServices.GetNodeHandler();
-        Assert.Null(h.GetArea("pinnedA"));
-        Assert.Same(h, NodeHandler.GetCurrent());
-        Assert.Same(h, GlobalServices.GetNodeHandler(new AtherizSettings { SavePath = env.TempPath }));
-    }
-
-    [Fact]
-    public void GetMapHandler_Overloads_ShareSingleton()
-    {
-        using var env = GlobalTestEnv.Enter();
-        var settings = new AtherizSettings { SavePath = env.TempPath };
-        var a = GlobalServices.GetMapHandler(settings);
-        var b = GlobalServices.GetMapHandler();
-        Assert.Same(a, b);
-        Assert.Same(a, GlobalServices.TryGetMapHandler());
-        Assert.Null(a.GetMapInfo("no-such-area", 0));
-    }
-
-    [Fact]
-    public void HandlerFactories_PreserveAmbientVsExplicitShape()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Globals", "GlobalServices.cs");
-        var nodeCore = SourceScan.Region(src, "private static NodeHandler CreateNodeHandler(");
-        Assert.Contains("new NodeHandler(autoLoad: true)", nodeCore);
-        Assert.Contains("new NodeHandler(settings, autoLoad: true)", nodeCore);
-        Assert.Contains("NodeHandler.SetCurrent(h)", nodeCore);
-        var mapAmbient = SourceScan.Region(src, "private static Lazy<MapHandler> FreshMapHandler()");
-        Assert.Contains("AtherizSettings.Global", mapAmbient);
+        var settings = new AtherizSettings
+        {
+            SavePath = Path.Combine(root, name),
+            TimeSystemEnabled = true,
+            TimeUpdateSeconds = 3600,
+            AutosaveMinutes = 0,
+        };
+        using var db = new AtherizDbContext(settings);
+        db.Database.EnsureCreated();
+        ObjectRegistry.AddObject(GameObject.Create(name));
+        ObjectRegistry.SaveObjects(db);
+        ObjectRegistry.ClearAll();
+        var map = new MapHandler(settings, autoLoad: false);
+        map.SetMapInfo(name, 0, new MapInfo(name));
+        map.Save(db, force: true);
+        var nodes = new NodeHandler(settings, autoLoad: false);
+        nodes.AddArea(new NodeArea(name));
+        nodes.Save(db, force: true);
+        new GameTime(settings, autoLoad: false) { Ticks = ticks }.Save(db);
+        return settings;
     }
 }

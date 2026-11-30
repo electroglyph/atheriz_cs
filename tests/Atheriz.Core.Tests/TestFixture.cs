@@ -12,7 +12,7 @@ namespace Atheriz.Core.Tests;
 public static class GlobalTestEnv
 {
     // Port of conftest.py:90-115 setup
-    public static async Task<TempDirScope> EnterAsync(string? testName = null)
+    public static async Task<TempDirScope> EnterAsync(string? testName = null, bool withWorld = true)
     {
         var origEnv = Environment.GetEnvironmentVariable("ATHERIZ_SAVE_PATH"); // Port 100 old_save_path
         var origSave = origEnv ?? new AtherizSettings().SavePath;
@@ -40,6 +40,13 @@ public static class GlobalTestEnv
         try { StartStop.Reset(); } catch { }
         try { NodeHandler.SetCurrent(null); } catch { }
 
+        if (withWorld)
+        {
+            GlobalServices.SetMapHandler(new MapHandler(autoLoad: false));
+            GlobalServices.SetNodeHandler(new NodeHandler(autoLoad: false));
+            GlobalServices.SetGameTime(new GameTime(AtherizSettings.Global, autoLoad: false));
+        }
+
         // Port 201-209 watchdog 25s
         var cts = new CancellationTokenSource();
         var name = testName ?? "test";
@@ -58,7 +65,7 @@ public static class GlobalTestEnv
         return new TempDirScope(absTemp, origSave, origEnv, origSalt, cts, wd);
     }
 
-    public static TempDirScope Enter(string? testName = null) => EnterAsync(testName).GetAwaiter().GetResult(); // sync wrapper
+    public static TempDirScope Enter(string? testName = null, bool withWorld = true) => EnterAsync(testName, withWorld).GetAwaiter().GetResult(); // sync wrapper
 
     // Port 213-302 teardown
     public static async Task ExitAsync(TempDirScope scope)

@@ -11,7 +11,7 @@ public sealed class SingletonHolderTests
     [Fact]
     public void TryGet_BeforeInit_ReturnsNull()
     {
-        using var env = GlobalTestEnv.Enter();
+        using var env = GlobalTestEnv.Enter(withWorld: false);
         Assert.Null(GlobalServices.TryGetTicker());
         Assert.Null(GlobalServices.TryGetPool());
         Assert.Null(GlobalServices.TryGetGameTime());

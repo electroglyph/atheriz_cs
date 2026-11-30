@@ -33,19 +33,11 @@ public class PortedReloadTests
             s => s.Coros.Any(d => d.Method.Name.Contains("AutosaveTick")));
         Autosave.StopAutosave(ticker);
     }
-    [Fact] public void Reload_BootsMissingGameTimeFromPassedSettings()
+    [Fact] public void ReloadBeforeStartupLeavesTheGameClockAbsent()
     {
-        using var env = GlobalTestEnv.Enter();
-        var ticker = GlobalServices.GetAsyncTicker();
-        var settings = new Atheriz.Core.Settings.AtherizSettings { SavePath = env.TempPath };
-        StartStop.DoReload(ticker: ticker, settings: settings);
-        try
-        {
-            var gt = GlobalServices.GetGameTime(settings);
-            var field = typeof(GameTime).GetField("_settings", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-            Assert.NotNull(field);
-            Assert.Same(settings, field!.GetValue(gt));
-        }
-        finally { try { GlobalServices.GetGameTime(settings).Stop(ticker); } catch { } }
+        using var env = GlobalTestEnv.Enter(withWorld: false);
+        var settings = new Atheriz.Core.Settings.AtherizSettings { SavePath = env.TempPath, TimeSystemEnabled = true };
+        StartStop.DoReload(settings);
+        Assert.Null(GlobalServices.TryGetGameTime());
     }
 }

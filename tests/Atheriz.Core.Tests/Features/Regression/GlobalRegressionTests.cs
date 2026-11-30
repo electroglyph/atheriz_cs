@@ -51,17 +51,6 @@ public class GlobalRegressionTests
         Assert.True(region.IndexOf("TryReadSalt", StringComparison.Ordinal) < region.IndexOf("WriteAllText", StringComparison.Ordinal));
     }
 
-    // DoStartup must thread settings.SavePath into all singletons.
-    [Fact]
-    public void DoStartup_ThreadsSettingsIntoSingletons()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Globals", "StartStop.cs");
-        var region = SourceScan.Region(src, "public static void DoStartup(");
-        Assert.Contains("GetMapHandler(settings", region);
-        Assert.Contains("GetNodeHandler(settings", region);
-        Assert.Contains("GetGameTime(settings", region);
-    }
-
     // DoStartup load phase must hold _worldLock against shutdown/reload.
     [Fact]
     public void DoStartup_HoldsWorldLock()
@@ -245,16 +234,6 @@ public class GlobalRegressionTests
     {
         var src = SourceScan.Read("src", "Atheriz.Core", "Globals", "Autosave.cs");
         Assert.Contains("Volatile.Read", src);
-    }
-
-    // GetGameTime factory reads must be volatile (style nit;
-    // race claim withdrawn — factory runs under the singleton write lock).
-    [Fact]
-    public void GameTimeFactory_ReadsVolatile()
-    {
-        var src = SourceScan.Read("src", "Atheriz.Core", "Globals", "GlobalServices.cs");
-        var region = SourceScan.Region(src, "private static GameTime CreateGameTime");
-        Assert.Contains("Volatile.Read(ref _asyncTicker)", region);
     }
 
     // AddObject must not pay an O(n) stale-key scan per insert.

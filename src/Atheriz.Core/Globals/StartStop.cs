@@ -41,9 +41,12 @@ public static class StartStop
         // concurrent shutdown/reload cannot clear singletons mid-boot .
         lock (_worldLock)
         {
+            if (_started) return;
             _shutdownCompleted = false;
             _shuttingDown = false;
             _started = true;
+            var savePath = AtherizDbContextFactory.ResolveSavePath(settings);
+            GlobalServices.ClearWorldServices();
             // Stage timings: a silent 39s gap was observed between the subtype
             // log and DoStartup completion with no indication which stage ate
             // it. Temporary instrumentation, keep until the slow stage is found.
@@ -86,7 +89,7 @@ public static class StartStop
                 // Use savePath overload which handles DB EnsureCreated.
                 // Env-resolved: boot must read the same file every
                 // checkpoint writes (ATHERIZ_SAVE_PATH override first).
-                ObjectRegistry.LoadObjects(AtherizDbContextFactory.ResolveSavePath(settings));
+                ObjectRegistry.LoadObjects(savePath);
             }
             catch (Exception ex)
             {
@@ -99,7 +102,7 @@ public static class StartStop
             // Boot continues (availability), but the torn state is surfaced loudly.
             try
             {
-                if (Persistence.CheckpointJournal.IsDirty(AtherizDbContextFactory.ResolveSavePath(settings)))
+                if (Persistence.CheckpointJournal.IsDirty(savePath))
                 {
                     var msg = "Torn checkpoint detected: previous save did not complete; world tables may be inconsistent.";
                     try { AtherizLogger.LogError(msg); } catch { Console.Error.WriteLine(msg); }
@@ -121,7 +124,10 @@ public static class StartStop
             MapHandler? mapHandler = null;
             try
             {
-                mapHandler = GlobalServices.GetMapHandler(settings);
+                using var db = AtherizDbContextFactory.Create(savePath);
+                mapHandler = new MapHandler(settings, autoLoad: false);
+                mapHandler.Load(db);
+                GlobalServices.SetMapHandler(mapHandler);
             }
             catch (Exception ex) { AtherizLogger.LogError($"DoStartup GetMapHandler failed:\n{ex}"); }
             MarkBootStage("map_handler");
@@ -129,7 +135,10 @@ public static class StartStop
             NodeHandler? nodeHandler = null;
             try
             {
-                nodeHandler = GlobalServices.GetNodeHandler(settings);
+                using var db = AtherizDbContextFactory.Create(savePath);
+                nodeHandler = new NodeHandler(settings, autoLoad: false);
+                nodeHandler.Load(db);
+                GlobalServices.SetNodeHandler(nodeHandler);
             }
             catch (Exception ex) { AtherizLogger.LogError($"DoStartup GetNodeHandler failed:\n{ex}"); }
             MarkBootStage("node_handler");
@@ -146,12 +155,11 @@ public static class StartStop
             {
                 try
                 {
-                    var gt = GlobalServices.GetGameTime(settings);
-// ticker is singleton; GameTime.Start expects ticker
-                    if (ticker is not null)
-                        gt.Start(ticker);
-                    else
-                        gt.Start();
+                    using var db = AtherizDbContextFactory.Create(savePath);
+                    var gt = new GameTime(settings, ticker, pool, autoLoad: false);
+                    gt.Load(db, savePath);
+                    GlobalServices.SetGameTime(gt);
+                    gt.Start();
                 }
                 catch (Exception ex) { AtherizLogger.LogError($"GameTime start failed:\n{ex}"); }
             }
@@ -169,10 +177,6 @@ public static class StartStop
             }
             catch (Exception ex) { AtherizLogger.LogError($"start_autosave failed:\n{ex}"); }
             MarkBootStage("autosave");
-            // World services are fully resolved: seal lazy factories so later
-            // getters cannot trigger a mid-game database load. Disabled or
-            // failed services stay absent; post-start misses fail closed.
-            try { GlobalServices.SealStartup(); } catch (Exception ex) { AtherizLogger.LogError($"DoStartup seal failed:\n{ex}"); }
         }
     }
 
@@ -372,11 +376,7 @@ public static class StartStop
                 {
                     try
                     {
-                        // Boot from the passed settings like DoStartup does — the
-                        // ambient global would give the wrong SavePath/cadence on
-                        // an explicit-settings reload.
-                        var gt = GlobalServices.GetGameTime(settings);
-                        gt.Start(tick);
+                        GlobalServices.TryGetGameTime()?.Start(tick);
                     }
                     catch (Exception ex) { AtherizLogger.LogError($"game_time start failed:\n{ex}"); }
                 });

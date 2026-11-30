@@ -63,7 +63,6 @@ public class PortedGlobalsGetTests
     [Fact] public void GetGameTimeReturnsSingleton()
     {
         using var env = GlobalTestEnv.Enter();
-        GlobalServices.Reset();
         var t1 = GlobalServices.GetGameTime();
         var t2 = GlobalServices.GetGameTime();
         Assert.Same(t1, t2);
@@ -137,7 +136,6 @@ public class PortedGlobalsGetTests
     [Fact] public void GetMapHandlerReturnsSingleton()
     {
         using var env = GlobalTestEnv.Enter();
-        GlobalServices.Reset();
         var m1 = GlobalServices.GetMapHandler();
         var m2 = GlobalServices.GetMapHandler();
         Assert.Same(m1, m2);
@@ -173,7 +171,6 @@ public class PortedGlobalsGetTests
     [Fact] public void GetNodeHandlerReturnsSingleton()
     {
         using var env = GlobalTestEnv.Enter();
-        GlobalServices.Reset();
         var n1 = GlobalServices.GetNodeHandler();
         var n2 = GlobalServices.GetNodeHandler();
         Assert.Same(n1, n2);
@@ -182,7 +179,6 @@ public class PortedGlobalsGetTests
     [Fact] public void GettersAreIndependent()
     {
         using var env = GlobalTestEnv.Enter();
-        GlobalServices.Reset();
         var gt = GlobalServices.GetGameTime();
         var mh = GlobalServices.GetMapHandler();
         var nh = GlobalServices.GetNodeHandler();

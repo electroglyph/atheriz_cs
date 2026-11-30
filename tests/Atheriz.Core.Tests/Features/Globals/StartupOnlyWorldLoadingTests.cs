@@ -28,17 +28,7 @@ public sealed class StartupOnlyWorldLoadingTests
     private static void EvictSlot(string fieldName)
     {
         var field = typeof(GlobalServices).GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Static)!;
-        var freshName = fieldName.TrimStart('_') switch
-        {
-            "mapHandler" => "FreshMapHandler",
-            "nodeHandler" => "FreshNodeHandler",
-            "gameTime" => "FreshGameTime",
-            _ => throw new InvalidOperationException($"unknown slot {fieldName}"),
-        };
-        var method = typeof(GlobalServices).GetMethod(freshName, BindingFlags.NonPublic | BindingFlags.Static)!;
-        var del = method.CreateDelegate(typeof(Func<>).MakeGenericType(field.FieldType));
-        var fresh = del.DynamicInvoke();
-        field.SetValue(null, fresh);
+        field.SetValue(null, null);
     }
 
     [Fact]

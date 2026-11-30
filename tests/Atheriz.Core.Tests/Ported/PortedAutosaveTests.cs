@@ -323,8 +323,6 @@ public class PortedAutosaveTests
         var watcher = GameObject.Create("watcher");
         ObjectRegistry.AddObject(watcher);
         channel.AddListener(watcher);
-        GlobalServices.Reset();
-        // Need to ensure GetServerChannel picks up new instance after reset
         var ch = GlobalServices.GetServerChannel();
         Assert.Same(channel, ch);
         Autosave.AutosaveTick(s);
@@ -342,7 +340,6 @@ public class PortedAutosaveTests
         var watcher = GameObject.Create("watcher");
         ObjectRegistry.AddObject(watcher);
         channel.AddListener(watcher);
-        GlobalServices.Reset();
         var ch = GlobalServices.GetServerChannel();
         Assert.Same(channel, ch);
         var failingMh = new FailingMapHandler();
@@ -445,7 +442,6 @@ public class PortedAutosaveTests
         var s=new AtherizSettings{SavePath=env.TempPath, TimeSystemEnabled=false};
         // Ensure no server channel
         foreach(var ch in ObjectRegistry.FilterBy(o=>o.IsChannel)) try{ ObjectRegistry.RemoveObject(ch);}catch{}
-        GlobalServices.Reset();
         var ex=Record.Exception(()=> Autosave.AutosaveTick(s, GlobalServices.GetMapHandler(), GlobalServices.GetNodeHandler(), null));
         Assert.Null(ex);
     }
@@ -460,7 +456,6 @@ public class PortedAutosaveTests
         var watcher=GameObject.Create("watcher");
         ObjectRegistry.AddObject(watcher);
         channel.AddListener(watcher);
-        GlobalServices.Reset();
         var ch=GlobalServices.GetServerChannel();
         Assert.Same(channel, ch);
         var ex=Record.Exception(()=> Autosave.AutosaveTick(s));

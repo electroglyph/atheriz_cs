@@ -56,7 +56,11 @@ public class GameTime
         using (WriteScope()) { _ticks = 0; _alarms.Clear(); }
     }
 
-    public virtual void Save() => Save(AtherizDbContextFactory.Create());
+    public virtual void Save()
+    {
+        using var db = AtherizDbContextFactory.Create();
+        Save(db);
+    }
     public virtual void Save(AtherizDbContext db)
     {
         Dictionary<(string, string), List<AlarmEntry>> alarmsSnap;
@@ -86,8 +90,14 @@ public class GameTime
         });
     }
 
-    public void Load() => Load(AtherizDbContextFactory.Create());
-    public void Load(AtherizDbContext db)
+    public void Load()
+    {
+        using var db = AtherizDbContextFactory.Create();
+        Load(db);
+    }
+    public void Load(AtherizDbContext db) => Load(db, _settings.SavePath);
+
+    internal void Load(AtherizDbContext db, string savePath)
     {
         try
         {
@@ -95,7 +105,7 @@ public class GameTime
             var row = db.GameTime.AsNoTracking().FirstOrDefault(r => r.Id == 0);
             if (row is null)
             {
-                if (TryLoadLegacyFile(db)) return;
+                if (TryLoadLegacyFile(db, savePath)) return;
                 ResetLocked();
                 return;
             }
@@ -141,11 +151,11 @@ public class GameTime
         }
     }
 
-    private bool TryLoadLegacyFile(AtherizDbContext db)
+    private bool TryLoadLegacyFile(AtherizDbContext db, string savePath)
     {
         try
         {
-            var path = Path.Combine(_settings.SavePath, "time");
+            var path = Path.Combine(savePath, "time");
             if (!File.Exists(path)) return false;
             var json = File.ReadAllText(path);
             using var doc = JsonDocument.Parse(json);

@@ -483,9 +483,7 @@ public class PortedMazeBackgroundRegressionTests
             // Verify singleton not lost: GlobalServices still holds same handler
             var globalMh = GlobalServices.GetMapHandler();
             Assert.Same(mh, globalMh);
-            // Also ensure the Lazy slot still holds mh (no fork on maze boot)
-            var f = typeof(GlobalServices).GetField("_mapHandler", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
-            Assert.Same(mh, ((Lazy<MapHandler>)f!.GetValue(null)!).Value);
+            Assert.Same(mh, GlobalServices.TryGetMapHandler());
 
             // Subsequent MoveTo within maze triggers map update (capture map command)
             conn.Sent.Clear();

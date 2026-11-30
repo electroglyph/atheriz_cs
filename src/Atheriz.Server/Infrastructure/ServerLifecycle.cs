@@ -48,8 +48,7 @@ public static class ServerLifecycle
         }
         catch (Exception ex) { AtherizLogger.LogError($"DoStartup EnsureCreated failed: {ex}"); _startupSucceeded = false; throw; }
 
-// loads objects, handlers, server_events, gametime, autosave
-        // Delegates to StartStop which uses GlobalServices double-checked singletons.
+        // StartStop loads and publishes each world service in boot order.
         // Readiness reports success ONLY when startup actually succeeded.
         try { StartStop.DoStartup(null, null, settings, bootstrap); }
         catch (Exception ex)

@@ -195,6 +195,7 @@ public class PortedMapEditTestsPart3
 
     [Fact] public void MapEditHandshakeAllowsAnonymousPuppet()
     {
+        using var env = GlobalTestEnv.Enter();
         Reset();
         var key = MapEdit.Grant("10.0.0.1","TestArea",0);
         var conn = new FakeC(); conn.ClientHost="10.0.0.1"; conn.Session.Puppet=null;

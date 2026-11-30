@@ -149,7 +149,7 @@ public class GlbMutationPersistenceTests
         // Stopping a server that never fully booted must not construct world
         // singletons just to stop them (StartStop.cs:496-521): after shutdown
         // with no prior boot the game-time holder must still be empty.
-        using var env = GlobalTestEnv.Enter();
+        using var env = GlobalTestEnv.Enter(withWorld: false);
         Assert.Null(GlobalServices.TryGetGameTime());
         var settings = new AtherizSettings { SavePath = env.TempPath, TimeSystemEnabled = true, AutosaveMinutes = 0, AutosaveOnShutdown = false };
         StartStop.DoShutdown(settings);
@@ -165,10 +165,6 @@ public class GlbMutationPersistenceTests
     [Fact]
     public void Shutdown_ClearsWorldHandlers_SoNextBootReloads()
     {
-        // Shutdown must release the cached node/map handlers
-        // (GlobalServices.cs:183-197 keeps them while Reset at
-        // :200-219 clears all): a lookup after shutdown must build fresh
-        // instances instead of resurrecting pre-shutdown world state.
         using var env = GlobalTestEnv.Enter();
         var mh1 = GlobalServices.GetMapHandler();
         var nh1 = GlobalServices.GetNodeHandler();
@@ -176,8 +172,11 @@ public class GlbMutationPersistenceTests
         StartStop.DoShutdown(settings);
         try
         {
-            Assert.False(ReferenceEquals(mh1, GlobalServices.GetMapHandler()));
-            Assert.False(ReferenceEquals(nh1, GlobalServices.GetNodeHandler()));
+            Assert.Null(GlobalServices.TryGetMapHandler());
+            Assert.Null(GlobalServices.TryGetNodeHandler());
+            StartStop.DoStartup(settings: settings);
+            Assert.NotSame(mh1, GlobalServices.GetMapHandler());
+            Assert.NotSame(nh1, GlobalServices.GetNodeHandler());
         }
         finally { try { StartStop.Reset(); } catch { } }
     }

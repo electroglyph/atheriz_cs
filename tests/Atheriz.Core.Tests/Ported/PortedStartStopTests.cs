@@ -96,7 +96,6 @@ public class PortedStartStopTests
     public void StopsGameTimeWhenEnabled()
     {
         using var env = GlobalTestEnv.Enter();
-        StartStop.Reset();
         var settings = new Atheriz.Core.Settings.AtherizSettings { SavePath = env.TempPath, TimeSystemEnabled=true, AutosaveOnShutdown=false };
         var ticker = GlobalServices.GetAsyncTicker();
         var gt = GlobalServices.GetGameTime();
@@ -126,7 +125,6 @@ public class PortedStartStopTests
     public void ReloadReRegistersTimeTicker()
     {
         using var env = GlobalTestEnv.Enter();
-        StartStop.Reset();
         var settings = new Atheriz.Core.Settings.AtherizSettings { SavePath = env.TempPath, TimeSystemEnabled=true, AutosaveMinutes=0, AutosaveOnReload=false };
         var ticker = GlobalServices.GetAsyncTicker();
         ticker.Clear();

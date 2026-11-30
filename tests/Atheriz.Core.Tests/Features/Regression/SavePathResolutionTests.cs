@@ -11,11 +11,9 @@ namespace Atheriz.Core.Tests.Features.Regression;
 public sealed class SavePathResolutionTests
 {
     [Fact]
-    public void StartupAndShutdownPaths_ResolveSavePath()
+    public void ShutdownAndSavePaths_ResolveSavePath()
     {
         var startStop = SourceScan.Read("src", "Atheriz.Core", "Globals", "StartStop.cs");
-        Assert.Contains("LoadObjects(AtherizDbContextFactory.ResolveSavePath(settings))", startStop, StringComparison.Ordinal);
-        Assert.Contains("IsDirty(AtherizDbContextFactory.ResolveSavePath(settings))", startStop, StringComparison.Ordinal);
         Assert.Contains("new AtherizDbContext(AtherizDbContextFactory.ResolveSavePath(settings))", startStop, StringComparison.Ordinal);
 
         var lifecycle = SourceScan.Read("src", "Atheriz.Server", "Infrastructure", "ServerLifecycle.cs");

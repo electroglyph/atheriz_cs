@@ -86,7 +86,6 @@ public sealed class StartStopAnnounceTests
     public void DoShutdown_WithStartedGameTime_StopsTickerRegistration()
     {
         using var env = GlobalTestEnv.Enter();
-        StartStop.Reset();
         try
         {
             var ticker = GlobalServices.GetAsyncTicker();
@@ -112,7 +111,6 @@ public sealed class StartStopAnnounceTests
     public void DoReload_WithStartedGameTime_RestartsAfterStop()
     {
         using var env = GlobalTestEnv.Enter();
-        StartStop.Reset();
         try
         {
             var ticker = GlobalServices.GetAsyncTicker();
