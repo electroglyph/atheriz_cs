@@ -34,4 +34,49 @@ public sealed class GluedAliasDispatchTests
         }
         finally { ObjectRegistry.ClearAll(); }
     }
+
+    private sealed class CaptureCommand(string key) : Command
+    {
+        public override string Key => key;
+        public override bool UseParser => false;
+        public (string Alias, string Arguments)? Invocation { get; private set; }
+
+        public override (Action<IMessageTarget, object?>? func, IMessageTarget? caller, object? args)
+            Execute(IMessageTarget caller, string argsString, string cmdstring = "")
+            => ((_, _) => Invocation = (cmdstring, argsString), caller, argsString);
+    }
+
+    [Fact]
+    public void DispatchLoggedIn_InternalGluedSymbolShadowsGlobalAndKeepsSuffixCase()
+    {
+        using var env = GlobalTestEnv.Enter();
+        var hero = MakeHero();
+        var internalQuote = new CaptureCommand("'");
+        hero.InternalCmdSet?.Add(internalQuote);
+
+        var job = Assert.IsType<CommandDispatcher.Job>(
+            CommandDispatcher.DispatchLoggedIn(hero, "  'MiXeD   Next  Item ", immediate: true));
+        job.Func(job.Caller, job.Args);
+
+        Assert.Equal(("'", "MiXeD Next  Item"), internalQuote.Invocation);
+    }
+
+    [Fact]
+    public void DispatchLoggedIn_InventoryGluedVerbReceivesOriginalArguments()
+    {
+        using var env = GlobalTestEnv.Enter();
+        var hero = MakeHero();
+        var item = GameObject.Create("inventory instrument");
+        ObjectRegistry.AddObject(item);
+        var verb = new CaptureCommand("%");
+        Assert.NotNull(item.ExternalCmdSet);
+        item.ExternalCmdSet.Add(verb);
+        Assert.True(item.MoveTo(hero, force: true, announce: false));
+
+        var job = Assert.IsType<CommandDispatcher.Job>(
+            CommandDispatcher.DispatchLoggedIn(hero, "%Play   This", immediate: true));
+        job.Func(job.Caller, job.Args);
+
+        Assert.Equal(("%", "Play This"), verb.Invocation);
+    }
 }

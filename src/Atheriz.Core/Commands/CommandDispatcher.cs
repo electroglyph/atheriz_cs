@@ -116,46 +116,40 @@ public static class CommandDispatcher
         return null;
     }
 
-    // Auto-alias tail of the resolution chain: the global-registry prefix
-    // scan behind the AutoCommandAliasing setting. A refused single-char
-    // no-alias verb reports through <paramref name="refused"/> so the caller
-    // aborts before the none-fallback (a refusal is not "unknown").
-    private static Command? TryResolveAutoAlias(GameObject puppet, string rawCmdKey, ref string matchedAlias, out bool refused)
+    private enum ResolutionOutcome { Miss, Match, Refusal }
+
+    private readonly record struct Resolution(ResolutionOutcome Outcome, Command? Command, string? Key, string? Arguments)
     {
-        refused = false;
-        if (!_settings.AutoCommandAliasing) return null;
-        if (rawCmdKey.Length == 1 && NoAliasCommands.Contains(rawCmdKey))
-        {
-            puppet.Msg("You can't do that.");
-            refused = true;
-            return null;
-        }
-        // Deliberate divergence from Python: non-social commands take priority over socials
-        // (else "sa"→salute would shadow "say", etc.).
-        Command? cmd;
-        (cmd, matchedAlias) = AutoAlias(CommandRegistry.LoggedIn, rawCmdKey, socialsFallback: true, caller: puppet);
-        return cmd;
+        public static Resolution Match(Command command, string key, string arguments)
+            => new(ResolutionOutcome.Match, command, key, arguments);
+
+        public static Resolution Refusal => new(ResolutionOutcome.Refusal, null, null, null);
     }
 
-    // Glued single-char non-alpha: a lone leading symbol with text stuck to
-    // it retries as its first character (so `'hello` can reach `'`). The
-    // retry keeps the internal-first/global-second head: an internal
-    // single-char verb shadows the global one on glued input too.
-    private static Command? TryResolveGlued(GameObject puppet, string stripped, string rawCmdKey, ref string matchedAlias, ref string cmdArgs)
+    private static Resolution ResolveAutoAlias(GameObject puppet, ParsedInput input)
     {
-        var first = rawCmdKey.Length > 0 ? rawCmdKey[..1] : "";
-        if (string.IsNullOrEmpty(first) || char.IsLetter(first[0])) return null;
-        var cmd = TryResolveGlobal(puppet, first);
-        cmd ??= TryResolveLocal(puppet, first);
-        if (cmd is null) return null;
-        matchedAlias = first;
-        // glued args: parts[0][1:] + remainder
-        int ws = stripped.IndexOfAny(WhitespaceChars);
-        string rawFirstToken = ws < 0 ? stripped : stripped[..ws];
-        string gluedRemainder = rawFirstToken.Length > 1 ? rawFirstToken[1..] : "";
-        if (!string.IsNullOrEmpty(cmdArgs)) gluedRemainder = gluedRemainder.Length > 0 ? $"{gluedRemainder} {cmdArgs}" : cmdArgs;
-        cmdArgs = gluedRemainder.TrimStart(WhitespaceChars);
-        return cmd;
+        if (!_settings.AutoCommandAliasing) return default;
+        if (input.RawCmdKey.Length == 1 && NoAliasCommands.Contains(input.RawCmdKey))
+            return Resolution.Refusal;
+
+        // Non-social commands take priority over socials sharing the prefix.
+        var (cmd, key) = AutoAlias(CommandRegistry.LoggedIn, input.RawCmdKey, socialsFallback: true, caller: puppet);
+        return cmd is null ? default : Resolution.Match(cmd, key, input.CmdArgs);
+    }
+
+    // A glued symbol uses the same internal, global and local lookup order.
+    private static Resolution ResolveGlued(GameObject puppet, ParsedInput input)
+    {
+        var first = input.RawCmdKey[..1];
+        if (char.IsLetter(first[0])) return default;
+        var cmd = TryResolveGlobal(puppet, first) ?? TryResolveLocal(puppet, first);
+        if (cmd is null) return default;
+
+        int whitespace = input.Stripped.IndexOfAny(WhitespaceChars);
+        string suffix = whitespace < 0 ? input.Stripped[1..] : input.Stripped[1..whitespace];
+        if (input.CmdArgs.Length > 0)
+            suffix = suffix.Length > 0 ? $"{suffix} {input.CmdArgs}" : input.CmdArgs;
+        return Resolution.Match(cmd, first, suffix.TrimStart(WhitespaceChars));
     }
 
     /// <summary>
@@ -173,19 +167,25 @@ public static class CommandDispatcher
         var cmdArgs = parsed.CmdArgs;
         string matchedAlias = parsed.MatchedAlias;
 
-        // Resolution precedence, one link per resolver: global, then the
-        // glued single-char retry, then local, then auto-alias, then the
-        // none-fallback. Each resolver runs only when every earlier one
-        // missed — no nested fallthroughs.
-        // Short-circuit note: when an earlier resolver hits,
-        // TryResolveAutoAlias never runs and refused keeps its
-        // initializer (false) below — a hit is never a refusal.
-        bool refused = false;
-        Command? cmd = TryResolveGlobal(puppet, rawCmdKey)
-            ?? TryResolveGlued(puppet, stripped, rawCmdKey, ref matchedAlias, ref cmdArgs)
-            ?? TryResolveLocal(puppet, rawCmdKey)
-            ?? TryResolveAutoAlias(puppet, rawCmdKey, ref matchedAlias, out refused);
-        if (refused) return null;
+        // Whole global key, glued symbol, whole local key, then automatic alias.
+        var cmd = TryResolveGlobal(puppet, rawCmdKey);
+        if (cmd is null)
+        {
+            var resolution = ResolveGlued(puppet, parsed);
+            if (resolution.Outcome == ResolutionOutcome.Miss)
+            {
+                cmd = TryResolveLocal(puppet, rawCmdKey);
+                if (cmd is null) resolution = ResolveAutoAlias(puppet, parsed);
+            }
+
+            if (resolution.Outcome == ResolutionOutcome.Refusal)
+            {
+                puppet.Msg("You can't do that.");
+                return null;
+            }
+            if (resolution is { Outcome: ResolutionOutcome.Match, Command: { } match, Key: { } key, Arguments: { } arguments })
+                (cmd, matchedAlias, cmdArgs) = (match, key, arguments);
+        }
         if (cmd is null)
         {
             cmd = CommandRegistry.LoggedIn.Get("none");
