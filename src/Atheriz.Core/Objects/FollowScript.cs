@@ -5,14 +5,39 @@ namespace Atheriz.Core.Objects;
 /// </summary>
 public sealed partial class FollowScript : Script
 {
-    // per-move pairing, not a single shared slot. Concurrent moves of
-    // the same leader each push their pre-move location; each post-move pops
-    // its own partner. Python keeps a single _old_loc (follow.py) — the
-    // stack is a deliberate hardening; no Python test pins the slot.
-    // Pending entries carry their destination, so a veto/cancel pops
-    // only its own move's entry instead of stealing a concurrent move's.
     private readonly Lock _movesLock = new();
-    private readonly List<(int? DestId, GameObject? OldLoc)> _pendingMoves = new();
+    private readonly List<(MoveFrame? Frame, int? DestId, GameObject? OldLoc)> _pendingMoves = [];
+
+    [ThreadStatic]
+    private static MoveFrame? _currentMove;
+
+    // A synchronous move owns the frame through pre/post dispatch and any
+    // early return. Nested moves restore their enclosing frame on disposal.
+    private sealed class MoveFrame(GameObject mover, GameObject? destination, MoveFrame? previous) : IDisposable
+    {
+        private List<FollowScript>? _scripts;
+
+        public bool Matches(GameObject? candidate, GameObject? target)
+            => ReferenceEquals(mover, candidate) && ReferenceEquals(destination, target);
+
+        public void AddScript(FollowScript script) => (_scripts ??= []).Add(script);
+
+        public void Dispose()
+        {
+            try
+            {
+                if (_scripts is not null)
+                    foreach (var script in _scripts) script.RemovePendingMoves(this);
+            }
+            finally { _currentMove = previous; }
+        }
+    }
+
+    internal static IDisposable BeginMove(GameObject mover, GameObject? destination)
+        => _currentMove = new MoveFrame(mover, destination, _currentMove);
+
+    private static MoveFrame? FindMoveFrame(GameObject? mover, GameObject? destination)
+        => _currentMove is { } frame && frame.Matches(mover, destination) ? frame : null;
 
     public FollowScript()
     {
@@ -24,18 +49,14 @@ public sealed partial class FollowScript : Script
         get { lock (_movesLock) return _pendingMoves.Count == 0 ? null : _pendingMoves[^1].OldLoc; }
     }
 
-    internal void CancelPush(int? destId)
+    internal void CancelPush(int? destId) => TakePendingMove(null, destId);
+
+    private void RemovePendingMoves(MoveFrame frame)
     {
         lock (_movesLock)
         {
             for (int i = _pendingMoves.Count - 1; i >= 0; i--)
-            {
-                if (_pendingMoves[i].DestId == destId)
-                {
-                    _pendingMoves.RemoveAt(i);
-                    return;
-                }
-            }
+                if (ReferenceEquals(_pendingMoves[i].Frame, frame)) _pendingMoves.RemoveAt(i);
         }
     }
 
@@ -51,42 +72,37 @@ public sealed partial class FollowScript : Script
         catch (Exception logEx) { AtherizLogger.LogDebug($"Suppressed FollowScript.CancelPendingPush: {logEx.Message}", "FollowScript"); }
     }
 
-    private bool TryTakePush(int? destId, out GameObject? oldLoc)
+    private GameObject? TakePendingMove(MoveFrame? frame, int? destId)
     {
         lock (_movesLock)
         {
             for (int i = _pendingMoves.Count - 1; i >= 0; i--)
             {
-                if (_pendingMoves[i].DestId == destId)
-                {
-                    oldLoc = _pendingMoves[i].OldLoc;
-                    _pendingMoves.RemoveAt(i);
-                    return true;
-                }
+                var entry = _pendingMoves[i];
+                if (!ReferenceEquals(entry.Frame, frame) || entry.DestId != destId) continue;
+                _pendingMoves.RemoveAt(i);
+                return entry.OldLoc;
             }
         }
-        oldLoc = null;
-        return false;
+        return null;
     }
 
     [Before]
     public void at_pre_move(GameObject? destination, string? toExit = null)
     {
+        var child = Child;
+        var frame = FindMoveFrame(child, destination);
         GameObject? loc;
-        try { loc = Child?.ResolveLocationObject(); }
+        try { loc = child?.ResolveLocationObject(); }
         catch { loc = null; }
-        lock (_movesLock) _pendingMoves.Add((destination?.Id, loc));
+        frame?.AddScript(this);
+        lock (_movesLock) _pendingMoves.Add((frame, destination?.Id, loc));
     }
 
     [After]
     public void at_post_move(GameObject? destination, string? toExit = null)
     {
-        // Take the partner for THIS move first, on every post-move — early
-        // returns below used to skip the pop, leaking one entry per failed
-        // move and shifting the pairing of all later moves. A move with no
-        // entry (vetoed before its push) takes nothing instead of stealing
-        // a concurrent move's partner.
-        TryTakePush(destination?.Id, out var oldLoc);
+        var oldLoc = TakePendingMove(FindMoveFrame(Child, destination), destination?.Id);
         if (destination is null) return;
         var child = Child;
         if (child is null) { Delete(); return; }

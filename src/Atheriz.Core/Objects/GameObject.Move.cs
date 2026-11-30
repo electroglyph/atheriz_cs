@@ -194,21 +194,17 @@ public partial class GameObject
             else if (locRef is LocationRef.NullLocation) destObj = null;
         }
 
-        // FollowScript.at_pre_move pushes one entry per AtPreMove call; every
-        // veto return below (before AtPostMove) must pop its partner or the
-        // stack leaks and later moves pair with stale entries. Force moves
-        // skip AtPreMove (no push), so their AtPostMove pop is a no-op on an
-        // empty stack.
-        bool followPushed = false;
+        using var move = FollowScript.BeginMove(this, destObj);
+        return MoveToResolved(destObj, caller, force, announce, toExit, ref changed);
+    }
+
+    private bool MoveToResolved(GameObject? destObj, GameObject? caller, bool force, bool announce, string? toExit, ref bool changed)
+    {
         if (!force)
         {
             var effectiveCaller = caller ?? this;
             if (!Access(effectiveCaller, "move")) return false;
-            followPushed = true;
-            bool preOk;
-            try { preOk = AtPreMove(destObj, toExit); }
-            catch { FollowScript.CancelPendingPush(this, destObj); throw; }
-            if (!preOk) { FollowScript.CancelPendingPush(this, destObj); return false; }
+            if (!AtPreMove(destObj, toExit)) return false;
         }
 
         if (destObj is null)
@@ -228,7 +224,7 @@ public partial class GameObject
                     // moved between the resolve above and the acquire here,
                     // instead of removing from a stale room. Record
                     // value-compare against the pre-acquire snapshot.
-                    if (!Equals(_location, nullSnap)) { if (followPushed) FollowScript.CancelPendingPush(this, destObj); return false; }
+                    if (!Equals(_location, nullSnap)) return false;
                     locObj._contents.Remove(this.Id); locObj._flags.IsModified = true;
                     _location = LocationRef.NullLocation.Instance; _flags.IsModified = true;
                     changed = true;
@@ -244,11 +240,7 @@ public partial class GameObject
                 _lock.EnterWriteLock();
                 try
                 {
-                    if (!Equals(_location, nullSnap))
-                    {
-                        if (followPushed) FollowScript.CancelPendingPush(this, destObj);
-                        return false;
-                    }
+                    if (!Equals(_location, nullSnap)) return false;
                     _location = LocationRef.NullLocation.Instance;
                     _flags.IsModified = true;
                 }
@@ -261,7 +253,7 @@ public partial class GameObject
         // Python: if dest is not Node: walk chain via location until Node or None checking self
         // Note: no depth limit — seen set prevents infinite, and deep chains beyond 100 must still be detected (test_containment:105)
         // Self/cycle guard also applies to Node destinations .
-        if (ReferenceEquals(destObj, this) || destObj.Id == this.Id) { if (followPushed) FollowScript.CancelPendingPush(this, destObj); return false; }
+        if (ReferenceEquals(destObj, this) || destObj.Id == this.Id) return false;
         if (!destObj.IsNode)
         {
             var cur = destObj;
@@ -272,8 +264,8 @@ public partial class GameObject
             bool reachedNode = false;
             while (cur is not null)
             {
-                if (cur == this || cur.Id == this.Id) { if (followPushed) FollowScript.CancelPendingPush(this, destObj); return false; }
-                if (!seen.Add(cur.Id)) { if (followPushed) FollowScript.CancelPendingPush(this, destObj); return false; } // cycle
+                if (cur == this || cur.Id == this.Id) return false;
+                if (!seen.Add(cur.Id)) return false; // cycle
                 // Get next location in chain
                 var next = cur.ResolveLocationObject();
                 if (next is null) break;
@@ -298,7 +290,7 @@ public partial class GameObject
                 {
                     var cid = stack.Pop();
                     if (!visited.Add(cid)) continue;
-                    if (cid == destObj.Id) { if (followPushed) FollowScript.CancelPendingPush(this, destObj); return false; }
+                    if (cid == destObj.Id) return false;
                     var obj = ObjectRegistry.GetSingle(cid);
                     if (obj is not null && obj.IsContainer)
                     {
@@ -349,11 +341,11 @@ public partial class GameObject
         // that staging, not these arms).
         if (oldLoc is not null && oldLoc.IsNode)
         {
-            if (!oldLoc.AtPreObjectLeave(destObj, toExit)) { if (followPushed) FollowScript.CancelPendingPush(this, destObj); return false; }
+            if (!oldLoc.AtPreObjectLeave(destObj, toExit)) return false;
         }
         if (destObj.IsNode)
         {
-            if (!destObj.AtPreObjectReceive(oldLoc, null)) { if (followPushed) FollowScript.CancelPendingPush(this, destObj); return false; }
+            if (!destObj.AtPreObjectReceive(oldLoc, null)) return false;
         }
 
         // Snapshot the live location BEFORE the re-verify below: the
@@ -375,7 +367,7 @@ public partial class GameObject
             var curLoc = ResolveLocationObject();
             bool sameLoc = (curLoc is null && oldLoc is null)
                 || (curLoc is not null && oldLoc is not null && curLoc.Id == oldLoc.Id);
-            if (!sameLoc) { if (followPushed) FollowScript.CancelPendingPush(this, destObj); return false; }
+            if (!sameLoc) return false;
         }
 
         // Try to acquire locks in order (deadlock avoidance)
@@ -393,7 +385,7 @@ public partial class GameObject
             // A deleted mover must not re-home into room contents:
             // AtPostPuppet re-MoveTo(force:true) and any racing thread
             // would otherwise plant a ghost member in a live room.
-            if (destObj.IsDeleted || IsDeleted) { if (followPushed) FollowScript.CancelPendingPush(this, destObj); return false; }
+            if (destObj.IsDeleted || IsDeleted) return false;
             // Re-run the self/cycle guard under the held locks. The
             // lock-free walk above can lose to a graft landing between the
             // guard and the acquire; only an under-lock re-check closes the
@@ -404,8 +396,8 @@ public partial class GameObject
                 bool walkNode = false;
                 while (walk is not null)
                 {
-                    if (walk.Id == Id) { if (followPushed) FollowScript.CancelPendingPush(this, destObj); return false; }
-                    if (!walkSeen.Add(walk.Id)) { if (followPushed) FollowScript.CancelPendingPush(this, destObj); return false; }
+                    if (walk.Id == Id) return false;
+                    if (!walkSeen.Add(walk.Id)) return false;
                     var nextWalk = walk.ResolveLocationObject();
                     if (nextWalk is null) break;
                     if (nextWalk.IsNode) { walkNode = true; break; }
@@ -419,7 +411,7 @@ public partial class GameObject
                     {
                         var cid = downStack.Pop();
                         if (!downSeen.Add(cid)) continue;
-                        if (cid == destObj.Id) { if (followPushed) FollowScript.CancelPendingPush(this, destObj); return false; }
+                        if (cid == destObj.Id) return false;
                         var downObj = ObjectRegistry.GetSingle(cid);
                         if (downObj is not null && downObj.IsContainer)
                         {
@@ -445,7 +437,7 @@ public partial class GameObject
             // so any concurrent relocation aborts instead of
             // double-inserting (an unresolvable source is NOT nowhere —
             // oldLoc null with a live _location must still proceed).
-            if (!Equals(_location, locSnapshot)) { if (followPushed) FollowScript.CancelPendingPush(this, destObj); return false; }
+            if (!Equals(_location, locSnapshot)) return false;
             // Same-id grafts stay id-compared, never instance-compared: a
             // hook may swap the location object for a fresh instance with
             // the same id mid-move (hot-reload shape), which is still the
@@ -499,7 +491,7 @@ public partial class GameObject
             }
         }
 
-        if (!success) { if (followPushed) FollowScript.CancelPendingPush(this, destObj); return false; }
+        if (!success) return false;
 
         // Deferred exit installation : runs after both location
         // locks released, alongside the leave/receive hooks below.
