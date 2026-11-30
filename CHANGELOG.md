@@ -4,6 +4,24 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.54.0.2] - 2026-11-30
+
+### Engine
+
+- Connection input stays serialized when pending input is cleared during a handler.
+- Full checkpoints fail when the database writer is busy. Journal failures identify whether the world was committed.
+- Checking existing tick registrations and saving objects allocate less memory.
+- Path searches only collect a visit trace when it is requested.
+- Map and legend renders skip snapshot copies on floors with no listeners.
+- Hook dispatch uses the callback order captured at invocation, even if a callback removes its own script.
+- Vetoed, nested, and failed moves leave other moves' follower state intact.
+- Logged-in command resolution handles a refused alias explicitly while preserving command precedence and arguments.
+
+### Server
+
+- Reload reports build failures to the CLI using the build outcome and checks game code without resolving live timers.
+- Synchronous and asynchronous disconnect share the same session teardown scheduling.
+
 ## [0.54.0.1] - 2026-11-29
 
 ### Engine
