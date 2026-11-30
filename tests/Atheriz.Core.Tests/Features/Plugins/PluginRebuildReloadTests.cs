@@ -114,6 +114,33 @@ public class PluginRebuildReloadTests
         => ticker.Slots.Values.Sum(s => s.Coros.Count);
 
     [Fact]
+    public async Task LiveReload_NewerCoreReference_ReportsRequiredRestart()
+    {
+        using var env = GlobalTestEnv.Enter();
+        var dir = StageGameDir("atheriz_newer_core_");
+        try
+        {
+            var settings = GameSettings(dir);
+            var plugins = Directory.CreateDirectory(Path.Combine(settings.SavePath, "plugins"));
+            var running = typeof(GameObject).Assembly.GetName();
+            var newer = new Version(running.Version!.Major + 1, 0, 0, 0);
+            var dependency = new System.Reflection.Emit.PersistedAssemblyBuilder(
+                new System.Reflection.AssemblyName(running.Name!) { Version = newer }, typeof(object).Assembly);
+            var baseType = dependency.DefineDynamicModule("Core").DefineType("Actor", System.Reflection.TypeAttributes.Public).CreateType();
+            var game = new System.Reflection.Emit.PersistedAssemblyBuilder(
+                new System.Reflection.AssemblyName("NewGame"), typeof(object).Assembly);
+            game.DefineDynamicModule("Game").DefineType("Player", System.Reflection.TypeAttributes.Public, baseType).CreateType();
+            game.Save(Path.Combine(plugins.FullName, "NewGame.dll"));
+
+            var result = await PluginReloader.ReloadLiveAsync(settings);
+            Assert.Equal(ReloadBuildDisposition.RestartRequired, result.Disposition);
+            Assert.Contains(newer.ToString(), result.Message);
+            Assert.Contains(running.Version.ToString(), result.Message);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public async Task WithBuild_BuildFailure_AbortsWithoutReloading()
     {
         using var env = GlobalTestEnv.Enter();

@@ -309,6 +309,9 @@ public static class PluginReloader
         if (!TryEnterGate()) return new(ReloadBuildDisposition.Busy, "Reload already in progress; skipping.");
         try
         {
+            var engine = await EngineBuilder.EnsureEngineBuiltAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!engine.Ok) return new(ReloadBuildDisposition.Failure, engine.Message);
             var outputs = new List<string>();
             foreach (var project in PluginBuilder.FindGameProjects(settings))
             {
@@ -330,8 +333,22 @@ public static class PluginReloader
                 if (output is null || !File.Exists(output)) throw new IOException($"Missing build output for {project}.");
                 outputs.Add(output);
             }
+            var modules = outputs.Concat(PluginBuilder.FindDroppedPlugins(settings)).Distinct(PluginBuilder.PathComparer).ToList();
+            var running = typeof(PluginReloader).Assembly.GetName();
+            foreach (var module in modules)
+            {
+                var required = LiveGameModule.RequiredCoreVersion(module);
+                if (required is null || required <= running.Version) continue;
+                // A new game assembly can be swapped in place. The shared engine
+                // belongs to the host process, so prepare its executable for restart.
+                foreach (var host in PluginBuilder.FindGameHostProjects(settings))
+                    if (!await PluginBuilder.BuildAsync(host, cancellationToken).ConfigureAwait(false))
+                        return new(ReloadBuildDisposition.Failure, $"Reload aborted: build failed ({Path.GetFileName(host)}).");
+                return new(ReloadBuildDisposition.RestartRequired,
+                    $"Restart required: {Path.GetFileName(module)} needs Atheriz.Core {required}; the running server has {running.Version}. Use restart to load the updated engine.");
+            }
             var count = 0;
-            foreach (var output in outputs.Concat(PluginBuilder.FindDroppedPlugins(settings)).Distinct(PluginBuilder.PathComparer))
+            foreach (var output in modules)
                 if (LiveGameModule.Apply(output)) count++;
             if (count > 0) StartStop.NotifyGameReload();
             var result = count == 0

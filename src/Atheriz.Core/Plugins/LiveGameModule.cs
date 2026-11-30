@@ -22,6 +22,19 @@ internal static class LiveGameModule
         }
     }
 
+    internal static Version? RequiredCoreVersion(string path)
+    {
+        using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        using var pe = new PEReader(input);
+        var metadata = pe.GetMetadataReader();
+        foreach (var handle in metadata.AssemblyReferences)
+        {
+            var reference = metadata.GetAssemblyReference(handle);
+            if (metadata.StringComparer.Equals(reference.Name, "Atheriz.Core")) return reference.Version;
+        }
+        return null;
+    }
+
     internal static bool Apply(string output, bool startupOnly = false)
     {
         var path = Path.GetFullPath(output);
