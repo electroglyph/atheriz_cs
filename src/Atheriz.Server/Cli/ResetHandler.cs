@@ -7,7 +7,7 @@ namespace Atheriz.Server.Cli;
 public static class ResetHandler
 {
     /// <summary>
-    /// Post-wipe template-fallback gate: true when falling back to the engine
+    /// Template-fallback gate: true when falling back to the engine
     /// template world would be wrong. The game host supplies the world setup
     /// through its typed bootstrap; the engine CLI cannot construct game
     /// types, so a game folder reset without a host bootstrap refuses rather
@@ -77,6 +77,14 @@ public static class ResetHandler
         {
             Console.Error.WriteLine(
                 $"No up-to-date build of {gameProject} was found even after building, so reset would recreate the world from the engine template. Fix the build and reset again. Nothing was deleted.");
+            return 1;
+        }
+        // A successful build check with a game project already established
+        // that the world requires game code. Only the typed host can run it.
+        if (gameProject is not null && bootstrap is null)
+        {
+            Console.Error.WriteLine(
+                $"The game setup for {gameProject} could not be created. Reset through the game launcher so the typed host supplies the setup. Nothing was deleted; the server (if running) was left untouched.");
             return 1;
         }
         // Ports that must be free before the wipe: the CLI override plus the
@@ -262,9 +270,8 @@ public static class ResetHandler
 
             // Load the game setup through the typed host bootstrap when this
             // reset runs inside it; never scan or load game assemblies here —
-            // the engine CLI cannot construct game types. Without a bootstrap
-            // the template setup runs (engine-only folders), or the fallback
-            // gate below refuses a game folder that expects its own world.
+            // the engine CLI cannot construct game types. The earlier
+            // fallback gate already checked whether this requires a host.
             Atheriz.Core.IGameSetup? game = null;
             bool loadCrashed = false;
             if (bootstrap is not null)
@@ -281,12 +288,9 @@ public static class ResetHandler
                 }
             }
             // A null setup is the normal shape for template-derived games
-            // (the scaffold ships no IGameSetup entry): only refuse the
-            // template world when the host registration actually failed, or
-            // when the engine CLI is asked to reset a game folder it cannot
-            // set up. Refusing on a clean host load would wipe the world and
-            // leave the operator with nothing.
-            if (game is null && gameProject is not null && (loadCrashed || TemplateFallbackRefused(settings, bootstrap, gameProject)))
+            // (the scaffold ships no IGameSetup entry). A failed registration
+            // must still prevent the template from replacing a custom world.
+            if (game is null && gameProject is not null && loadCrashed)
             {
                 Console.Error.WriteLine(
                     $"The world was wiped but the game setup for {gameProject} could not be created; refusing to create the engine template world. Reset through the game launcher so the typed host supplies the setup, then reset again.");

@@ -110,15 +110,10 @@ public class ResetFallbackTests
     }
 
     [Fact]
-    public async Task ResetAsync_EngineCliInGameFolder_RefusesWithoutCreatingWorld()
+    public async Task ResetAsync_EngineCliInGameFolder_PreservesExistingWorld()
     {
-        // End to end through the real wipe path: an engine-CLI reset inside
-        // a game folder refuses after the wipe instead of layering the
-        // template world on top. Returns before any server start, so no
-        // ports bind and no daemon spawns. Runs with the staged dir as CWD
-        // so it reads as a game folder (the markerless own-save-leaf
-        // branch), like `reset` from a real game folder.
-        var dir = StageGameDir("atheriz_resetbad_", "brokengame", "not a dll"u8.ToArray());
+        var payload = File.ReadAllBytes(typeof(MyGame.GameSettings).Assembly.Location);
+        var dir = StageGameDir("atheriz_reset_", "game", payload);
         File.WriteAllText(Path.Combine(dir, "GameSettings.cs"), "// game");
         File.SetLastWriteTimeUtc(Path.Combine(dir, "GameSettings.cs"), DateTime.UtcNow.AddMinutes(-5));
         var origCwd = Directory.GetCurrentDirectory();
@@ -130,6 +125,9 @@ public class ResetFallbackTests
             WebserverPort = 39411,
             TelnetEnabled = false,
         };
+        AtherizDbContextFactory.DoSetup(settings.SavePath);
+        var database = Path.Combine(settings.SavePath, "database.sqlite3");
+        var original = File.ReadAllBytes(database);
         SetEffectiveSettings(settings);
         var sb = new StringWriter();
         var origOut = Console.Out;
@@ -157,7 +155,7 @@ public class ResetFallbackTests
         {
             Assert.Equal(1, rc);
             Assert.Contains("could not be created", sb.ToString());
-            Assert.False(File.Exists(Path.Combine(dir, "save", "database.sqlite3")));
+            Assert.Equal(original, File.ReadAllBytes(database));
         }
         finally { try { Directory.Delete(dir, true); } catch { } }
     }
