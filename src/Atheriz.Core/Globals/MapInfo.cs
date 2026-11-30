@@ -466,28 +466,21 @@ public class MapInfo
     {
         List<GameObject> listenersSnapshot;
         bool isOver;
-        bool wasSuppressed;
-        List<GameObject> objectsSnapshot = new();
-        List<LegendEntry> staticSnapshot = new();
+        List<GameObject> objectsSnapshot;
+        List<LegendEntry> staticSnapshot;
         using (WriteScope())
         {
             isOver = IsOverLegendCap();
+            bool wasSuppressed = _legendSuppressed;
+            _legendSuppressed = isOver;
+            if (_listeners.Count == 0 || (isOver && wasSuppressed)) return;
+
             listenersSnapshot = _listeners.Values.ToList();
-            wasSuppressed = _legendSuppressed;
-            if (isOver)
-            {
-                if (wasSuppressed) return;
-                _legendSuppressed = true;
-            }
-            else
-            {
-                if (wasSuppressed) _legendSuppressed = false;
-                objectsSnapshot = _objects.Values.ToList();
-                staticSnapshot = _legendEntries.ToList();
-            }
+            objectsSnapshot = isOver ? [] : _objects.Values.ToList();
+            staticSnapshot = isOver ? [] : _legendEntries.ToList();
         }
 
-        if (isOver && !wasSuppressed)
+        if (isOver)
         {
             foreach (var l in listenersSnapshot)
             {
@@ -495,19 +488,15 @@ public class MapInfo
             }
             return;
         }
-        if (!isOver)
+        var (objEntries, staticEntries) = BuildEntries(objectsSnapshot, staticSnapshot);
+        // Shared filtered list across listeners absent from objEntries, like Render:
+        // read-only downstream (ProjectLegendEntries copies for the payload).
+        // If an at_legend_update hook mutates the received list it leaks to later listeners.
+        List<(string, string, (int, int))>? sharedEntries = null;
+        foreach (var l in listenersSnapshot)
         {
-            var (objEntries, staticEntries) = BuildEntries(objectsSnapshot, staticSnapshot);
-            // Shared filtered list across listeners absent from objEntries, like Render:
-            // read-only downstream (ProjectLegendEntries copies for the payload).
-            // If an at_legend_update hook mutates the received list it leaks to later
-            // listeners — same assumption Render makes for at_map_update (see simplify.md §8.1).
-            List<(string, string, (int, int))>? sharedEntries = null;
-            foreach (var l in listenersSnapshot)
-            {
-                var entries = EntriesForShared(objEntries, staticEntries, l.Id, ref sharedEntries);
-                Suppress(() => { l.AtLegendUpdate(entries, true, Name); }, "AtLegendUpdate");
-            }
+            var entries = EntriesForShared(objEntries, staticEntries, l.Id, ref sharedEntries);
+            Suppress(() => { l.AtLegendUpdate(entries, true, Name); }, "AtLegendUpdate");
         }
     }
 
@@ -526,6 +515,7 @@ public class MapInfo
         bool showLegend;
         using (ReadScope())
         {
+            if (_listeners.Count == 0) return;
             showLegend = !IsOverLegendCap();
             listeners = _listeners.Values.ToList();
             objectsSnapshot = _objects.Values.ToList();

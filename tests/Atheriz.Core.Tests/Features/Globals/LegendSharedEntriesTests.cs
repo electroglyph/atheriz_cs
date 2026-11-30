@@ -128,4 +128,48 @@ public sealed class LegendSharedEntriesTests
             ObjectRegistry.ClearAll();
         }
     }
+
+    private sealed class MapListener : GameObject
+    {
+        public string? Terrain { get; private set; }
+        public List<(string sym, string desc, (int x, int y) coord)> Entries { get; private set; } = [];
+
+        public override void AtMapUpdate(string mapStr, List<(string sym, string desc, (int x, int y) coord)> entries,
+            int minX, int maxY, bool showLegend, string name) => (Terrain, Entries) = (mapStr, entries);
+    }
+
+    [Fact]
+    public void Render_EmptyFloorEdits_AppearWhenFirstViewerArrives()
+    {
+        using var env = GlobalTestEnv.Enter();
+        var map = new MapInfo { Settings = new Settings.AtherizSettings() };
+        map.SetPreCell((1, 2), "#");
+        map.AddLegendEntry(new LegendEntry("#", "rock wall", (1, 2)));
+        map.Render();
+
+        var viewer = new MapListener { MapEnabled = true };
+        map.AddListener(viewer, notify: true);
+        Assert.Contains("#", viewer.Terrain);
+        Assert.Equal(("#", "rock wall", (1, 2)), Assert.Single(viewer.Entries));
+    }
+
+    [Fact]
+    public void RenderLegend_ChangesWithoutListeners_UpdateSuppression()
+    {
+        var map = new MapInfo { Settings = new Settings.AtherizSettings { MaxObjectsPerLegend = 1 } };
+        var extra = new LegendEntry("*", "extra", (1, 1));
+        map.AddLegendEntry(new LegendEntry("#", "wall", (0, 0)));
+        map.AddLegendEntry(extra);
+        var viewer = new RecLegendListener();
+        map.AddListener(viewer);
+        map.RenderLegend();
+        Assert.Empty(viewer.Calls);
+
+        map.RemoveLegendEntry(extra);
+        Assert.Single(Assert.Single(viewer.Calls));
+        map.AddLegendEntry(extra);
+        map.RenderLegend();
+        Assert.Equal(2, viewer.Calls.Count);
+        Assert.Empty(viewer.Calls[1]);
+    }
 }
