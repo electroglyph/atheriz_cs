@@ -4,9 +4,7 @@ using Atheriz.Core.Settings;
 namespace Atheriz.Core.Tests.Features.Plugins;
 
 // restart/reset must rebuild the browser bundle "as needed": stale sources
-// rebuild + redeploy, fresh trees never run npm, and a missing checkout or
-// game web folder skips loudly instead of aborting. The npm runner is always
-// a stub here; no real node runs are involved.
+// Exercise the build and deployment decisions against temporary checkouts.
 [Collection("Ported")]
 public class WebclientBuilderTests
 {
@@ -99,12 +97,19 @@ public class WebclientBuilderTests
     }
 
     [Fact]
-    public async Task EnsureWebclientDeployed_FreshTree_NeverRunsNpm()
+    public async Task EnsureWebclientDeployed_FreshBuildUpdatesStaleGameWithoutRebuilding()
     {
         var root = StageWebclientRoot("wcb_nonpm_", withDist: true);
         var gameDir = StageGameWeb("wcb_nonpm_game_");
         try
         {
+            var staticRoot = Path.Combine(gameDir, "web", "static");
+            var gamePage = Path.Combine(staticRoot, "webclient", "index.html");
+            Directory.CreateDirectory(Path.GetDirectoryName(gamePage)!);
+            File.WriteAllText(gamePage, "<html>old</html>");
+            var landing = Path.Combine(gameDir, "web", "templates", "index.html");
+            Directory.CreateDirectory(Path.GetDirectoryName(landing)!);
+            File.WriteAllText(landing, "<html>custom landing</html>");
             var calls = 0;
             var result = await WebclientBuilder.EnsureWebclientDeployedAsync(
                 root, Path.Combine(gameDir, "web"),
@@ -112,9 +117,49 @@ public class WebclientBuilderTests
             Assert.True(result.Ok);
             Assert.False(result.WasBuilt);
             Assert.Equal(0, calls);
-            Assert.Contains("up to date", result.Message);
+            Assert.Equal("<html></html>", File.ReadAllText(gamePage));
+            Assert.Equal(new byte[] { 1, 2, 3 }, File.ReadAllBytes(Path.Combine(staticRoot, "assets", "webclient-abc123.js")));
+            Assert.Equal("<html>custom landing</html>", File.ReadAllText(landing));
         }
         finally { try { Directory.Delete(root, true); } catch { } try { Directory.Delete(gameDir, true); } catch { } }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EnsureBuilt_ChecksOverlayBranchEvenWhenSourcesAreFresh(bool revisionChanged)
+    {
+        var root = StageWebclientRoot("wcb_overlay_", withDist: true);
+        try
+        {
+            var wc = Path.Combine(root, "webclient");
+            var dist = Path.Combine(wc, "dist");
+            var scripts = Path.Combine(wc, "scripts");
+            Directory.CreateDirectory(scripts);
+            var syncScript = Path.Combine(scripts, "sync-xterm-overlay.mjs");
+            File.WriteAllText(syncScript, "// sync");
+            File.SetLastWriteTimeUtc(syncScript, DateTime.UtcNow.AddMinutes(-1));
+            Directory.CreateDirectory(Path.Combine(wc, "node_modules"));
+            var oldRevision = new string('a', 40);
+            var tip = revisionChanged ? new string('b', 40) : oldRevision;
+            var stamp = Path.Combine(dist, ".xterm-overlay-revision");
+            File.WriteAllText(stamp, oldRevision);
+            Assert.False(WebclientBuilder.DistIsStale(wc, out _));
+
+            var result = await WebclientBuilder.EnsureBuiltAsync(wc, (_, args, _) =>
+            {
+                if (args is ["--version"]) return Task.FromResult((true, "10.9.8"));
+                if (args is ["run", "--silent", "xterm:revision"]) return Task.FromResult((true, tip));
+                Assert.Equal(new[] { "run", "build" }, args);
+                File.WriteAllText(stamp, tip);
+                return Task.FromResult((true, "built"));
+            });
+
+            Assert.True(result.Ok, result.Message);
+            Assert.Equal(revisionChanged, result.WasBuilt);
+            Assert.Equal(tip, File.ReadAllText(stamp));
+        }
+        finally { try { Directory.Delete(root, true); } catch { } }
     }
 
     [Fact]

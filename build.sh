@@ -9,6 +9,7 @@ WEBCLIENT_DIR="$SCRIPT_DIR/webclient"
 DEST_WWWROOT="$SCRIPT_DIR/src/Atheriz.Server/wwwroot"
 DEST_WEB_TMPL="$SCRIPT_DIR/src/Atheriz.Server/web/templates"
 SRC_HASH_FILE="$DEST_WWWROOT/.webclient-hash"
+XTERM_REVISION_FILE="$DEST_WWWROOT/.xterm-overlay-revision"
 FORCE=0
 
 usage() {
@@ -68,6 +69,8 @@ if [ -z "$SRC_HASH" ]; then
   exit 1
 fi
 
+XTERM_REVISION=$(node "$WEBCLIENT_DIR/scripts/sync-xterm-overlay.mjs" --revision)
+
 NEED_WEB_BUILD=1
 # Proper glob handling — [ -f "webclient-"*.js ] does not expand inside test; use nullglob
 shopt -s nullglob
@@ -84,7 +87,7 @@ fi
 if [ ! -f "$SRC_HASH_FILE" ] || [ ! -f "$DEST_WWWROOT/webclient/index.html" ] || [ ! -f "$DEST_WWWROOT/atheriz_draw/index.html" ] || [ "$_has_assets" -eq 0 ]; then
   NEED_WEB_BUILD=1
 fi
-if [ "$FORCE" -eq 1 ]; then
+if [ "$FORCE" -eq 1 ] || [ ! -f "$XTERM_REVISION_FILE" ] || [ "$(cat "$XTERM_REVISION_FILE")" != "$XTERM_REVISION" ]; then
   NEED_WEB_BUILD=1
 fi
 
@@ -149,6 +152,7 @@ else
 
   # Record hash so next run can skip
   echo "$SRC_HASH" > "$SRC_HASH_FILE"
+  cp "$WEBCLIENT_DIR/node_modules/.xterm-overlay-revision" "$XTERM_REVISION_FILE"
   echo "Webclient deployed to $DEST_WWWROOT ($(du -sh "$DEST_WWWROOT" 2>/dev/null | cut -f1))"
   # Sync .webclient-revision.json hash for banner (optional, vite already writes it)
   if [ -f "$WEBCLIENT_DIR/.webclient-revision.json" ]; then

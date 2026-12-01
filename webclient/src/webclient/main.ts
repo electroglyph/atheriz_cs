@@ -33,6 +33,7 @@ if (elements.rightTerminal.hidden) {
 }
 const history = new CommandHistory();
 let screenReaderEnabled = readBooleanSetting('reader', false);
+let leftCustomGlyphs = readBooleanSetting('glyphs', true);
 const terminalOptions = {
     convertEol: true,
     allowProposedApi: true,
@@ -41,14 +42,13 @@ const terminalOptions = {
     fontFamily: readSetting('font', '"Fira Custom", Menlo, monospace'),
     fontSize: readNumberSetting('fontsize', 19),
     cursorBlink: readBooleanSetting('cursorblink', true),
-    customGlyphs: readBooleanSetting('glyphs', true),
     scrollback: readNumberSetting('scrollback', 8192),
     minimumContrastRatio: readNumberSetting('contrast', 1),
     screenReaderMode: screenReaderEnabled,
 };
 
 const left = new Terminal(terminalOptions);
-const right = new Terminal({ ...terminalOptions, customGlyphs: false, cursorBlink: false, cursorStyle: 'bar', screenReaderMode: screenReaderEnabled, fontFamily: 'KreativeSquare' });
+const right = new Terminal({ ...terminalOptions, cursorBlink: false, cursorStyle: 'bar', screenReaderMode: screenReaderEnabled, fontFamily: 'KreativeSquare' });
 const leftFit = new FitAddon();
 const rightFit = new FitAddon();
 let mapEnabled = false;
@@ -104,8 +104,8 @@ const leftScrollbar = new TerminalScrollbar(left, elements.leftTerminal, (() => 
     return thumb;
 })());
 const updateLeftScrollbar = () => leftScrollbar.update();
-installWebgl(left);
-installWebgl(right);
+const setLeftCustomGlyphs = installWebgl(left, leftCustomGlyphs);
+installWebgl(right, false);
 write('\x1b[1;97mxtermia3\x1b[0m terminal emulator (made with xterm.js)\n');
 write(`version \x1b[1;97m${__WEBCLIENT_VERSION__}\x1b[0m\n`);
 write('Enter :help for a list of \x1b[1;97mxtermia3\x1b[0m commands');
@@ -666,8 +666,9 @@ function handleInternalCommand(command: string): boolean {
             }
             return true;
         case ':glyphs': {
-            const enabled = !(left.options.customGlyphs ?? true);
-            left.options.customGlyphs = enabled;
+            const enabled = !leftCustomGlyphs;
+            leftCustomGlyphs = enabled;
+            setLeftCustomGlyphs(enabled);
             safeSet('glyphs', String(enabled));
             write(`\r\nCustom glyphs are ${enabled ? 'ON' : 'OFF'}.\r\n`);
             return true;
@@ -871,24 +872,36 @@ function recordLayout(): void {
     }
 }
 
-function installWebgl(terminal: Terminal): void {
+function installWebgl(terminal: Terminal, customGlyphs: boolean): (enabled: boolean) => void {
+    let addon: WebglAddon | undefined;
     const attach = (): void => {
-        let addon: WebglAddon | null = null;
+        if (addon) return;
+        let next: WebglAddon;
         try {
-            addon = new WebglAddon();
+            next = new WebglAddon({ customGlyphs });
         } catch {
             return;
         }
-        addon.onContextLoss(() => {
-            addon?.dispose();
-            addon = null;
+        addon = next;
+        next.onContextLoss(() => {
+            if (addon !== next) return;
+            addon = undefined;
+            next.dispose();
             window.setTimeout(attach, 0);
         });
         try {
-            terminal.loadAddon(addon);
+            terminal.loadAddon(next);
         } catch {
-            addon.dispose();
+            addon = undefined;
+            next.dispose();
         }
     };
     attach();
+    return enabled => {
+        if (customGlyphs === enabled) return;
+        customGlyphs = enabled;
+        addon?.dispose();
+        addon = undefined;
+        attach();
+    };
 }

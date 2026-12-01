@@ -70,6 +70,7 @@ public static class ResetHandler
             Console.Error.WriteLine($"{build.Summary} Nothing was deleted; the server (if running) was left untouched.");
             return 1;
         }
+        Console.WriteLine(build.Summary);
         // Re-check after building: a game project with no discoverable
         // assembly even now would hand back the engine template world, so
         // refuse before anything is deleted instead.

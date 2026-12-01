@@ -9,7 +9,30 @@ public static class NewHandler
     {
         var folderAbs = Path.GetFullPath(folder);
         bool existed = Directory.Exists(folderAbs);
+        string? webclientRoot = null;
+        WebclientBuilder.WebclientBuildResult? webclient = null;
+        if (EngineBuilder.TryResolveEngineRoot(out var engineRoot) && engineRoot is not null
+            && WebclientBuilder.TryResolveWebclientRoot(engineRoot, out webclientRoot) && webclientRoot is not null)
+        {
+            webclient = await WebclientBuilder.EnsureBuiltAsync(webclientRoot).ConfigureAwait(false);
+            if (!webclient.Ok)
+            {
+                Console.Error.WriteLine(webclient.Message);
+                return 1;
+            }
+        }
         if (!TryCreateFolder(folder, overwrite, out folderAbs, setupWorld: bootstrap is null)) return 1;
+
+        if (webclientRoot is not null && webclient is not null)
+        {
+            var deployed = WebclientBuilder.StageGameIfNeeded(webclientRoot, Path.Combine(folderAbs, "web"), webclient);
+            if (!deployed.Ok)
+            {
+                Console.Error.WriteLine(deployed.Message);
+                return 1;
+            }
+            Console.WriteLine($"Webclient: {deployed.Message}.");
+        }
 
         if (bootstrap is not null)
             return await StartGeneratedGameAsync(folderAbs, port, host, telnetPort, overwrite, foreground, existed, bootstrap).ConfigureAwait(false);

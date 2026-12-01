@@ -40,7 +40,7 @@ describe('map centering around player', () => {
     });
 
     it('crops large map around player position', () => {
-        const map = Array.from({ length: 20 }, (_, y) => Array.from({ length: 20 }, (_, x) => (x === 10 && y === 10 ? '@' : '.')).join('')).join('\n');
+        const map = Array.from({ length: 20 }, () => '.'.repeat(20)).join('\n');
         const payload = {
             map,
             max_y: 19,
@@ -49,8 +49,8 @@ describe('map centering around player', () => {
             show_legend: false,
         } as unknown as Parameters<typeof renderMap>[0];
         const output = renderMap(payload, 10, 10);
-        expect(output).toContain('@');
-        const visibleRows = [...output.matchAll(/\x1b\[\d+;\d+H([^\x1b]*)/g)].map((m) => m[1]);
+        expect(output).toContain('\x1b[6;6H\x1b[>64;255;255;255+z');
+        const visibleRows = [...output.matchAll(/\x1b\[\d+;\d+H(\.+)/g)].map((m) => m[1]);
         expect(visibleRows.length).toBe(10);
     });
 

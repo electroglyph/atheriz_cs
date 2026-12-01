@@ -2,7 +2,7 @@
 # Port of atheriz = "atheriz.atheriz:main" (pyproject.toml:99) — C# analogue
 # Mirrors atheriz/atheriz.py:1559 CLI: start|stop|restart|reload|reset|create|new|test
 # Usage: ./atheriz.sh [--help] [start|new|create|...]
-# Engine requires webclient — run ./build.sh first on fresh clone
+# Run ./build.sh to prebuild the engine and webclient.
 # `new` moves your shell into the created game on success — sourced
 # (`source ./atheriz.sh new <folder>`, bash/zsh) or plain execution —
 # except a plain executed .sh cannot move its parent (child-process
@@ -147,14 +147,12 @@ run_child() {
 # --- webclient staleness handling ---
 # Two levels, mirroring the build/deploy pipeline:
 #   L1: webclient/src newer than the staged server copy (wwwroot).
-#       Serve commands (start/restart/reload) warn only and never block
-#       startup; scaffold commands (new/create) rebuild first via
-#       ./build.sh, since scaffolding would otherwise bake the stale
-#       stage into the new game folder.
+#       Start and reload warn without blocking. New, restart and reset
+#       refresh the webclient in the server CLI.
 #   L2: this game's staged copy (CWD/web/static) differs from wwwroot
 #       → dotnet <server.dll> deploy game --web-root "<game>/web"
 # L2 compares the entry HTML files: they embed the hashed asset names, so any
-# rebuild changes them. Only runs for serve/scaffold commands.
+# rebuild changes them.
 WEBCLIENT_DIR="$PROJECT_ROOT/webclient"
 WWWROOT="$PROJECT_ROOT/src/Atheriz.Server/wwwroot"
 SRC_HASH_FILE="$WWWROOT/.webclient-hash"
@@ -194,10 +192,7 @@ check_staged_entry() {
 }
 
 check_webclient_sync() {
-  # $1 = "game" to also compare this game's staged copy (CWD); omit for
-  # other serve commands. (new/create never call this — they rebuild when
-  # stale instead of warning, and the game does not exist yet, so CWD may
-  # incidentally be another game folder that must never be judged.)
+  # $1 = "game" to also compare this game's staged copy (CWD).
   if web_src_stale; then
     echo "WARNING: webclient sources are newer than the staged server copy." >&2
     echo "  Rebuild with: $PROJECT_ROOT/build.sh  (build.cmd on Windows)" >&2
@@ -238,14 +233,10 @@ fi
 # A built DLL exists → run it directly so server stderr surfaces.
 # Fall back to dotnet-run only when nothing is built yet.
 case "${1:-}" in
-  start|restart|reload)
+  start|reload)
     check_webclient_sync game
     ;;
-  new|create)
-    # Scaffolding copies wwwroot into the new game folder: a stale stage
-    # would bake old assets into the game, so rebuild first instead of
-    # warning. A failed rebuild aborts (set -e) rather than scaffolding
-    # from a stale copy.
+  create)
     if web_src_stale; then
       echo "webclient sources are newer than the staged server copy — rebuilding first..." >&2
       "$PROJECT_ROOT/build.sh"

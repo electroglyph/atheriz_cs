@@ -48,16 +48,14 @@ REM --- webclient staleness check (warnings only, never blocks startup) ---
 REM L1: webclient/src newer than staged server copy means run build.cmd
 REM L2: this game's staged copy (CWD) differs from server copy means run the server's deploy game verb
 REM Entry HTML files embed hashed asset names, so any rebuild changes them.
-REM (new/create never warn — they rebuild when stale instead, since
+REM (create never warns — they rebuild when stale instead, since
 REM scaffolding would otherwise bake stale assets into the new game.)
 set "WEBCLIENT_DIR=%PROJECT_ROOT%\webclient"
 set "WWWROOT=%PROJECT_ROOT%\src\Atheriz.Server\wwwroot"
 set "SRC_HASH_FILE=%WWWROOT%\.webclient-hash"
 set "DO_WEB_CHECK="
 if /i "%~1"=="start" set "DO_WEB_CHECK=game"
-if /i "%~1"=="restart" set "DO_WEB_CHECK=game"
 if /i "%~1"=="reload" set "DO_WEB_CHECK=game"
-if /i "%~1"=="new" set "DO_WEB_CHECK=src"
 if /i "%~1"=="create" set "DO_WEB_CHECK=src"
 if not defined DO_WEB_CHECK goto :run_dll
 REM L1: same hash inputs and enumeration as build.cmd (config files are

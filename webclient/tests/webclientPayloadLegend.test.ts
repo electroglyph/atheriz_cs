@@ -77,6 +77,6 @@ describe('asLegend tolerates missing/empty descriptions', () => {
         // Box is still drawn even though desc is empty – verifies the entry was not filtered away.
         expect(output).toContain('╭');
         expect(output).toContain('│');
-        expect(output).toContain('X');
+        expect(output).toContain('\x1b[>88;190;190;190+z');
     });
 });

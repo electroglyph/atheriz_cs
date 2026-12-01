@@ -270,7 +270,7 @@ describe('W7: broad ANSI stripping (non-SGR, OSC, lone ESC)', () => {
         expect(output).not.toContain('\x1b[2J');
         expect(output).not.toContain('\x1b]8;;');
         expect(output).toContain('Evil Door');
-        expect(output).toContain('\x1b[38;2;255;0;0mX');
+        expect(output).toContain('\x1b[>88;255;0;0+z');
         expect(output).toContain('Town');
     });
 

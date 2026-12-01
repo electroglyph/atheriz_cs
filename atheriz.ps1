@@ -10,12 +10,10 @@
     nothing is built yet. Engine requires webclient — run build.ps1
     first on a fresh clone.
 
-    Webclient staleness handling (warnings only, never blocks startup):
+    Webclient staleness handling:
       L1: webclient/src newer than the staged server copy (wwwroot).
-          Serve commands (start/restart/reload) warn only; scaffold
-          commands (new/create) rebuild first via build.ps1, since
-          scaffolding would otherwise bake the stale stage into the
-          new game folder.
+          Start and reload warn without blocking. New, restart and reset
+          refresh the webclient in the server CLI.
       L2: this game's staged copy (CWD/web/static) differs from wwwroot
           -> dotnet <server.dll> deploy game --web-root "<game>/web".
     L2 compares the entry HTML files: they embed the hashed asset
@@ -317,7 +315,7 @@ function Invoke-Atheriz {
     if (($null -ne $ServerArgs) -and ($ServerArgs.Count -gt 0)) {
         $verb = $ServerArgs[0].ToLowerInvariant()
     }
-    if ($verb -in @('start', 'restart', 'reload')) {
+    if ($verb -in @('start', 'reload')) {
         if (Test-WebSrcStale -WebclientDir $webclientDir -Wwwroot $wwwroot -SrcHashFile $srcHashFile) {
             Write-Stderr 'WARNING: webclient sources are newer than the staged server copy.'
             Write-Stderr "  Rebuild with: $projectRoot\build.ps1  (build.cmd also works)"
@@ -339,11 +337,7 @@ function Invoke-Atheriz {
             }
         }
     }
-    elseif ($verb -in @('new', 'create')) {
-        # Scaffolding copies wwwroot into the new game folder: a stale
-        # stage would bake old assets into the game, so rebuild first
-        # instead of warning. A failed rebuild aborts rather than
-        # scaffolding from a stale copy.
+    elseif ($verb -eq 'create') {
         if (Test-WebSrcStale -WebclientDir $webclientDir -Wwwroot $wwwroot -SrcHashFile $srcHashFile) {
             Write-Stderr 'webclient sources are newer than the staged server copy — rebuilding first...'
             $buildPs1 = Join-Path $projectRoot 'build.ps1'

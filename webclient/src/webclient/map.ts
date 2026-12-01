@@ -1,4 +1,6 @@
 import { MapBackground, MapLegendEntry, MapPayload } from './types';
+import { Color } from '../types';
+import { parseDescRuns } from '../utils/ansiParser';
 import { DEFAULT_TEXT_COLOR, DEFAULT_TEXT_RESET, stripAnsiBroad, stripNonSgrAnsi } from './text';
 
 const ANSI = /\x1b\[[0-?]*[ -/]*[@-~]/g;
@@ -7,25 +9,40 @@ export const MAP_CLEAR_SEQUENCE = '\x1b[2J\x1b[3J\x1b[H';
 // Background padding past the widest plausible map line is never visible;
 // cap it so a corrupt coordinate cannot throw RangeError via String.repeat.
 const MAX_BACKGROUND_PAD = 10000;
+const LEGEND_FOREGROUND: Color = [190, 190, 190];
+const PLAYER_FOREGROUND: Color = [255, 255, 255];
+
+interface MapSymbol {
+    glyph: string;
+    fg: Color | null;
+    bg: Color | null;
+}
+
+interface LegendItem extends MapSymbol {
+    desc: string;
+    coords?: MapLegendEntry['coords'];
+}
+
+interface LegendLine {
+    text: string;
+    symbols: { column: number; symbol: MapSymbol }[];
+}
 
 export function renderMap(payload: MapPayload, columns: number, rows: number): string {
     if (columns <= 0 || rows <= 0) return '';
-    let lines = payload.map.split(/\r?\n/);
+    const lines = payload.map.split(/\r?\n/);
     applyBackground(lines, payload);
 
     const processedLegend = processLegend(payload.legend ?? [], columns);
-    for (const entry of processedLegend) {
-        if (entry.coords) placeVisual(lines, relativePosition(entry.coords, payload), withReset(entry.symbol));
-    }
-    if (payload.pos && payload.symbol) {
-        placeVisual(lines, payload.pos, stylePlayerSymbol(payload.symbol));
-    }
+    const playerSymbol = payload.symbol ? readSymbol(payload.symbol) : undefined;
+    if (playerSymbol) playerSymbol.fg ??= PLAYER_FOREGROUND;
 
-    const legend = payload.show_legend === false || (payload.show_legend as unknown) === 0 || (payload.show_legend as unknown) === '' || (payload.show_legend as unknown) === null || (payload.show_legend as unknown) === '0' || (typeof payload.show_legend === 'string' && (payload.show_legend as string).trim().toLowerCase() === 'false') ? [] : buildLegend(payload, processedLegend, columns, rows);
+    const legendItems = playerSymbol ? [{ ...playerSymbol, desc: 'You' }, ...processedLegend] : processedLegend;
+    const legend = payload.show_legend === false || (payload.show_legend as unknown) === 0 || (payload.show_legend as unknown) === '' || (payload.show_legend as unknown) === null || (payload.show_legend as unknown) === '0' || (typeof payload.show_legend === 'string' && (payload.show_legend as string).trim().toLowerCase() === 'false') ? [] : buildLegend(payload, legendItems, columns, rows);
     const availableRows = Math.max(1, rows - (legend.length > 0 ? legend.length + 1 : 0));
     const mapWidth = Math.max(0, ...lines.map(visibleLength));
     const mapHeight = lines.length;
-    const player = payload.pos;
+    const player = payload.pos?.every(Number.isInteger) ? payload.pos : undefined;
     const xStart = player && mapWidth > columns
         ? clamp(visibleLength((lines[player[1]] ?? '').slice(0, visualRawIndex(lines[player[1]] ?? '', player[0], false)))
             - Math.floor(columns / 2), 0, mapWidth - columns)
@@ -34,24 +51,50 @@ export function renderMap(payload: MapPayload, columns: number, rows: number): s
         ? clamp(player[1] - Math.floor(availableRows / 2), 0, mapHeight - availableRows)
         : 0;
     const visible = lines.slice(yStart, yStart + availableRows).map((line) => {
+        // A crop through a wide glyph skips that glyph. Keep its visible
+        // column empty so the remaining terrain and symbols stay aligned.
+        const rawStart = displayRawIndex(line, xStart, true);
+        const padding = Math.max(0, visibleLength(line.slice(0, rawStart)) - xStart);
         const sliced = ansiSubstring(line, xStart, xStart + columns);
-        return sliced;
+        return ' '.repeat(padding) + sliced;
     });
 
     const mapStartRow = Math.max(1, Math.floor((rows - visible.length - (legend.length > 0 ? legend.length + 1 : 0)) / 2) + 1);
     const mapStartColumn = Math.max(1, Math.floor((columns - Math.max(0, ...visible.map(visibleLength))) / 2) + 1);
     const output: string[] = [];
+    const overlays: string[] = [];
     visible.forEach((line, index) => {
         output.push(`\x1b[${mapStartRow + index};${mapStartColumn}H${line}`);
     });
     if (legend.length > 0) {
         const legendStartRow = Math.min(mapStartRow + visible.length + 1, Math.max(1, rows - legend.length + 1));
-        const legendColumn = Math.max(1, Math.floor((columns - Math.max(...legend.map(visibleLength))) / 2) + 1);
+        const legendColumn = Math.max(1, Math.floor((columns - Math.max(...legend.map((line) => visibleLength(line.text)))) / 2) + 1);
         legend.forEach((line, index) => {
-            output.push(`\x1b[${legendStartRow + index};${legendColumn}H${line}`);
+            const row = legendStartRow + index;
+            output.push(`\x1b[${row};${legendColumn}H${line.text}`);
+            for (const { column, symbol } of line.symbols) {
+                overlays.push(overlayCommand(row, legendColumn + column, symbol));
+            }
         });
     }
-    return output.join('');
+
+    const place = ([x, y]: [number, number], symbol: MapSymbol): void => {
+        if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < yStart || y >= yStart + visible.length) return;
+        const line = lines[y];
+        const rawIndex = visualRawIndex(line, x, true);
+        if (rawIndex >= line.length || columnWidth(line.slice(rawIndex, nextCharIndex(line, rawIndex))) !== 1) return;
+        const column = visibleLength(line.slice(0, rawIndex)) - xStart;
+        if (column < 0 || column >= columns) return;
+        overlays.push(overlayCommand(mapStartRow + y - yStart, mapStartColumn + column, symbol));
+    };
+    for (const entry of processedLegend) {
+        if (entry.coords) place(relativePosition(entry.coords, payload), entry);
+    }
+    if (player && playerSymbol) place(player, playerSymbol);
+
+    // Terminal writes clear overlays on the cells they touch, so draw all
+    // terrain and legend text before placing any overlay.
+    return output.join('') + overlays.join('');
 }
 
 function applyBackground(lines: string[], payload: MapPayload): void {
@@ -73,26 +116,13 @@ function applyBackground(lines: string[], payload: MapPayload): void {
                 if (x - logicalLength(line) > MAX_BACKGROUND_PAD) continue;
                 lines[y] = `${line}${' '.repeat(x - logicalLength(line))}${color} ${RESET}`;
             } else {
-                lines[y] = `${line.slice(0, start)}${color}${line.slice(start, end)}${RESET}${line.slice(end)}`;
+                lines[y] = `${line.slice(0, start)}${color}${line.slice(start, end)}${RESET}${ansiStateAt(line, start)}${line.slice(end)}`;
             }
         }
     }
 }
 
-function buildLegend(payload: MapPayload, entries: MapLegendEntry[], columns: number, rows: number): string[] {
-    // Server strings are measured for width elsewhere but never sanitized:
-    // drop cursor/clear control sequences and OSC before concatenating so a
-    // hostile desc cannot drive the terminal. SGR colors on symbols are
-    // intentional (see processLegend) and survive; descs and the area title
-    // are plain prose, so all escapes go.
-    const cleanEntries = entries.map((entry) => ({
-        ...entry,
-        symbol: stripNonSgrAnsi(entry.symbol),
-        desc: stripAnsiBroad(entry.desc),
-    }));
-    let legendValues = payload.symbol
-        ? [{ symbol: stylePlayerSymbol(stripNonSgrAnsi(payload.symbol)), desc: 'You' }, ...cleanEntries]
-        : [...cleanEntries];
+function buildLegend(payload: MapPayload, legendValues: LegendItem[], columns: number, rows: number): LegendLine[] {
     if (legendValues.length === 0) return [];
     if (rows < 5 || columns < 7) return [];
     const availableHeight = Math.min(rows - 2, Math.max(5, Math.floor(rows / 3)));
@@ -126,54 +156,53 @@ function buildLegend(payload: MapPayload, entries: MapLegendEntry[], columns: nu
 
     const headerText = `╭─ ${title} ─`;
     const header = `${headerText}${'─'.repeat(Math.max(0, totalWidth - 1 - visibleLength(headerText)))}╮`;
-    const raw = [header];
+    const result: LegendLine[] = [{ text: colorizeLegendLine(header), symbols: [] }];
     for (let row = 0; row < rowCount; row += 1) {
         let line = '│';
+        const symbols: LegendLine['symbols'] = [];
         for (let column = 0; column < chosenColumns; column += 1) {
             const item = legendValues[column * rowCount + row];
             const width = columnWidths[column];
-            const rawText = item ? `${item.symbol} = ${item.desc}` : '';
-            const text = visibleLength(rawText) > maxWidth
-                ? `${ansiSubstring(rawText, 0, maxWidth - 3)}...`
-                : rawText;
+            if (item) symbols.push({ column: visibleLength(line) + 1, symbol: item });
+            const swatch = item?.bg ? `\x1b[48;2;${item.bg.join(';')}m ${RESET}` : ' ';
+            const rawText = item ? `${swatch} = ${item.desc}` : '';
+            const text = visibleLength(rawText) <= maxWidth
+                ? rawText
+                : maxWidth < 5 ? `${swatch} …` : `${ansiSubstring(rawText, 0, maxWidth - 3)}...`;
             line += ` ${text}${' '.repeat(Math.max(0, width - visibleLength(text)))} │`;
         }
-        raw.push(line);
+        result.push({ text: colorizeLegendLine(line), symbols });
     }
     let footer = '╰';
     for (let column = 0; column < chosenColumns; column += 1) {
         footer += `${'─'.repeat(columnWidths[column] + 2)}${column === chosenColumns - 1 ? '╯' : '┴'}`;
     }
-    raw.push(footer);
-    // Uncolored legend prose uses the main-pane default gray so the map
-    // legend reads the same as uncolored text. Explicit symbol colors
-    // survive: each reset inside the line falls back to gray.
-    return raw.map(colorizeLegendLine);
+    result.push({ text: colorizeLegendLine(footer), symbols: [] });
+    return result;
 }
 
 function colorizeLegendLine(line: string): string {
     return `${DEFAULT_TEXT_COLOR}${line.replaceAll(RESET, DEFAULT_TEXT_RESET)}${RESET}`;
 }
 
-function processLegend(entries: MapLegendEntry[], columns: number): MapLegendEntry[] {
+function processLegend(entries: MapLegendEntry[], columns: number): LegendItem[] {
     const seen = new Map<string, number>();
     const colorized = entries.flatMap((entry) => {
-        if (!entry.symbol) return [];
-        const stripped = stripAnsi(entry.symbol);
-        const color = extractTrueColor(entry.symbol);
-        const key = `${stripped}|${color ? color.join(',') : 'none'}`;
+        const symbol = readSymbol(entry.symbol);
+        if (!symbol) return [];
+        const item: LegendItem = { ...symbol, desc: stripAnsiBroad(entry.desc), coords: entry.coords };
+        const key = `${item.glyph}|${item.fg?.join(',') ?? 'none'}`;
         const hue = seen.get(key);
         if (hue === undefined) {
             seen.set(key, 131);
-            return [{ ...entry, symbol: withReset(entry.symbol) }];
+            return [item];
         }
         seen.set(key, (hue + 137) % 360);
-        const [r, g, b] = hslToRgb(hue / 360, 1, 0.5);
-        return [{ ...entry, symbol: `\x1b[38;2;${r};${g};${b}m${stripped}${RESET}` }];
+        return [{ ...item, fg: hslToRgb(hue / 360, 1, 0.5), bg: null }];
     });
 
-    const groups = new Map<string, MapLegendEntry[]>();
-    const noCoord: MapLegendEntry[] = [];
+    const groups = new Map<string, LegendItem[]>();
+    const noCoord: LegendItem[] = [];
     for (const entry of colorized) {
         if (!entry.coords) {
             noCoord.push(entry);
@@ -185,7 +214,7 @@ function processLegend(entries: MapLegendEntry[], columns: number): MapLegendEnt
         }
     }
 
-    const result: MapLegendEntry[] = [];
+    const result: LegendItem[] = [];
     for (const group of groups.values()) {
         if (group.length === 1) {
             result.push(group[0]);
@@ -203,33 +232,20 @@ function processLegend(entries: MapLegendEntry[], columns: number): MapLegendEnt
         if (descChars.length > maxDescLen) {
             combinedDesc = `${descChars.slice(0, Math.max(0, maxDescLen - 3)).join('')}...`;
         }
-        let bgColor: [number, number, number] | undefined;
-        let fgColor: [number, number, number] | undefined;
-        for (const entry of group) {
-            const color = extractTrueColor(entry.symbol);
-            if (!color) continue;
-            if (!bgColor) bgColor = color;
-            else if (!fgColor) {
-                fgColor = color;
-                break;
-            }
-        }
-        const bg = bgColor ?? [30, 60, 120];
-        const fg = fgColor ?? [190, 190, 190];
-        const symbol = `\x1b[38;2;${fg[0]};${fg[1]};${fg[2]}m\x1b[48;2;${bg[0]};${bg[1]};${bg[2]}m${stripAnsi(group[0].symbol)}${RESET}`;
-        result.push({ ...group[0], desc: combinedDesc, symbol });
+        const [bg, fg] = group.flatMap((entry) => entry.fg ? [entry.fg] : []);
+        result.push({ ...group[0], desc: combinedDesc, fg: fg ?? null, bg: bg ?? [30, 60, 120] });
     }
     for (const entry of noCoord) result.push(entry);
     return result;
 }
 
-function calculateLegendWidths(entries: MapLegendEntry[], columnCount: number, maxWidth: number): number[] {
+function calculateLegendWidths(entries: LegendItem[], columnCount: number, maxWidth: number): number[] {
     const rows = Math.ceil(entries.length / columnCount);
     return Array.from({ length: columnCount }, (_, column) => {
         let width = 0;
         for (let row = 0; row < rows; row += 1) {
             const item = entries[column * rows + row];
-            if (item) width = Math.max(width, Math.min(maxWidth, visibleLength(`${item.symbol} = ${item.desc}`)));
+            if (item) width = Math.max(width, Math.min(maxWidth, 4 + visibleLength(item.desc)));
         }
         return width;
     });
@@ -239,18 +255,20 @@ function legendWidth(widths: number[], columns: number): number {
     return widths.reduce((total, width) => total + width, 0) + columns * 3 + 1;
 }
 
-function stylePlayerSymbol(symbol: string): string {
-    if (extractTrueColor(symbol) || /\x1b\[[0-9;]+m/.test(symbol)) return withReset(symbol);
-    return `\x1b[38;2;255;255;255m${symbol}${RESET}`;
+function readSymbol(value: string): MapSymbol | undefined {
+    const runs = parseDescRuns(stripNonSgrAnsi(value));
+    if (runs.length === 0) return undefined;
+    const { fg, bg } = runs[0];
+    const chars = runs.flatMap((run) => [...run.text]);
+    const [char] = chars;
+    // The overlay protocol accepts a single width-one Unicode scalar.
+    const glyph = chars.length === 1 && columnWidth(char) === 1 && !/^\p{Surrogate}$/u.test(char) ? char : '?';
+    return { glyph, fg, bg };
 }
 
-function stripAnsi(value: string): string {
-    return value.replace(ANSI, '');
-}
-
-function extractTrueColor(value: string): [number, number, number] | undefined {
-    const match = value.match(/\x1b\[38;2;(\d+);(\d+);(\d+)m/);
-    return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : undefined;
+function overlayCommand(row: number, column: number, symbol: MapSymbol): string {
+    const rgb = symbol.fg ?? LEGEND_FOREGROUND;
+    return `\x1b[${row};${column}H\x1b[>${symbol.glyph.codePointAt(0)};${rgb.join(';')}+z`;
 }
 
 function hslToRgb(h: number, s: number, l: number): [number, number, number] {
@@ -311,16 +329,6 @@ export function parseBackground(value: unknown): MapPayload['background'] | unde
 
 function relativePosition(position: [number, number], payload: MapPayload): [number, number] {
     return [position[0] - (payload.min_x ?? 0), (payload.max_y ?? 0) - position[1]];
-}
-
-function placeVisual(lines: string[], position: [number, number], value: string): void {
-    const [x, y] = position;
-    if (y < 0 || y >= lines.length || x < 0) return;
-    const line = lines[y] ?? '';
-    if (x >= logicalLength(line)) return;
-    const start = visualRawIndex(line, x, true);
-    const end = visualRawIndex(line, x + 1, false);
-    lines[y] = `${line.slice(0, start)}${value}${line.slice(end)}`;
 }
 
 function ansiSubstring(value: string, start: number, end: number): string {
@@ -409,10 +417,6 @@ function visibleLength(value: string): number {
     let width = 0;
     for (const glyph of value.replace(ANSI, '')) width += columnWidth(glyph);
     return width;
-}
-
-function withReset(value: string): string {
-    return value.endsWith(RESET) ? value : `${value}${RESET}`;
 }
 
 function clamp(value: number, min: number, max: number): number {

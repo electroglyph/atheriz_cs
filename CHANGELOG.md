@@ -18,6 +18,10 @@ Webclient release notes live in `webclient/CHANGELOG.md`.
 
 - Live reload preserves active game effects, shared object references, collection membership, and callbacks across game builds.
 
+### Server
+
+- `reset`, `restart`, and `new` check for webclient changes and the latest xterm.js overlay revision, then deploy the current bundle into the game's web directory before starting.
+
 ## [0.54.0.2] - 2026-11-30
 
 ### Engine

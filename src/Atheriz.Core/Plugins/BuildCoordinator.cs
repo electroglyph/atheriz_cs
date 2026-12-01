@@ -19,8 +19,7 @@ public static class BuildCoordinator
 
     /// <summary>
     /// Builds the engine server when stale, then every stale game project,
-    /// then the webclient bundle when its sources are newer than dist/
-    /// (rebuilt with npm and re-staged into the game's web folder).
+    /// then checks the webclient build and the game's deployed copy.
     /// Pass explicit roots/projects in tests; the defaults discover from the
     /// environment exactly like the per-game scripts and the reload path do.
     /// </summary>

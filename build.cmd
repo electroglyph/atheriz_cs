@@ -8,6 +8,7 @@ if "%SCRIPT_DIR:~-1%"=="\" set "SCRIPT_DIR=%SCRIPT_DIR:~0,-1%"
 set "WEBCLIENT_DIR=%SCRIPT_DIR%\webclient"
 set "DEST_WWWROOT=%SCRIPT_DIR%\src\Atheriz.Server\wwwroot"
 set "SRC_HASH_FILE=%DEST_WWWROOT%\.webclient-hash"
+set "XTERM_REVISION_FILE=%DEST_WWWROOT%\.xterm-overlay-revision"
 set "FORCE=0"
 set "SRC_DIST=%WEBCLIENT_DIR%\dist"
 for %%a in (%*) do (
@@ -64,9 +65,19 @@ if "%SRC_HASH%"=="" (
   exit /b 1
 )
 
+set "XTERM_REVISION="
+for /f "delims=" %%r in ('node "%WEBCLIENT_DIR%\scripts\sync-xterm-overlay.mjs" --revision') do set "XTERM_REVISION=%%r"
+if "%XTERM_REVISION%"=="" (
+  echo error: failed to look up the xterm.js overlay branch 1>&2
+  exit /b 1
+)
+set "STORED_XTERM_REVISION="
+if exist "%XTERM_REVISION_FILE%" set /p STORED_XTERM_REVISION=<"%XTERM_REVISION_FILE%"
+
 set "NEED_WEB_BUILD=1"
 if "%FORCE%"=="0" if exist "%SRC_HASH_FILE%" call :webclient_hash_matches
 if "%FORCE%"=="1" set "NEED_WEB_BUILD=1"
+if not "%STORED_XTERM_REVISION%"=="%XTERM_REVISION%" set "NEED_WEB_BUILD=1"
 if not exist "%SRC_HASH_FILE%" set "NEED_WEB_BUILD=1"
 if not exist "%DEST_WWWROOT%\webclient\index.html" set "NEED_WEB_BUILD=1"
 dir /b "%DEST_WWWROOT%\assets\webclient-*.js" >nul 2>nul
@@ -115,6 +126,8 @@ if "%NEED_WEB_BUILD%"=="0" (
   )
   if exist "%SRC_DIST%\gfonts" xcopy /E /Y /I "%SRC_DIST%\gfonts" "%DEST_WWWROOT%\gfonts\" >nul
 
+  copy /Y "%WEBCLIENT_DIR%\node_modules\.xterm-overlay-revision" "%XTERM_REVISION_FILE%" >nul
+  if errorlevel 1 exit /b 1
   echo %SRC_HASH%>"%SRC_HASH_FILE%"
   REM no space before the redirect above: a trailing space would land in the
   REM hash file and break the unchanged-skip comparison on the next run

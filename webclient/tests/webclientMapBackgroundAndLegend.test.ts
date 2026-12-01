@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { mergeBackgrounds, parseBackground, renderMap } from '../src/webclient/map';
-import { DEFAULT_TEXT_COLOR, DEFAULT_TEXT_RESET } from '../src/webclient/text';
+import { DEFAULT_TEXT_COLOR } from '../src/webclient/text';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
@@ -118,9 +118,7 @@ describe('map legend duplicate handling', () => {
         const output = renderMap({ map: 'x', max_y: 0, legend: dup } as unknown as Parameters<typeof renderMap>[0], 60, 20);
         // The legend body now carries the main-pane default gray; only the
         // assigned duplicate colors must be distinct.
-        const colors = [...output.matchAll(/\x1b\[38;2;(\d+);(\d+);(\d+)m/g)]
-            .map((m) => m[0])
-            .filter((color) => color !== DEFAULT_TEXT_COLOR);
+        const colors = [...output.matchAll(/\x1b\[>120;(\d+;\d+;\d+)\+z/g)].map((m) => m[1]);
         const unique = new Set(colors);
         expect(unique.size).toBeGreaterThanOrEqual(2);
         const early = colors.slice(0, 7);
@@ -164,7 +162,8 @@ describe('map background and wide character handling', () => {
 
     it('places player correctly after astral symbols', () => {
         const output = renderMap({ map: 'ab🯅cd', max_y: 0, pos: [3, 0], symbol: '@', show_legend: false } as unknown as Parameters<typeof renderMap>[0], 20, 5);
-        expect(output).toContain('🯅\x1b[38;2;255;255;255m@');
+        expect(output).toContain('ab🯅cd');
+        expect(output).toContain('\x1b[3;11H\x1b[>64;255;255;255+z');
     });
 
     it('ignores empty background payloads', () => {
@@ -184,7 +183,8 @@ describe('map legend default color', () => {
             { map: 'x', max_y: 0, legend: [{ symbol: '\x1b[38;2;255;0;0mX\x1b[0m', desc: 'Door' }] } as unknown as Parameters<typeof renderMap>[0],
             30, 12,
         );
-        expect(output).toContain(`\x1b[38;2;255;0;0mX${DEFAULT_TEXT_RESET}`);
+        expect(output).toContain('\x1b[>88;255;0;0+z');
+        expect(output).toContain(`${DEFAULT_TEXT_COLOR}│   = Door │`);
     });
 
     it('keeps the white player symbol while the legend body stays gray', () => {
@@ -196,7 +196,7 @@ describe('map legend default color', () => {
             area: 'Room',
             legend: [{ symbol: 'x', desc: 'Exit' }],
         } as unknown as Parameters<typeof renderMap>[0], 20, 10);
-        expect(output).toContain('\x1b[38;2;255;255;255m@');
+        expect(output).toContain('\x1b[>64;255;255;255+z');
         expect(output).toContain(DEFAULT_TEXT_COLOR);
     });
 });

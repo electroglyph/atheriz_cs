@@ -7,9 +7,8 @@ namespace Atheriz.Core.Plugins;
 // Webclient build-first step for reset/restart (CLI and in-game verbs all
 // funnel through BuildCoordinator). The C# builds never touched the browser
 // bundle, so a webclient-only change sat unserved until someone rebuilt by
-// hand: this step rebuilds (vite) and re-stages the game static dir whenever
-// the sources are newer than the last build. "As needed" is a pure mtime
-// rule, mirroring EngineBuilder/DllNeedsBuild: no npm run when fresh.
+// hand: this step checks the sources and the overlay branch, then stages
+// current bundles into each game independently of when they were built.
 // A missing toolchain or webclient checkout skips with a loud summary note
 // instead of aborting — the server stays restartable without node — but an
 // attempted build that fails aborts the caller like any other build step.
@@ -18,8 +17,11 @@ public static class WebclientBuilder
     public sealed record WebclientBuildResult(bool Ok, bool WasBuilt, string Message);
 
     internal static readonly TimeSpan NpmVersionTimeout = TimeSpan.FromSeconds(30);
+    internal static readonly TimeSpan NpmRevisionTimeout = TimeSpan.FromMinutes(1);
     internal static readonly TimeSpan NpmInstallTimeout = TimeSpan.FromMinutes(10);
     internal static readonly TimeSpan NpmBuildTimeout = TimeSpan.FromMinutes(10);
+    private const string OverlayRevisionFile = ".xterm-overlay-revision";
+    private static readonly string[] DistEntries = ["index.html", Path.Combine("webclient", "index.html")];
 
     /// <summary>
     /// Runner seam: (workingDirectory, arguments, token) -> (ok, output).
@@ -49,15 +51,16 @@ public static class WebclientBuilder
     }
 
     /// <summary>
-    /// The game web folder derived from settings: the <c>web</c> sibling of
-    /// the save leaf's parent (i.e. <c>&lt;game&gt;/web</c>). Null when the
-    /// save path has no parent to hang it off.
+    /// The web folder in the running game's directory. When called outside
+    /// that directory, fall back to a web folder beside the save folder.
     /// </summary>
     public static string? DeriveGameWebRoot(AtherizSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
         try
         {
+            var localWeb = Path.GetFullPath("web");
+            if (Directory.Exists(localWeb)) return localWeb;
             var saveFull = Path.GetFullPath(settings.SavePath);
             var gameDir = Path.GetDirectoryName(saveFull);
             if (string.IsNullOrEmpty(gameDir)) return null;
@@ -86,6 +89,11 @@ public static class WebclientBuilder
                 reason = "no built webclient bundle";
                 return true;
             }
+            if (DistEntries.Any(entry => !File.Exists(Path.Combine(dist, entry))))
+            {
+                reason = "missing built entry page";
+                return true;
+            }
             var bundleTime = terminalBundles.Concat(Directory.EnumerateFiles(assets, "draw-*.js"))
                 .Min(File.GetLastWriteTimeUtc);
             string? newer = null;
@@ -110,6 +118,7 @@ public static class WebclientBuilder
             // names) and the static fonts/ copy: a font-only change must
             // read as stale, or the old glyphs keep serving.
             Scan(Path.Combine(webclientRoot, "fonts"));
+            Scan(Path.Combine(webclientRoot, "scripts"));
             foreach (var name in new[] { "package.json", "package-lock.json", "vite.config.ts", "tsconfig.json", "tsconfig.tests.json", "index.html" })
             {
                 if (newer is not null) break;
@@ -145,16 +154,35 @@ public static class WebclientBuilder
         string reason;
         try { stale = DistIsStale(webclientRoot, out reason); }
         catch (Exception ex) { return new WebclientBuildResult(false, false, $"Build failed: webclient staleness check failed: {ex.Message}"); }
-        if (!stale)
+        bool tracksOverlay = File.Exists(Path.Combine(webclientRoot, "scripts", "sync-xterm-overlay.mjs"));
+        if (!stale && !tracksOverlay)
             return new WebclientBuildResult(true, false, "webclient up to date");
         var runner = runNpm ?? RunNpmAsync;
-        Console.Error.WriteLine($"Webclient bundle stale ({reason}); rebuilding...");
         using var versionCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         versionCts.CancelAfter(NpmVersionTimeout);
         var (versionOk, versionOut) = await runner(webclientRoot, ["--version"], versionCts.Token).ConfigureAwait(false);
         if (!versionOk)
             return new WebclientBuildResult(true, false,
                 $"webclient skipped: npm not usable ({FirstLine(versionOut)}); serving existing bundle");
+        if (tracksOverlay)
+        {
+            using var revisionCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            revisionCts.CancelAfter(NpmRevisionTimeout);
+            var (revisionOk, output) = await runner(webclientRoot, ["run", "--silent", "xterm:revision"], revisionCts.Token).ConfigureAwait(false);
+            var revision = output.Split('\n').Select(line => line.Trim())
+                .LastOrDefault(line => line.Length == 40 && line.All(Uri.IsHexDigit));
+            if (!revisionOk || revision is null)
+                return new WebclientBuildResult(false, false, $"could not check the xterm.js overlay branch: {LastLines(output, 15)}");
+            var stamp = Path.Combine(webclientRoot, "dist", OverlayRevisionFile);
+            if (!stale && (!File.Exists(stamp) || File.ReadAllText(stamp).Trim() != revision))
+            {
+                stale = true;
+                reason = "built xterm.js revision differs from the overlay branch";
+            }
+        }
+        if (!stale)
+            return new WebclientBuildResult(true, false, "webclient up to date");
+        Console.Error.WriteLine($"Webclient bundle stale ({reason}); rebuilding...");
         if (InstallNeeded(webclientRoot))
         {
             Console.Error.WriteLine("Installing webclient dependencies...");
@@ -175,9 +203,7 @@ public static class WebclientBuilder
     }
 
     /// <summary>
-    /// Rebuilds and re-stages the webclient when stale; no-op when fresh.
-    /// Never throws: every failure mode returns <c>Ok</c> false (attempted
-    /// build failed) or a skip note (nothing to do / no toolchain).
+    /// Builds the webclient and stages it when the game has a stale copy.
     /// </summary>
     public static async Task<WebclientBuildResult> EnsureWebclientDeployedAsync(
         string engineRoot,
@@ -190,23 +216,41 @@ public static class WebclientBuilder
         if (string.IsNullOrWhiteSpace(gameWebRoot) || !Directory.Exists(gameWebRoot))
             return new WebclientBuildResult(true, false, "webclient skipped: no game web folder");
         var built = await EnsureBuiltAsync(webclientRoot, runNpm, cancellationToken).ConfigureAwait(false);
-        if (!built.Ok || !built.WasBuilt)
-            return built;
+        return StageGameIfNeeded(webclientRoot, gameWebRoot, built);
+    }
+
+    public static WebclientBuildResult StageGameIfNeeded(string webclientRoot, string gameWebRoot, WebclientBuildResult built)
+    {
+        if (!built.Ok) return built;
+        var distRoot = Path.Combine(webclientRoot, "dist");
+        var assets = Path.Combine(distRoot, "assets");
+        var staticRoot = Path.Combine(gameWebRoot, "static");
         try
         {
-            var staticRoot = Path.Combine(gameWebRoot, "static");
-            Directory.CreateDirectory(staticRoot);
-            StageBundles(
-                Path.Combine(webclientRoot, "dist"),
-                Path.Combine(webclientRoot, "fonts"),
-                staticRoot);
+            if (!Directory.Exists(assets) || DistEntries.Any(entry => !File.Exists(Path.Combine(distRoot, entry))))
+            {
+                // With no npm, a packaged install can still serve its shipped files.
+                if (built.Message.StartsWith("webclient skipped:", StringComparison.Ordinal)) return built;
+                return new WebclientBuildResult(false, built.WasBuilt, "webclient build output is incomplete");
+            }
+            if (!built.WasBuilt && EntryMatches(distRoot, "index.html", staticRoot, Path.Combine("atheriz_draw", "index.html"))
+                && EntryMatches(distRoot, DistEntries[1], staticRoot, DistEntries[1])
+                && Directory.EnumerateFiles(assets, "*", SearchOption.AllDirectories).All(file =>
+                    File.Exists(Path.Combine(staticRoot, "assets", Path.GetRelativePath(assets, file)))))
+                return built;
+            StageBundles(distRoot, Path.Combine(webclientRoot, "fonts"), staticRoot);
         }
         catch (Exception ex)
         {
-            return new WebclientBuildResult(false, true,
-                $"Build failed: webclient staging failed: {ex.Message}");
+            return new WebclientBuildResult(false, built.WasBuilt, $"webclient staging failed: {ex.Message}");
         }
-        return new WebclientBuildResult(true, true, "webclient rebuilt");
+        return built with { Message = built.WasBuilt ? "webclient rebuilt and deployed" : $"{built.Message}; deployed existing build" };
+    }
+
+    private static bool EntryMatches(string sourceRoot, string source, string targetRoot, string target)
+    {
+        var targetPath = Path.Combine(targetRoot, target);
+        return File.Exists(targetPath) && File.ReadAllText(Path.Combine(sourceRoot, source)) == File.ReadAllText(targetPath);
     }
 
     private static bool InstallNeeded(string webclientRoot)
@@ -238,10 +282,10 @@ public static class WebclientBuilder
         CopyTree(Path.Combine(distRoot, "assets"), Path.Combine(staticRoot, "assets"));
         if (fontsDir is not null && Directory.Exists(fontsDir))
             CopyTree(fontsDir, Path.Combine(staticRoot, "fonts"));
-        CopyFile(
+        ReplaceEntry(
             Path.Combine(distRoot, "webclient", "index.html"),
             Path.Combine(staticRoot, "webclient", "index.html"));
-        CopyFile(
+        ReplaceEntry(
             Path.Combine(distRoot, "index.html"),
             Path.Combine(staticRoot, "atheriz_draw", "index.html"));
         var serverlog = Directory.GetFiles(Path.Combine(distRoot, "assets"), "serverlog-*.js").Order().ToArray();
@@ -261,6 +305,20 @@ public static class WebclientBuilder
         var gfontsSrc = Path.Combine(distRoot, "gfonts");
         if (Directory.Exists(gfontsSrc))
             CopyTree(gfontsSrc, Path.Combine(staticRoot, "gfonts"));
+    }
+
+    private static void ReplaceEntry(string source, string destination)
+    {
+        var pending = $"{destination}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            CopyFile(source, pending);
+            File.Move(pending, destination, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(pending);
+        }
     }
 
     private static void CopyTree(string source, string destination)
@@ -300,49 +358,55 @@ public static class WebclientBuilder
         return string.Join('\n', lines.Skip(Math.Max(0, lines.Length - count)));
     }
 
-    // Default runner: npm from PATH (npm.cmd on Windows). Mirrors
-    // PluginBuilder.BuildAsync: ArgumentList quoting, UTF-8 capture, output
-    // kept for the failure summary only.
+    // Windows launches the npm command script through cmd.exe.
     internal static async Task<(bool Ok, string Output)> RunNpmAsync(
         string workingDirectory, IReadOnlyList<string> args, CancellationToken cancellationToken)
     {
         var output = new StringBuilder();
-        foreach (var exe in OperatingSystem.IsWindows() ? new[] { "npm.cmd", "npm" } : new[] { "npm" })
+        var windows = OperatingSystem.IsWindows();
+        var startInfo = new ProcessStartInfo(windows ? "cmd.exe" : "npm")
         {
-            var startInfo = new ProcessStartInfo(exe)
-            {
-                WorkingDirectory = workingDirectory,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                StandardOutputEncoding = Encoding.UTF8,
-                StandardErrorEncoding = Encoding.UTF8,
-            };
-            foreach (var a in args) startInfo.ArgumentList.Add(a);
-            using var process = new Process { StartInfo = startInfo };
-            process.OutputDataReceived += (_, e) => { if (e.Data is not null) output.AppendLine(e.Data); };
-            process.ErrorDataReceived += (_, e) => { if (e.Data is not null) output.AppendLine(e.Data); };
-            try
-            {
-                if (!process.Start()) continue;
-            }
-            catch
-            {
-                continue;
-            }
-            process.BeginOutputReadLine();
-            process.BeginErrorReadLine();
-            try
-            {
-                await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                try { process.Kill(entireProcessTree: true); } catch { }
-                return (false, output + "\ntimed out");
-            }
-            return (process.ExitCode == 0, output.ToString());
+            WorkingDirectory = workingDirectory,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+        };
+        if (windows)
+        {
+            startInfo.ArgumentList.Add("/d");
+            startInfo.ArgumentList.Add("/c");
+            startInfo.ArgumentList.Add("npm");
         }
-        return (false, "npm not found on PATH");
+        foreach (var arg in args) startInfo.ArgumentList.Add(arg);
+        using var process = new Process { StartInfo = startInfo };
+        void Capture(object sender, DataReceivedEventArgs e)
+        {
+            if (e.Data is null) return;
+            lock (output) output.AppendLine(e.Data);
+        }
+        process.OutputDataReceived += Capture;
+        process.ErrorDataReceived += Capture;
+        try
+        {
+            if (!process.Start()) return (false, "npm not found on PATH");
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            return (false, ex.Message);
+        }
+        process.BeginOutputReadLine();
+        process.BeginErrorReadLine();
+        try
+        {
+            await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            try { process.Kill(entireProcessTree: true); } catch { }
+            lock (output) return (false, output + "\ntimed out");
+        }
+        return (process.ExitCode == 0, output.ToString());
     }
 }

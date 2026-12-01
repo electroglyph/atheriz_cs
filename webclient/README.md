@@ -16,6 +16,10 @@ verb:
 
 Pass `--no-clean` to keep files the stage would otherwise remove.
 
+## xterm.js
+
+Install Git and use `npm ci` to set up the webclient. Installation and the webclient build, dev, and test commands check the latest commit on the [xterm.js overlay branch](https://github.com/electroglyph/xterm.js/tree/overlay). The browser terminal, headless terminal, and four add-ons are built together from that commit and reused until the branch changes. These commands need network access to check the branch.
+
 ## Changelog
 
 See [CHANGELOG.md](CHANGELOG.md) for release notes.

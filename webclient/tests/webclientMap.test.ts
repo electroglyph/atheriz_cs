@@ -1,25 +1,93 @@
 import { describe, expect, it } from 'vitest';
+import { Terminal } from '@xterm/headless';
 import { MAP_CLEAR_SEQUENCE, mergeBackgrounds, parseBackground, renderMap } from '../src/webclient/map';
+import { asMapPayload } from '../src/webclient/payload';
+
+type OverlayCell = { overlay?: { codePoint: number; rgb: number } };
+
+function writeMap(term: Terminal, payload: Parameters<typeof renderMap>[0]): Promise<void> {
+    return new Promise((resolve) => term.write(MAP_CLEAR_SEQUENCE + renderMap(payload, term.cols, term.rows), resolve));
+}
 
 describe('webclient map renderer', () => {
-    it('renders the map, player, and legend in the map pane', () => {
-        const output = renderMap({
-            map: 'abc\ndef',
-            min_x: 0,
-            max_y: 1,
-            pos: [1, 1],
-            symbol: '@',
-            area: 'Room',
-            legend: [{ symbol: 'x', desc: 'Exit' }],
-        }, 20, 10);
+    it('layers wire-format markers over terrain and highlights and clears them on redraw', async () => {
+        const term = new Terminal({ cols: 20, rows: 6, allowProposedApi: true });
+        const payload = asMapPayload({
+            map: '\x1b[38;2;25;50;75mabc\x1b[0m\ndef',
+            min_x: 10,
+            max_y: 20,
+            pos: [1, 0],
+            symbol: '\x1b[38;2;100;101;102m@\x1b[0m',
+            show_legend: false,
+            legend: [
+                ['x', 'Exit', [11, 20]],
+                ['\x1b[38;2;10;20;30m𜸂\x1b[0m', 'Shrine', [12, 20]],
+            ],
+            background: { color: [1, 2, 3], coords: [[11, 20]] },
+        });
+        try {
+            await writeMap(term, payload);
+            const terrain = term.buffer.active.getLine(2)!;
+            const player = terrain.getCell(9)!;
+            expect(player.getChars()).toBe('b');
+            expect(player.getFgColor()).toBe(0x19324b);
+            expect(player.getBgColor()).toBe(0x010203);
+            expect((player as OverlayCell).overlay).toEqual({ codePoint: 64, rgb: 0x646566 });
+            const shrine = terrain.getCell(10)!;
+            expect(shrine.getChars()).toBe('c');
+            expect(shrine.getFgColor()).toBe(0x19324b);
+            expect((shrine as OverlayCell).overlay).toEqual({ codePoint: '𜸂'.codePointAt(0), rgb: 0x0a141e });
 
-        expect(output).toContain('d\x1b[38;2;255;255;255m@');
-        expect(output).toContain('c');
-        expect(output).toContain('Room');
-        expect(output).toContain('╭');
-        expect(output).toContain('x');
-        expect(output).toContain('Exit');
-        expect(output).toContain('\x1b[');
+            await writeMap(term, { ...payload, pos: [0, 1], legend: [] });
+            expect((term.buffer.active.getLine(2)!.getCell(9) as OverlayCell).overlay).toBeUndefined();
+            expect((term.buffer.active.getLine(2)!.getCell(10) as OverlayCell).overlay).toBeUndefined();
+            expect((term.buffer.active.getLine(3)!.getCell(8) as OverlayCell).overlay?.codePoint).toBe(64);
+        } finally {
+            term.dispose();
+        }
+    });
+
+    it('draws legend swatches as overlays on the legend background', async () => {
+        const term = new Terminal({ cols: 20, rows: 6, allowProposedApi: true });
+        try {
+            await writeMap(term, { map: 'a', legend: [{ symbol: '\x1b[48;2;4;5;6;38;2;7;8;9mX\x1b[0m', desc: 'Exit' }] });
+            const row = term.buffer.active.getLine(3)!;
+            const text = row.translateToString();
+            expect(text).toContain('│   = Exit │');
+            const swatch = row.getCell(text.indexOf('│') + 2)!;
+            expect(swatch.getChars()).toBe(' ');
+            expect(swatch.getBgColor()).toBe(0x040506);
+            expect((swatch as OverlayCell).overlay).toEqual({ codePoint: 88, rgb: 0x070809 });
+        } finally {
+            term.dispose();
+        }
+    });
+
+    it('keeps marker columns aligned when the crop cuts through a wide terrain glyph', async () => {
+        const term = new Terminal({ cols: 5, rows: 3, allowProposedApi: true });
+        try {
+            await writeMap(term, {
+                map: '界abcdefg',
+                pos: [2, 0],
+                symbol: '@',
+                min_x: 10,
+                max_y: 0,
+                show_legend: false,
+                legend: [
+                    { symbol: 'W', desc: 'Cropped', coords: [10, 0] },
+                    { symbol: 'A', desc: 'Visible', coords: [11, 0] },
+                    { symbol: 'F', desc: 'Beyond crop', coords: [16, 0] },
+                ],
+            });
+            const row = term.buffer.active.getLine(1)!;
+            expect(row.translateToString()).toBe(' abcd');
+            expect((row.getCell(0) as OverlayCell).overlay).toBeUndefined();
+            expect((row.getCell(1) as OverlayCell).overlay?.codePoint).toBe(65);
+            expect((row.getCell(2) as OverlayCell).overlay?.codePoint).toBe(64);
+            expect((row.getCell(4) as OverlayCell).overlay).toBeUndefined();
+        } finally {
+            term.dispose();
+        }
     });
 
     it('crops a large map around the player without dropping ANSI state', () => {
@@ -31,7 +99,8 @@ describe('webclient map renderer', () => {
             symbol: '@',
         }, 5, 3);
 
-        expect(output).toContain('@');
+        expect(output).toContain('56789');
+        expect(output).toContain('\x1b[2;4H\x1b[>64;255;255;255+z');
         expect(output).toContain('\x1b[0m');
     });
 
@@ -122,8 +191,8 @@ describe('webclient map renderer', () => {
             max_y: 20,
             show_legend: false,
         }, 20, 10);
-        expect(output).toContain('g\x1b[38;2;255;255;255m@');
-        expect(output).toContain('i');
+        expect(output).toContain('ghi');
+        expect(output).toContain('\x1b[6;10H\x1b[>64;255;255;255+z');
     });
 
     it('recolors duplicate legend symbols and combines same-coordinate descriptions', () => {
@@ -221,7 +290,7 @@ describe('webclient map renderer', () => {
             ],
         }, 30, 12);
         expect(output).toContain('\x1b[48;2;30;60;120m');
-        expect(output).toContain('\x1b[38;2;190;190;190m\x1b[48;2;30;60;120m');
+        expect(output).toContain('\x1b[>120;190;190;190+z');
     });
 
     it('truncates a legend entry wider than the terminal', () => {
@@ -259,6 +328,7 @@ describe('webclient map renderer', () => {
             symbol: '@',
             show_legend: false,
         }, 20, 5);
-        expect(output).toContain('🯅\x1b[38;2;255;255;255m@\x1b[0md');
+        expect(output).toContain('ab🯅cd');
+        expect(output).toContain('\x1b[3;11H\x1b[>64;255;255;255+z');
     });
 });

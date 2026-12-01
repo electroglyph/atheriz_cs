@@ -449,6 +449,7 @@ function Invoke-AtherizBuild {
     $webclientDir = Join-Path $scriptDir 'webclient'
     $destWwwroot = Join-Path $scriptDir 'src/Atheriz.Server/wwwroot'
     $srcHashFile = Join-Path $destWwwroot '.webclient-hash'
+    $xtermRevisionFile = Join-Path $destWwwroot '.xterm-overlay-revision'
     $solutionFile = Join-Path $scriptDir 'Atheriz.sln'
 
     if (-not (Test-Path (Join-Path $webclientDir 'package.json') -PathType Leaf)) {
@@ -479,7 +480,17 @@ function Invoke-AtherizBuild {
         return
     }
 
+    $xtermRevision = & node (Join-Path $webclientDir 'scripts/sync-xterm-overlay.mjs') --revision
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrEmpty($xtermRevision)) {
+        Write-Stderr 'error: failed to look up the xterm.js overlay branch'
+        Fail-Build 1
+        return
+    }
     $needWebBuild = Test-NeedsWebBuild -SrcHash $srcHash -DestWwwroot $destWwwroot -SrcHashFile $srcHashFile -Force:$Force
+    if (-not (Test-Path $xtermRevisionFile -PathType Leaf) -or
+        [System.IO.File]::ReadAllText($xtermRevisionFile).Trim() -cne $xtermRevision) {
+        $needWebBuild = $true
+    }
 
     if (-not $needWebBuild) {
         Write-Output "Webclient unchanged ($srcHash) - skipping vite build"
@@ -495,6 +506,7 @@ function Invoke-AtherizBuild {
         if ($script:BuildExitCode -ne 0) {
             return
         }
+        Copy-Item -LiteralPath (Join-Path $webclientDir 'node_modules/.xterm-overlay-revision') -Destination $xtermRevisionFile -Force
     }
 
     # Always build .NET Release, like build.sh and build.cmd: it is the

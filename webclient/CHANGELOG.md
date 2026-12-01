@@ -5,6 +5,8 @@ Webclient (`webclient/`) release notes, split out from the engine `CHANGELOG.md`
 
 ## [1.12.3] - 2026-11-29
 
+- Webclient builds follow the xterm.js overlay branch for colored cell overlays and improved square-font rendering at fractional display scales.
+- Player and legend markers use colored overlays in the map pane, keeping the terrain glyphs and path highlights visible beneath them.
 - Saving after undo, redo, or a local canvas replacement sends the changes to the server. Room edit history follows its own undo entries when older entries expire.
 - A room move refused during save is surfaced in the editor and the room marker returns to its server position.
 - Color fills preserve text styling, and ANSI exports show the visible composite while retaining editable layers.

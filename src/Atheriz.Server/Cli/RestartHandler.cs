@@ -27,6 +27,7 @@ public static class RestartHandler
             Console.Error.WriteLine($"{build.Summary} The server was left running.");
             return 1;
         }
+        Console.WriteLine(build.Summary);
         var sw = Stopwatch.StartNew();
         var stop = stopAsync ?? (port => StopHandler.StopDetailedAsync(port));
         var stopResult = await stop(port).ConfigureAwait(false);
