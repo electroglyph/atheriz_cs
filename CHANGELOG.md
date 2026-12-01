@@ -4,6 +4,12 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.54.0.4] - 2026-12-01
+
+### Engine
+
+- In-game and CLI reload rebuild changed projects and apply compatible game code in the running server. If the game requires a newer engine, reload reports both versions and leaves players connected. Engine and host updates take effect on an explicit restart.
+
 ## [0.54.0.3] - 2026-11-30
 
 ### Engine

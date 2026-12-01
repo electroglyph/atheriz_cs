@@ -61,13 +61,6 @@ public static class ServerHost
         return settings;
     }
 
-    private static IDisposable RegisterReloadRestart(AtherizSettings settings, IHostApplicationLifetime lifetime) =>
-        PluginReloader.RegisterReloadRestart(async ct =>
-        {
-            var outcome = await RestartCoordinator.RestartAsync(settings, lifetime, ct).ConfigureAwait(false);
-            return new ReloadBuildResult(outcome.Ok ? ReloadBuildDisposition.Restarting : ReloadBuildDisposition.Failure, outcome.Message);
-        });
-
     private static readonly Lock _shutdownLock = new();
     private static IDisposable? _stoppingReg;
     private static EventHandler? _exitHandler;
@@ -154,7 +147,6 @@ public static class ServerHost
         ConfiguredProtocols.Register(app, settings);
         if (!daemon) PrintBanners(settings);
         var lifetime = app.Services.GetRequiredService<IHostApplicationLifetime>();
-        using var reloadRestart = RegisterReloadRestart(settings, lifetime);
         RegisterShutdown(lifetime, settings, pidFile, withToken: true);
         await app.RunAsync().ConfigureAwait(false);
         return 0;
@@ -188,7 +180,6 @@ public static class ServerHost
         catch (Exception ex) { Console.Error.WriteLine($"Startup tasks failed: {ex}"); pidFile?.Release(); return 1; }
         ConfiguredProtocols.Register(host, settings);
         var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
-        using var reloadRestart = RegisterReloadRestart(settings, lifetime);
         RegisterShutdown(lifetime, settings, pidFile, withToken: false);
         await host.RunAsync().ConfigureAwait(false);
         return 0;

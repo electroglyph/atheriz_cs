@@ -48,7 +48,7 @@ public static class AdminRoutes
                     return AdminError("Reload timed out after 60s; still running in background.");
                 }
                 var result = await work.ConfigureAwait(false);
-                return result.Disposition == ReloadBuildDisposition.Failure
+                return result.Disposition is ReloadBuildDisposition.Failure or ReloadBuildDisposition.RestartRequired
                     ? AdminError(result.Message)
                     : AdminOk(result.Message);
             }

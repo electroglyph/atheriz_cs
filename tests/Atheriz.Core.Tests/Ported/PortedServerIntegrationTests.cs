@@ -174,6 +174,9 @@ public class PortedServerIntegrationTests
             await TestWebSocketAsync(port);
             // 3. Telnet test on free telnetPort
             await TestTelnetAsync(gameFolder, telnetPort);
+            var pidBeforeReload = File.ReadLines(pidFile).First();
+            await File.AppendAllTextAsync(Path.Combine(gameFolder, "HostProgram.cs"),
+                "\ninternal class HostChangeDuringReload { }\n");
             // 4. Reload test
             var tokenFile = Path.Combine(gameFolder, "secret", "admin.token");
             Assert.True(File.Exists(tokenFile), "admin.token missing");
@@ -191,6 +194,7 @@ public class PortedServerIntegrationTests
             // After reload, health should still be ok and WS should still work (new connection)
             Assert.True(await WaitForHealthAsync(port, 5000), "health after reload failed");
             await TestWebSocketAsync(port, "intadmin", "intpass123");
+            Assert.Equal(pidBeforeReload, File.ReadLines(pidFile).First());
             // 5. Stop test (from the game folder, so token + pid resolve)
             var stopOut = await RunProcessAsync("bash", $"{repoRoot}/atheriz.sh stop --port {port}", gameFolder, null, 15000);
             Assert.Contains("Graceful shutdown", stopOut + TryReadLog(gameFolder));
