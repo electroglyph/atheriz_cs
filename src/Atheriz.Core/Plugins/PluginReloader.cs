@@ -240,6 +240,17 @@ public static class PluginReloader
         return assemblies.Count > 0;
     }
 
+    /// <summary>Registers built game libraries and constructs their world setup before reset.</summary>
+    public static IGameSetup? DiscoverResetSetup(AtherizSettings settings)
+    {
+        List<string> assemblies = [];
+        DiscoverGameAssembly(settings, assemblies);
+        IGameSetup? setup = null;
+        foreach (var path in assemblies)
+            setup = LiveGameModule.CreateResetSetup(path) ?? setup;
+        return setup;
+    }
+
     // Restart-only reload without building: reports whether the tree is
     // up-to-date or a rebuild plus an explicit restart is required. Never
     // swaps live types, clears ticks, or drops connections: the world is

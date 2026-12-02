@@ -101,6 +101,24 @@ public class AdminBodyGuardTests
         Assert.Equal(expected, IsBodyTooLarge(size));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HotReloadCheckpointsLiveObjectsWhenEnabled(bool enabled)
+    {
+        using var world = GlobalTestEnv.Enter();
+        await using var server = await BootAsync();
+        var settings = server.App.Services.GetRequiredService<AtherizSettings>();
+        settings.SavePath = world.TempPath;
+        settings.AutosaveOnReload = enabled;
+        var obj = Atheriz.Core.Objects.GameObject.Create("reload checkpoint");
+        Atheriz.Core.Globals.ObjectRegistry.AddObject(obj);
+        using var response = await PostSizedBody(server.Client, "/_internal/hot_reload", server.Token, 0);
+        Assert.Equal("ok", response.RootElement.GetProperty("status").GetString());
+        using var db = Atheriz.Core.Persistence.AtherizDbContextFactory.Create(world.TempPath);
+        Assert.Equal(enabled, db.Objects.Any(row => row.Id == obj.Id));
+    }
+
     [Fact]
     public async Task HotReload_OversizedBody_ReturnsTooLargeError()
     {

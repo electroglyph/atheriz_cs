@@ -1,3 +1,5 @@
+using System.Reflection;
+
 namespace Atheriz.Core.Objects;
 
 /// <summary>
@@ -100,10 +102,31 @@ public sealed partial class HookBinding
             static _ => null, displayName, failureMessage);
     }
 
-    internal static HookBinding Unmarked(Delegate hook)
+    internal static HookBinding FromDelegate(string name, Delegate hook)
     {
         ArgumentNullException.ThrowIfNull(hook);
-        return new("unused", hook, HookKind.None, 0, 16, new object?[16],
-            static _ => null, hook.ToString() ?? hook.GetType().Name, null);
+        var method = hook.Method;
+        var kind = HookKind.None;
+        if (method.IsDefined(typeof(BeforeAttribute), true)) kind |= HookKind.Before;
+        if (method.IsDefined(typeof(AfterAttribute), true)) kind |= HookKind.After;
+        if (method.IsDefined(typeof(ReplaceAttribute), true)) kind |= HookKind.Replace;
+
+        // Invoke the delegate itself to preserve bound receivers and multicast dispatch.
+        var invoke = hook.GetType().GetMethod("Invoke")!;
+        var parameters = invoke.GetParameters();
+        var methodParameters = method.GetParameters();
+        var offset = methodParameters.Length - parameters.Length;
+        object?[] defaults = new object?[parameters.Length];
+        int required = parameters.Length;
+        while (required > 0)
+        {
+            int index = required - 1;
+            var parameter = index + offset >= 0 ? methodParameters[index + offset] : parameters[index];
+            if (!parameter.HasDefaultValue) break;
+            defaults[index] = parameter.DefaultValue;
+            required--;
+        }
+        return new(name, hook, kind, required, parameters.Length, defaults,
+            args => invoke.Invoke(hook, BindingFlags.DoNotWrapExceptions, null, args, null), method.ToString(), null);
     }
 }

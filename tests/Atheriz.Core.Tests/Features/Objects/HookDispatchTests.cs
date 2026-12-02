@@ -88,6 +88,23 @@ public class HookDispatchTests
         Assert.True(obj.HasHook("at_custom_shape"));
     }
 
+    [Fact]
+    public void MarkedDelegateHooksUseMethodDefaultsAndDispatchInOrder()
+    {
+        var obj = new GameObject();
+        var calls = new List<string>();
+        [Before] void Before(string value = "default") => calls.Add(value);
+        [After] int After(int result) => result + calls.Count;
+        [Replace] int Replace() => 17;
+
+        obj.InstallHook("score", (Action<string>)Before);
+        obj.InstallHook("score", (Func<int, int>)After);
+        Assert.Equal(5, obj.Hookable("score", () => 4));
+        Assert.Equal(["default"], calls);
+        obj.InstallHook("score", (Func<int>)Replace);
+        Assert.Equal(17, obj.Hookable<int>("score", () => throw new InvalidOperationException()));
+    }
+
     private sealed class TickProbe
     {
         public bool Fired;

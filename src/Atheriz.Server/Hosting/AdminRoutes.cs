@@ -33,7 +33,17 @@ public static class AdminRoutes
                 // retries or inspects the log (same 200+{status:error} contract).
                 async Task<ReloadBuildResult> CheckBuildAsync()
                 {
-                    try { return await PluginReloader.ReloadLiveAsync(settings).ConfigureAwait(false); }
+                    try
+                    {
+                        var result = await PluginReloader.ReloadLiveAsync(settings).ConfigureAwait(false);
+                        if (settings.AutosaveOnReload && result.Disposition is ReloadBuildDisposition.Reloaded or ReloadBuildDisposition.UpToDate)
+                        {
+                            var failures = CheckpointWriter.WriteCheckpoint(settings, "reload", includeTime: settings.TimeSystemEnabled);
+                            if (failures.Count > 0)
+                                return new(ReloadBuildDisposition.Failure, $"{result.Message} Checkpoint failed: {string.Join(", ", failures.Select(f => $"{f.Name}: {f.Message}"))}");
+                        }
+                        return result;
+                    }
                     catch (Exception ex)
                     {
                         AtherizLogger.LogError($"[HotReload] PluginReloader failed: {ex.Message}");

@@ -69,7 +69,7 @@ public static class StartStop
             {
                 PersistedTypes.ClearReplacements();
                 bootstrap?.Register();
-                LiveGameModule.LoadDroppedPlugins(settings);
+                LiveGameModule.LoadStartupPlugins(settings, discoverGame: bootstrap is null);
                 try { Atheriz.Core.Persistence.PersistedTypes.LogRegisteredTypes(); } catch (Exception ex) { AtherizLogger.LogError($"DoStartup subtype log failed:\n{ex}"); }
             }
             catch (Exception ex) { AtherizLogger.LogError($"DoStartup game registration failed:\n{ex}"); }

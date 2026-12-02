@@ -4,6 +4,17 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.54.0.5] - 2026-12-02
+
+### Engine
+
+- Directly installed delegates run their marked before, after, and replacement hooks.
+
+### Server
+
+- CLI reload checkpoints the live world when autosave on reload is enabled, including when game code is up to date.
+- Engine CLI reset discovers world setup in the built game library and checks it before stopping the server or wiping the world.
+
 ## [0.54.0.4] - 2026-12-01
 
 ### Engine

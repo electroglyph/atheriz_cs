@@ -13,9 +13,11 @@ internal static class LiveGameModule
     // independent generation, even when several projects share a game folder.
     private static readonly Dictionary<string, (Guid Id, GamePluginLoadContext Context, Assembly Assembly)> Loaded = new(PluginBuilder.PathComparer);
 
-    internal static void LoadDroppedPlugins(AtherizSettings settings)
+    internal static void LoadStartupPlugins(AtherizSettings settings, bool discoverGame)
     {
-        foreach (var path in PluginBuilder.FindDroppedPlugins(settings))
+        List<string> projects = [];
+        if (discoverGame) PluginReloader.DiscoverGameAssembly(settings, projects);
+        foreach (var path in projects.Concat(PluginBuilder.FindDroppedPlugins(settings)).Distinct(PluginBuilder.PathComparer))
         {
             try { Apply(path, startupOnly: true); }
             catch (Exception ex) { AtherizLogger.LogError($"Could not load plugin {path}: {ex}"); }
@@ -35,7 +37,9 @@ internal static class LiveGameModule
         return null;
     }
 
-    internal static bool Apply(string output, bool startupOnly = false)
+    internal static bool Apply(string output, bool startupOnly = false) => Apply(output, startupOnly, out _);
+
+    private static bool Apply(string output, bool startupOnly, out Assembly assembly)
     {
         var path = Path.GetFullPath(output);
         using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
@@ -44,18 +48,24 @@ internal static class LiveGameModule
         var id = metadata.GetGuid(metadata.GetModuleDefinition().Mvid);
         if (Loaded.TryGetValue(path, out var previous) && previous.Id == id)
         {
-            if (startupOnly) Register(ReadBootstrap(previous.Assembly), ReplacementTypes(previous.Assembly));
+            assembly = previous.Assembly;
+            if (startupOnly) Register(ReadBootstrap(assembly), ReplacementTypes(assembly));
             return false;
         }
         var name = metadata.GetString(metadata.GetAssemblyDefinition().Name);
         var startup = AssemblyLoadContext.Default.Assemblies.FirstOrDefault(a => a.GetName().Name == name);
-        if (previous.Context is null && startup?.ManifestModule.ModuleVersionId == id) return false;
+        if (previous.Context is null && startup?.ManifestModule.ModuleVersionId == id)
+        {
+            assembly = startup;
+            if (startupOnly) Register(ReadBootstrap(assembly), ReplacementTypes(assembly));
+            return false;
+        }
 
         var context = new GamePluginLoadContext(path);
         try
         {
             input.Position = 0;
-            var assembly = context.LoadFromStream(input);
+            assembly = context.LoadFromStream(input);
             var bootstrap = ReadBootstrap(assembly);
             lock (StartStop.WorldLock)
             {
@@ -113,6 +123,16 @@ internal static class LiveGameModule
         }
         previous.Context?.Unload();
         return true;
+    }
+
+    internal static IGameSetup? CreateResetSetup(string path)
+    {
+        Apply(path, startupOnly: true, out var assembly);
+        if (ReadBootstrap(assembly) is { } bootstrap) return bootstrap.CreateSetup();
+
+        var type = assembly.DefinedTypes.FirstOrDefault(t => t.IsVisible && t.IsClass && !t.IsAbstract
+            && !t.ContainsGenericParameters && t.IsAssignableTo(typeof(IGameSetup)));
+        return type is null ? null : (IGameSetup?)Activator.CreateInstance(type);
     }
 
     private static IGameBootstrap? ReadBootstrap(Assembly assembly) =>

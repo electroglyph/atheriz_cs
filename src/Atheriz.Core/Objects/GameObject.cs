@@ -683,7 +683,7 @@ public partial class GameObject : IMessageTarget, ISessionProvider
     }
 
     public virtual void InstallHook(string funcName, Delegate hook)
-        => InstallHook(funcName, HookBinding.Unmarked(hook));
+        => InstallHook(funcName, HookBinding.FromDelegate(funcName, hook));
 
     public virtual void InstallHook(string funcName, HookBinding hook)
     {

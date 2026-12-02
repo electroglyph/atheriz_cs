@@ -19,7 +19,7 @@ public partial class GameObject
     /// Subclass At* overrides must call base (or route through Hookable) to
     /// keep installed script hooks firing; an override that replaces the body
     /// drops them.
-    /// Hooks run through generated, statically typed invokers (no DynamicInvoke):
+    /// Generated hooks use statically typed invokers:
     /// before/replace arg-count mismatches are skipped with a warning and after
     /// hooks fall back from args+result to args-only, so call sites keep their
     /// fallback behavior; genuine hook errors propagate unwrapped.

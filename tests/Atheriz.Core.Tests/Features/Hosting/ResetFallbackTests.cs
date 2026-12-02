@@ -1,3 +1,5 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using System.Reflection;
 using Atheriz.Core;
 using Atheriz.Core.Persistence;
@@ -7,11 +9,6 @@ using Atheriz.Server.Cli;
 
 namespace Atheriz.Core.Tests.Features.Hosting;
 
-// Reset template-fallback pins: the game host supplies the world setup
-// through its typed bootstrap, which the engine CLI cannot construct. A
-// game folder reset without a host bootstrap refuses rather than silently
-// creating the template world; engine-only folders and host-driven resets
-// proceed.
 [Collection("Ported")]
 public class ResetFallbackTests
 {
@@ -63,9 +60,6 @@ public class ResetFallbackTests
     [Fact]
     public void TemplateFallbackRefused_EngineCliWithDiscoverableGame_Refuses()
     {
-        // The engine CLI cannot construct game types: a discoverable
-        // up-to-date game assembly proves this folder expects its own
-        // world, which only the game host can set up.
         using var env = GlobalTestEnv.Enter();
         var payload = File.ReadAllBytes(typeof(MyGame.GameSettings).Assembly.Location);
         var dir = StageGameDir("atheriz_resetfb_", "setupfree", payload);
@@ -107,6 +101,38 @@ public class ResetFallbackTests
             Assert.False(ResetHandler.TemplateFallbackRefused(settings, bootstrap: null, gameProject: "nodll"));
         }
         finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    [Fact]
+    public void EngineCliDiscoversWorldSetupWithoutAGeneratedBootstrap()
+    {
+        using var env = GlobalTestEnv.Enter();
+        var dir = StageGameDir("atheriz_reset_", "world", dllBytes: null);
+        try
+        {
+            var output = Path.Combine(dir, "bin", "Release", "net11.0");
+            Directory.CreateDirectory(output);
+            var source = """
+                using Atheriz.Core;
+                public class WorldSetup : IGameSetup
+                {
+                    public void DoSetup(SetupOptions options) =>
+                        System.IO.File.WriteAllText(System.IO.Path.Combine(options.SavePath, "world.txt"), "custom world");
+                }
+                """;
+            var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
+                .Split(Path.PathSeparator).Select(path => MetadataReference.CreateFromFile(path));
+            var compilation = CSharpCompilation.Create("world", [CSharpSyntaxTree.ParseText(source)], references,
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            var emit = compilation.Emit(Path.Combine(output, "world.dll"));
+            Assert.True(emit.Success, string.Join(Environment.NewLine, emit.Diagnostics));
+
+            var settings = new AtherizSettings { SavePath = Path.Combine(dir, "save") };
+            var game = PluginReloader.DiscoverResetSetup(settings);
+            InitialSetup.RunSetup(new SetupOptions(dir, Prompt: false), Assert.IsAssignableFrom<IGameSetup>(game));
+            Assert.Equal("custom world", File.ReadAllText(Path.Combine(dir, "world.txt")));
+        }
+        finally { Directory.Delete(dir, recursive: true); }
     }
 
     [Fact]

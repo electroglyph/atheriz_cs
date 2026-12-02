@@ -109,8 +109,9 @@ public class SourceHygieneTests
     [Fact] public void NoReflection_Commands() =>
         AssertNoHits(Scan(Commands, ReflectionPat, ["CustomObjectMembers.cs"]), "reflection in Commands");
 
+    // Directly installed delegates carry their hook markers and optional defaults on the method.
     [Fact] public void NoReflection_Objects() =>
-        AssertNoHits(Scan(Objects, ReflectionPat), "reflection in Objects");
+        AssertNoHits(Scan(Objects, ReflectionPat, ["HookBinding.cs"]), "reflection in Objects");
 
     [Fact] public void NoReflection_GlobalsPersistence() =>
         AssertNoHits(Scan(GlobalsPersist, ReflectionPat), "reflection in Globals/Persistence");
