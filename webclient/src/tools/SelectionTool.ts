@@ -555,7 +555,7 @@ export class SelectionTool implements Tool, SelectionSync {
                     col,
                     row,
                     cell: {
-                        char: composite.char,
+                        ...composite,
                         fg: [...composite.fg] as Color,
                         bg: [...composite.bg] as Color,
                         bold: composite.bold,
@@ -598,7 +598,7 @@ export class SelectionTool implements Tool, SelectionSync {
             const row = item.row + sh.row;
             if (!cap.dropped.has(key(col, row))) {
                 layer.cells[row][col] = {
-                    char: item.cell.char,
+                    ...item.cell,
                     fg: [...item.cell.fg] as Color,
                     bg: [...item.cell.bg] as Color,
                     bold: item.cell.bold,

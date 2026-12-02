@@ -1,5 +1,6 @@
 import { CanvasState } from '../state/CanvasState';
 import { Color } from '../types';
+import { positionedOverlay } from '../utils/cellOverlay';
 
 /**
  * Generates a flat ANSI/VT100 string that represents the *composited* view of the canvas
@@ -20,6 +21,7 @@ export function buildCompositeAnsiPreview(state: CanvasState): string {
     const width = b.w;
     const height = b.h;
     let out = '';
+    const overlays: string[] = [];
 
     let currentFg: Color | null = null;
     let currentBg: Color | null = null;
@@ -45,6 +47,7 @@ export function buildCompositeAnsiPreview(state: CanvasState): string {
         for (let c = 0; c < width; c++) {
             const cell = state.getCompositeCell(c + b.col, r + b.row);
             if (!cell) { out += ' '; continue; }
+            if (cell.overlay) overlays.push(positionedOverlay(c, r, cell.overlay));
 
             const char = cell.char && cell.char.trim() !== '' ? cell.char : ' ';
             const bg = cell.bg[0] === -1 ? [0, 0, 0] as Color : cell.bg;
@@ -69,6 +72,7 @@ export function buildCompositeAnsiPreview(state: CanvasState): string {
         }
     }
 
+    if (overlays.length) out += overlays.join('');
     out += '\x1b[0m';
     return out;
 }

@@ -1,3 +1,4 @@
+import { paintUpdates, previewPaint } from './paint';
 import { Tool, ToolContext } from './Tool';
 import { Point, Cell } from '../types';
 import { LIGHT_BOX, ROUNDED_BOX, DOUBLE_BOX, HEAVY_BOX } from '../utils/characters';
@@ -120,7 +121,7 @@ export class LineTool implements Tool {
 
     onHover(ctx: ToolContext, cell: Point): void {
         if (this.isFirstClick) {
-            ctx.renderer.setPreview([{
+            previewPaint(ctx, [{
                 col: cell.x,
                 row: cell.y,
                 cell: {
@@ -193,8 +194,8 @@ export class LineTool implements Tool {
         if (this.anchor) this.anchor = { x: this.anchor.x + sh.col, y: this.anchor.y + sh.row };
         if (this.currentEnd) this.currentEnd = { x: this.currentEnd.x + sh.col, y: this.currentEnd.y + sh.row };
         this.committedPoints = shifted;
-        const cells = this.buildCells(ctx, shifted)
-            .filter(u => !cap.dropped.has(`${u.col},${u.row}`));
+        const cells = paintUpdates(ctx, this.buildCells(ctx, shifted)
+            .filter(u => !cap.dropped.has(`${u.col},${u.row}`)));
         if (cells.length > 0) {
             if (!this.pushedForStroke) {
                 ctx.undoStack.push(ctx.state);
@@ -209,7 +210,7 @@ export class LineTool implements Tool {
         if (this.anchor.x === this.currentEnd.x && this.anchor.y === this.currentEnd.y) {
             const mode = ctx.appState.lineMode;
             if (mode === 'custom') {
-                ctx.renderer.setPreview([{
+                previewPaint(ctx, [{
                     col: this.anchor.x,
                     row: this.anchor.y,
                     cell: { char: ctx.appState.selectedChar, fg: ctx.appState.fgColor, bg: ctx.appState.bgColor }
@@ -219,7 +220,7 @@ export class LineTool implements Tool {
                 // the commit path (buildCells falls through to charMap.h when
                 // a point has no neighbors) and RectangleTool's single-point
                 // behavior, so preview === commit for a lone click.
-                ctx.renderer.setPreview([{
+                previewPaint(ctx, [{
                     col: this.anchor.x,
                     row: this.anchor.y,
                     cell: { char: this.getCharMap(mode).h, fg: ctx.appState.fgColor, bg: ctx.appState.bgColor }
@@ -231,7 +232,7 @@ export class LineTool implements Tool {
         const newPoints = connectedLine(this.anchor.x, this.anchor.y, this.currentEnd.x, this.currentEnd.y, useDiagonal);
         const allPoints = [...this.committedPoints, ...newPoints];
         const cells = this.buildCells(ctx, allPoints);
-        ctx.renderer.setPreview(cells);
+        previewPaint(ctx, cells);
     }
 
     private getCharMap(mode: string) {

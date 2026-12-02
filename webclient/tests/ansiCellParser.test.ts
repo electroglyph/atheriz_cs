@@ -2,6 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { parseAnsiSymbol } from '../src/utils/ansiParser';
 
 describe('parseAnsiSymbol', () => {
+    it('uses the xterm grayscale ramp for indexed foreground and background colors', () => {
+        const cell = parseAnsiSymbol('\x1b[38;5;232;48;5;255mX');
+        expect(cell.fg).toEqual([8, 8, 8]);
+        expect(cell.bg).toEqual([238, 238, 238]);
+    });
     it('parses exact truecolor fg and treats the engine black bg as transparent', () => {
         const cell = parseAnsiSymbol('\x1b[48;2;0;0;0m\x1b[38;2;255;0;0mX\x1b[0m');
         expect(cell.char).toBe('X');

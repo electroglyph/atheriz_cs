@@ -1,3 +1,4 @@
+import { paintUpdates, previewPaint } from './paint';
 import { Tool, ToolContext } from './Tool';
 import { Point, Cell } from '../types';
 import { getEllipsePerimeter } from '../utils/geometry';
@@ -40,8 +41,8 @@ export class OvalTool implements Tool {
         const sh = cap.shift;
         const a = { x: anchor.x + sh.col, y: anchor.y + sh.row };
         const t = { x: target.x + sh.col, y: target.y + sh.row };
-        const cells = this.getOvalCells(ctx, a, t)
-            .filter(u => !cap.dropped.has(`${u.col},${u.row}`));
+        const cells = paintUpdates(ctx, this.getOvalCells(ctx, a, t)
+            .filter(u => !cap.dropped.has(`${u.col},${u.row}`)));
 
         // Only record undo when at least one cell actually changes.
         if (cells.some(u => {
@@ -59,7 +60,7 @@ export class OvalTool implements Tool {
     }
 
     onHover(ctx: ToolContext, cell: Point): void {
-        ctx.renderer.setPreview([{
+        previewPaint(ctx, [{
             col: cell.x,
             row: cell.y,
             cell: {
@@ -79,7 +80,7 @@ export class OvalTool implements Tool {
     private renderPreview(ctx: ToolContext) {
         if (!this.anchor || !this.currentTarget) return;
         const cells = this.getOvalCells(ctx, this.anchor, this.currentTarget);
-        ctx.renderer.setPreview(cells);
+        previewPaint(ctx, cells);
     }
 
     private isInBounds(ctx: ToolContext, x: number, y: number): boolean {

@@ -261,7 +261,7 @@ export class PreviewWindow {
             cols: grid.w,
             rows: grid.h,
             fontSize,
-            fontFamily: `${fontFamily}, monospace`,
+            fontFamily: fontFamily,
             theme: {
                 background: '#000000',
                 foreground: '#cccccc',

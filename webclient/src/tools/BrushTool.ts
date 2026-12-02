@@ -1,3 +1,4 @@
+import { paintCell, previewPaint } from './paint';
 import { Tool, ToolContext } from './Tool';
 import { Point, Cell } from '../types';
 import { getLinePoints } from '../utils/geometry';
@@ -31,7 +32,7 @@ export class BrushTool implements Tool {
             return;
         }
 
-        const cellData = this.getPreviewCell(ctx);
+        const cellData = paintCell(ctx, at.x, at.y, this.getPreviewCell(ctx));
         const current = ctx.state.getCell(at.x, at.y);
         if (!current || !cellEquals(current, cellData)) {
             if (!this.undoPushed) {
@@ -45,7 +46,7 @@ export class BrushTool implements Tool {
 
     onDrag(ctx: ToolContext, from: Point, to: Point): void {
         const points = getLinePoints(from, to);
-        const cellData = this.getPreviewCell(ctx);
+        const ink = this.getPreviewCell(ctx);
         const updates: {col: number, row: number, cell: Cell}[] = [];
 
         // Grow once for the whole stroke so the line stays continuous, then
@@ -64,6 +65,7 @@ export class BrushTool implements Tool {
             // Drop only 2048-capped points instead of clipping at the edge.
             if (cap.dropped.has(key)) continue;
 
+            const cellData = paintCell(ctx, sx, sy, ink);
             const current = ctx.state.getCell(sx, sy);
             if (!current || !cellEquals(current, cellData)) {
                 updates.push({ col: sx, row: sy, cell: cellData });
@@ -85,7 +87,7 @@ export class BrushTool implements Tool {
 
     onHover(ctx: ToolContext, cell: Point): void {
         // Show what we're about to paint
-        ctx.renderer.setPreview([{
+        previewPaint(ctx, [{
             col: cell.x,
             row: cell.y,
             cell: this.getPreviewCell(ctx)

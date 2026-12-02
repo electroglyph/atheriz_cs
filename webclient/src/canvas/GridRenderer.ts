@@ -128,7 +128,7 @@ export class GridRenderer {
     private metrics: CellMetrics;
 
     // Optional overlays for previewing tool actions
-    private previewCells: Map<string, Cell> = new Map();
+    private previewCells = new Map<string, { cell: Cell; overlayOnly?: boolean }>();
     private selectedCells: Set<string> = new Set();
     private roomCells: Set<string> = new Set();
     private roomColor: string = '#00CCCC';
@@ -292,10 +292,10 @@ export class GridRenderer {
         return true;
     }
 
-    public setPreview(cells: {col: number, row: number, cell: Cell}[]) {
+    public setPreview(cells: {col: number, row: number, cell: Cell, overlayOnly?: boolean}[]) {
         this.previewCells.clear();
         for (const c of cells) {
-            this.previewCells.set(`${c.col},${c.row}`, c.cell);
+            this.previewCells.set(`${c.col},${c.row}`, c);
         }
         this.render();
     }
@@ -360,6 +360,7 @@ export class GridRenderer {
 
         const bgColors = new Map<string, Path2D>();
         const chars = new Map<string, {text: string, x: number, y: number}[]>();
+        const overlays: { text: string; x: number; y: number; color: Color; opacity: number }[] = [];
         const underlines: {x: number, y: number, w: number, color: string}[] = [];
 
         const addBg = (col: number, row: number, r: number, g: number, b: number) => {
@@ -403,17 +404,26 @@ export class GridRenderer {
             for (let col = 0; col < this.viewCols; col++) {
                 const scol = col - this.offsetCol;
                 const srow = row - this.offsetRow;
-                const previewCell = this.previewCells.get(`${scol},${srow}`);
+                const preview = this.previewCells.get(`${scol},${srow}`);
                 const baseCell = this.state.getCompositeCell(scol, srow) || { char: '', fg: [204, 204, 204] as [number, number, number], bg: [0, 0, 0] as [number, number, number] };
-                const cell = previewCell ?? baseCell;
-                const opacity = previewCell ? 0.7 : 1.0;
+                const cell = preview?.cell ?? baseCell;
+                const opacity = preview ? 0.7 : 1.0;
 
                 // Resolve the transparent-background marker on the preview path
                 // exactly like getCompositeCell does, so a raw transparent
                 // preview cell never emits invalid CSS such as rgb(-1,-1,-1).
                 const bg: Color = cell.bg[0] === -1 ? [0, 0, 0] : cell.bg;
                 addBg(col, row, bg[0], bg[1], bg[2]);
-                addChar(col, row, cell.char, cell.fg[0], cell.fg[1], cell.fg[2], opacity, cell.bold, cell.italic, cell.underline);
+                addChar(col, row, cell.char, cell.fg[0], cell.fg[1], cell.fg[2], preview?.overlayOnly ? 1 : opacity, cell.bold, cell.italic, cell.underline);
+                if (cell.overlay) {
+                    overlays.push({
+                        text: cell.overlay.char,
+                        x: col * width + width / 2,
+                        y: row * height + height / 2,
+                        color: cell.overlay.fg,
+                        opacity,
+                    });
+                }
             }
         }
 
@@ -528,5 +538,14 @@ export class GridRenderer {
         }
 
         this.ctx.font = baseFont;
+        for (const { text, x, y, color, opacity } of overlays) {
+            this.ctx.save();
+            this.ctx.beginPath();
+            this.ctx.rect(x - width / 2, y - height / 2, width, height);
+            this.ctx.clip();
+            this.ctx.fillStyle = `rgba(${color.join(',')},${opacity})`;
+            this.ctx.fillText(text, x, y, width);
+            this.ctx.restore();
+        }
     }
 }

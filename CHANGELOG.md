@@ -19,6 +19,7 @@ Webclient release notes live in `webclient/CHANGELOG.md`.
 
 ### Engine
 
+- Live reload shares the typed host's dependencies so game objects can keep their open resources across builds.
 - In-game and CLI reload rebuild changed projects and apply compatible game code in the running server. If the game requires a newer engine, reload reports both versions and leaves players connected. Engine and host updates take effect on an explicit restart.
 
 ## [0.54.0.3] - 2026-11-30

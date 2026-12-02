@@ -18,6 +18,8 @@ public class PluginRebuildReloadTests
     private const string AlphaGeneration = "GENERATION_ALPHA_7F3A9C";
     private const string BetaGeneration = "GENERATION_BETA_4D2E81";
 
+    public sealed class ReloadDependency;
+
     // Locate the engine project without hardcoding the checkout path: walk
     // up from the test binaries (bin/Release/net11.0 → repo root), then
     // from the current directory. Fails closed with a clear message instead
@@ -51,6 +53,8 @@ public class PluginRebuildReloadTests
     private static void WriteDotnetProject(string dir, string name, string generation)
     {
         var coreCsproj = CoreCsprojPath();
+        var dependency = typeof(ReloadDependency).Assembly;
+        var dependencyPath = System.Security.SecurityElement.Escape(dependency.Location);
         File.WriteAllText(Path.Combine(dir, $"{name}.csproj"),
             $"""
             <Project Sdk="Microsoft.NET.Sdk">
@@ -61,6 +65,7 @@ public class PluginRebuildReloadTests
               </PropertyGroup>
               <ItemGroup>
                 <ProjectReference Include="{coreCsproj}" />
+                <Reference Include="{dependency.GetName().Name}" HintPath="{dependencyPath}" />
               </ItemGroup>
             </Project>
             """);
@@ -68,11 +73,13 @@ public class PluginRebuildReloadTests
             $$"""
             using Atheriz.Core.Objects;
             using Atheriz.Core.Plugins;
+            using HostDependency = Atheriz.Core.Tests.Features.Plugins.PluginRebuildReloadTests.ReloadDependency;
             [assembly: EntityReplacement(typeof(GameObject), typeof(MiniPlugin.ProbeWidget))]
             namespace MiniPlugin;
             public enum StateKey { Active }
             public sealed class State
             {
+                public HostDependency Resource = new();
                 public int Count;
                 public Func<string> Describe = () => "{{generation}}";
                 public ProbeWidget? Owner;
@@ -84,6 +91,7 @@ public class PluginRebuildReloadTests
                 private Array? _grid;
                 private Func<string>? _describe;
                 private (object? State, object? Duplicate) _aliases;
+                public HostDependency? Resource => _states?[StateKey.Active].Resource;
                 private static string Describe<T>() => typeof(T) == typeof(State) ? "{{generation}}" : "stale";
                 public override string AtPreSay(string message)
                 {
@@ -249,20 +257,33 @@ public class PluginRebuildReloadTests
         try
         {
             var settings = GameSettings(dir);
-            var witness = GameObject.Create("unsaved witness");
+            const string projectName = "minigame";
+            WriteDotnetProject(dir, projectName, "startup");
+            var project = Path.Combine(dir, projectName + ".csproj");
+            Assert.True(await PluginBuilder.BuildAsync(project, CancellationToken.None));
+            var output = Assert.IsType<string>(PluginBuilder.BuiltDllPath(project));
+            using var startupStream = new MemoryStream(File.ReadAllBytes(output));
+            var startup = System.Runtime.Loader.AssemblyLoadContext.Default.LoadFromStream(startupStream);
+            var startupType = startup.GetType("MiniPlugin.ProbeWidget", throwOnError: true)!;
+            var witness = Assert.IsAssignableFrom<GameObject>(Activator.CreateInstance(startupType));
+            witness.Id = IdGenerator.GetUniqueId();
+            witness.Name = "unsaved witness";
+            Assert.Equal("0", witness.AtPreSay("count"));
+            var resource = Assert.IsType<ReloadDependency>(startupType.GetProperty("Resource")!.GetValue(witness));
             var session = new Session { Puppet = witness };
             witness.Session = session;
             ObjectRegistry.AddObject(witness);
 
             foreach (var generation in new[] { AlphaGeneration, BetaGeneration })
             {
-                WriteDotnetProject(dir, "minigame", generation);
+                WriteDotnetProject(dir, projectName, generation);
                 var result = await PluginReloader.ReloadLiveAsync(settings);
                 Assert.Equal(ReloadBuildDisposition.Reloaded, result.Disposition);
                 var puppet = Assert.IsAssignableFrom<GameObject>(session.Puppet);
                 Assert.Same(ObjectRegistry.GetSingle(witness.Id), puppet);
                 Assert.Same(session, puppet.Session);
                 Assert.Equal(witness.Name, puppet.Name);
+                Assert.Same(resource, puppet.GetType().GetProperty("Resource")!.GetValue(puppet));
                 Assert.Equal(generation + "hello" + (generation == AlphaGeneration ? 1 : 2), puppet.AtPreSay("hello"));
                 Assert.Contains("Reload event: " + generation, puppet.PeekMessages());
             }

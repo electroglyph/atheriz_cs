@@ -1,3 +1,4 @@
+import { paintUpdates, previewPaint } from './paint';
 import { Tool, ToolContext } from './Tool';
 import { Point } from '../types';
 import { TypeToolModal } from '../ui/TypeToolModal';
@@ -56,7 +57,7 @@ export class TypeTool implements Tool {
                 ctx.undoStack.push(state);
             }
             if (updates.length > 0) {
-                state.applyBatch(updates);
+                state.applyBatch(paintUpdates(ctx, updates));
             }
         });
     }
@@ -65,7 +66,7 @@ export class TypeTool implements Tool {
     onMouseUp(_ctx: ToolContext, _cell: Point): void {}
 
     onHover(ctx: ToolContext, cell: Point): void {
-        ctx.renderer.setPreview([{
+        previewPaint(ctx, [{
             col: cell.x,
             row: cell.y,
             cell: {

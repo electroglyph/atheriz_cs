@@ -245,10 +245,6 @@ export function applyTextRender(
   const placed: { col: number; row: number; cell: Cell }[] = [];
   for (const item of batch) {
     const grown = state.ensureViewportFor(item.col + shiftCol, item.row + shiftRow);
-    if (grown.capped) {
-      total.capped = true;
-      continue;
-    }
     shiftCol += grown.addedLeft;
     shiftRow += grown.addedTop;
     total.addedLeft += grown.addedLeft;
@@ -257,13 +253,18 @@ export function applyTextRender(
     total.addedBottom += grown.addedBottom;
     total.col = grown.col;
     total.row = grown.row;
-    placed.push({ col: grown.col, row: grown.row, cell: item.cell });
+    if (grown.capped) total.capped = true;
+    else placed.push({ ...item });
   }
   if (placed.length === 0) {
     // Everything sat past the 2048 cap: nothing to paint, but the host
     // still needs the cap warning.
     onViewportShifted?.(total);
     return;
+  }
+  for (const item of placed) {
+    item.col += shiftCol;
+    item.row += shiftRow;
   }
   let minCol = placed[0].col;
   let minRow = placed[0].row;

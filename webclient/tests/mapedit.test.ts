@@ -53,7 +53,60 @@ function ack(socket: FakeSocket, seq: number, key: string): void {
     socket.onmessage?.(new MessageEvent('message', { data: `["map_ack",[${seq},"${key}"],{}]` }));
 }
 
+it('loads an inline map overlay and saves overlay color edits with the original terrain', () => {
+    const canvas = makeCanvas();
+    const origin = loadMapPayload(canvas, {
+        area: 'Forest',
+        z: 0,
+        grid: [[0, 0, '\x1b[38;2;1;2;3m\x1b[48;2;4;5;6m\x1b[>63007;20;30;40+zT\x1b[0m']],
+    });
+    const { col, row } = origin.serverBounds;
+    const tile = canvas.getCompositeCell(col, row)!;
+    expect(tile).toMatchObject({ char: 'T', fg: [1, 2, 3], bg: [4, 5, 6], overlay: { char: '\uF61F', fg: [20, 30, 40] } });
+    const holder = makeSocketHolder();
+    const session = new MapEditSession('K0', canvas, origin, holder.createSocket);
+    try {
+        holder.socket.open();
+        ack(holder.socket, 0, 'K1');
+        canvas.setCell(col, row, { ...tile, overlay: { char: '\uF61F', fg: [40, 50, 60] } });
+        session.saveToServer();
+        expect(JSON.parse(holder.socket.sent[1])[1][2]).toEqual([
+            [0, 0, '\x1b[>63007;40;50;60+zT', [1, 2, 3], [4, 5, 6], []],
+        ]);
+    } finally {
+        session.dispose();
+    }
+});
+
 describe('loadMapPayload', () => {
+    it('includes rooms even when the terrain grid is empty', () => {
+        const state = makeCanvas();
+        const origin = loadMapPayload(state, { grid: [], rooms: [{ x: -4, y: 21 }] });
+        expect([origin.originX, origin.originY]).toEqual([-4, 21]);
+        expect(origin.roomCells).toEqual(new Set(['0,1']));
+    });
+
+    it('keeps a tall map inside storage when there is only room for part of the padding', () => {
+        const state = makeCanvas();
+        const origin = loadMapPayload(state, { grid: [[0, 0, 'A'], [0, 1400, 'B']] });
+        expect(origin.serverBounds.row + origin.serverBounds.h).toBe(state.height);
+        expect(state.getCompositeCell(0, origin.serverBounds.row)?.char).toBe('B');
+    });
+
+    it('saves background-only paint as a colored space', () => {
+        const state = makeCanvas();
+        const holder = makeSocketHolder();
+        const session = new MapEditSession('K0', state, { originX: 0, originY: 0 }, holder.createSocket);
+        try {
+            holder.socket.open();
+            ack(holder.socket, 0, 'K1');
+            state.setCell(0, 0, { char: '', fg: [204, 204, 204], bg: [10, 20, 30] });
+            session.saveToServer();
+            expect(JSON.parse(holder.socket.sent[1])[1][2][0]).toEqual([0, 0, ' ', [204, 204, 204], [10, 20, 30], []]);
+        } finally {
+            session.dispose();
+        }
+    });
     it('sizes the canvas to twice the grid bounds and places cells with 0,0 at the lower left', () => {
         const canvas = makeCanvas();
         const payload: MapEditPayload = {

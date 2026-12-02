@@ -5,11 +5,13 @@ import { CanvasState } from '../src/state/CanvasState';
 import { UndoStack } from '../src/state/UndoStack';
 import { cellEquals } from '../src/utils/colors';
 import { LineTool } from '../src/tools/LineTool';
+import { BrushTool } from '../src/tools/BrushTool';
+import { EraserTool } from '../src/tools/EraserTool';
 import { FillTool } from '../src/tools/FillTool';
 import { MoveTool } from '../src/tools/MoveTool';
 import { RotateTool } from '../src/tools/RotateTool';
 import { ToolContext } from '../src/tools/Tool';
-import { AppState } from '../src/types';
+import { AppState, Cell } from '../src/types';
 import { GridRenderer } from '../src/canvas/GridRenderer';
 import { AnsiExporter } from '../src/export/AnsiExporter';
 import { transformCharacter } from '../src/utils/transformMappings';
@@ -170,6 +172,23 @@ describe('no-op strokes do not push undo', () => {
     const ctx = makeCtx(state, { fillMode: 'brush' });
     new FillTool().onMouseDown(ctx, { x: 1, y: 1 });
     expect(ctx.undoStack.canUndo()).toBe(true);
+  });
+});
+
+describe('overlay drawing', () => {
+  it('brushes and erases only the overlay, with undo', () => {
+    const state = new CanvasState(3, 3);
+    const terrain = { char: 'X', fg: [4, 5, 6], bg: [1, 2, 3] } satisfies Cell;
+    state.setCell(1, 1, terrain);
+    const ctx = makeCtx(state, { drawOverlay: true, selectedChar: '\uF23A', fgColor: [11, 22, 33] });
+    ctx.undoStack.setCurrentState(state);
+    const point = { x: 1, y: 1 };
+    new BrushTool().onMouseDown(ctx, point);
+    expect(state.getCompositeCell(1, 1)).toMatchObject({ ...terrain, overlay: { char: '\uF23A', fg: [11, 22, 33] } });
+    new EraserTool().onMouseDown(ctx, point);
+    expect(state.getCompositeCell(1, 1)).toMatchObject(terrain);
+    expect(state.getCompositeCell(1, 1)?.overlay).toBeUndefined();
+    expect(ctx.undoStack.undo()?.getCompositeCell(1, 1)?.overlay?.char).toBe('\uF23A');
   });
 });
 

@@ -2,6 +2,7 @@ import { CanvasState } from '../state/CanvasState';
 import { UndoStack } from '../state/UndoStack';
 import { AppState, ViewportGrowth } from '../types';
 import { renderTextToAnsiLayer, buildTextBatch, applyTextRender } from '../utils/TextToANSI';
+import { makeOverlay } from '../utils/cellOverlay';
 import { ChafaConfig, DEFAULT_CHAFA_OPTIONS } from '../utils/chafaDefaults';
 import { CellMetrics } from '../utils/fontMetrics';
 import { GoogleFontPicker } from './GoogleFontPicker';
@@ -101,6 +102,7 @@ export class TextToolDialog {
             
             this.btnConfirm.disabled = true;
             this.btnConfirm.innerText = 'Converting...';
+            const drawOverlay = this.appState.drawOverlay;
 
             
             try {
@@ -117,11 +119,15 @@ export class TextToolDialog {
                 // map — old text and all — underneath the user.
                 const live = this.getCanvasState();
                 if (result) {
+                    const batch = buildTextBatch(result.cells, result.cols, result.rows, live.serverBounds);
                     applyTextRender(
                         live,
                         this.undoStack,
                         result.label,
-                        buildTextBatch(result.cells, result.cols, result.rows, live.serverBounds),
+                        drawOverlay ? batch.flatMap(item => {
+                            const overlay = makeOverlay(item.cell.char, item.cell.fg);
+                            return overlay ? [{ ...item, cell: { ...item.cell, char: '', bg: [-1, -1, -1], overlay } }] : [];
+                        }) : batch,
                         this.onViewportShifted ?? undefined,
                     );
                 }

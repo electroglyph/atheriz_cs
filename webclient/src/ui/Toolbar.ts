@@ -131,6 +131,13 @@ export class Toolbar {
     }
 
     private bindEvents() {
+        const overlayButton = document.querySelector<HTMLButtonElement>('#toggle-overlay');
+        overlayButton?.addEventListener('click', () => {
+            const enabled = this.appState.drawOverlay = !this.appState.drawOverlay;
+            overlayButton.setAttribute('aria-pressed', String(enabled));
+            overlayButton.classList.toggle('active', enabled);
+        });
+
         const tools = [
             { id: 'brush', btn: this.btnBrush },
             { id: 'erase', btn: this.btnErase },

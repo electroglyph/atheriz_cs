@@ -1,5 +1,10 @@
 export type Color = [number, number, number];
 
+export interface CellOverlay {
+  char: string;
+  fg: Color;
+}
+
 export interface Cell {
   char: string;
   fg: Color;
@@ -7,6 +12,7 @@ export interface Cell {
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;
+  overlay?: CellOverlay;
 }
 
 export type TypeStyle = "regular" | "bold" | "italic" | "underline";
@@ -29,6 +35,7 @@ export interface Layer {
 }
 
 export interface AppState {
+  drawOverlay?: boolean;
   activeToolId: string;
   rectMode: RectMode;
   ovalMode: OvalMode;

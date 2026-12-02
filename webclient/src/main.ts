@@ -113,7 +113,13 @@ async function initApp() {
     if (grant) {
         const payload = grant.payload as MapEditPayload;
         mapPayload = payload;
-        mapEditOrigin = loadMapPayload(canvasState, payload);
+        try {
+            mapEditOrigin = loadMapPayload(canvasState, payload);
+        } catch (error) {
+            if (!(error instanceof RangeError)) throw error;
+            alert(error.message);
+            return;
+        }
         mapEditSession = new MapEditSession(grant.key, canvasState, mapEditOrigin);
         roomCellSet = new Set(mapEditOrigin.roomCells);
         legendEntries = (payload.legend ?? []).map((e) => ({ ...e }));
@@ -1318,6 +1324,7 @@ async function initApp() {
                 for (let c = 0; c < state.width; c++) {
                     const cell = layer.cells[r][c];
                     cell.fg = applyColorAdjustments(cell.fg, opts);
+                    if (cell.overlay) cell.overlay.fg = applyColorAdjustments(cell.overlay.fg, opts);
                     if (cell.bg[0] !== -1) {
                         cell.bg = applyColorAdjustments(cell.bg, opts);
                     }
@@ -1326,6 +1333,7 @@ async function initApp() {
             if (layer.overflowCells) {
                 for (const [, cell] of layer.overflowCells.entries()) {
                     cell.fg = applyColorAdjustments(cell.fg, opts);
+                    if (cell.overlay) cell.overlay.fg = applyColorAdjustments(cell.overlay.fg, opts);
                     if (cell.bg[0] !== -1) {
                         cell.bg = applyColorAdjustments(cell.bg, opts);
                     }

@@ -73,7 +73,7 @@ export class RotateTool implements Tool {
                 // Skip empty cells (same emptiness rule as CanvasState.setCell:
                 // no char and a transparent bg), so rotating a selection that
                 // is already blank pushes no undo entry.
-                if (cell && ((cell.char && cell.char.trim() !== '') || cell.bg[0] !== -1)) {
+                if (cell && (cell.overlay || (cell.char && cell.char.trim() !== '') || cell.bg[0] !== -1)) {
                     targetCells.push({ col, row, originCell: cell });
                 }
             }
@@ -82,7 +82,7 @@ export class RotateTool implements Tool {
                 for (let col = 0; col < ctx.state.width; col++) {
                     const c = activeLayer.cells[row][col];
                     const isBlackBg = c.bg[0] === 0 && c.bg[1] === 0 && c.bg[2] === 0;
-                    const isEmpty = (!c.char || c.char.trim() === '') && (c.bg[0] === -1 || isBlackBg);
+                    const isEmpty = !c.overlay && (!c.char || c.char.trim() === '') && (c.bg[0] === -1 || isBlackBg);
                     if (!isEmpty) {
                         targetCells.push({ col, row, originCell: c });
                     }
@@ -154,7 +154,13 @@ export class RotateTool implements Tool {
             newTargetCells.push({
                 col: finalCol,
                 row: finalRow,
-                originCell: { ...tc.originCell, char: newChar }
+                originCell: {
+                    ...tc.originCell,
+                    char: newChar,
+                    ...(tc.originCell.overlay && {
+                        overlay: { ...tc.originCell.overlay, char: transformCharacter(tc.originCell.overlay.char, mode) },
+                    }),
+                }
             });
         }
 
@@ -218,7 +224,7 @@ export class RotateTool implements Tool {
                 for (let col = 0; col < ctx.state.width; col++) {
                     const c = activeLayer.cells[row][col];
                     const isBlackBg = c.bg[0] === 0 && c.bg[1] === 0 && c.bg[2] === 0;
-                    const isEmpty = (!c.char || c.char.trim() === '') && (c.bg[0] === -1 || isBlackBg);
+                    const isEmpty = !c.overlay && (!c.char || c.char.trim() === '') && (c.bg[0] === -1 || isBlackBg);
                     if (!isEmpty) {
                         this.movingCells.push({ col, row, originCell: c });
                     }

@@ -61,7 +61,7 @@ internal static class LiveGameModule
             return false;
         }
 
-        var context = new GamePluginLoadContext(path);
+        var context = new GamePluginLoadContext(path, shareHostDependencies: startup is not null);
         try
         {
             input.Position = 0;

@@ -1,3 +1,4 @@
+import { paintCell, previewPaintedCells } from './paint';
 import { Tool, ToolContext } from './Tool';
 import { Point, Cell, Color } from '../types';
 import { sampleGradient, lerpColor, cellEquals } from '../utils/colors';
@@ -55,7 +56,7 @@ export class GradientTool implements Tool {
     private renderPreview(ctx: ToolContext) {
         if (!this.anchor || !this.currentTarget) return;
         const updates = this.getGradientUpdates(ctx, this.anchor, this.currentTarget);
-        ctx.renderer.setPreview(updates);
+        previewPaintedCells(ctx, updates);
     }
 
     private getGradientUpdates(ctx: ToolContext, start: Point, end: Point): {col: number, row: number, cell: Cell}[] {
@@ -85,7 +86,7 @@ export class GradientTool implements Tool {
                 const hasChar = existingCell.char && existingCell.char.trim() !== '';
                 const hasBg = existingCell.bg && existingCell.bg[0] !== -1;
                 
-                if (!hasChar && !hasBg) {
+                if (!hasChar && !hasBg && !existingCell.overlay) {
                     continue;
                 }
                 
@@ -98,6 +99,11 @@ export class GradientTool implements Tool {
                 }
                 
                 const gColor = sampleGradient(stops, t);
+                if (ctx.appState.drawOverlay) {
+                    const char = existingCell.overlay?.char ?? ctx.appState.selectedChar;
+                    updates.push({ col: c, row: r, cell: paintCell(ctx, c, r, { ...existingCell, char, fg: gColor }) });
+                    continue;
+                }
                 
                 const fgLum = luminance(existingCell.fg);
                 const bgLum = hasBg ? luminance(existingCell.bg) : -1;
@@ -105,9 +111,7 @@ export class GradientTool implements Tool {
                 const inkLum = inkIsBg ? bgLum : fgLum;
                 
                 const newCell: Cell = {
-                    char: existingCell.char,
-                    fg: existingCell.fg,
-                    bg: existingCell.bg
+                    ...existingCell,
                 };
                 
                 if (target === 'both') {

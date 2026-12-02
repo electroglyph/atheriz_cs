@@ -1,9 +1,12 @@
-import { Cell, Color } from '../types';
+import { Cell, CellOverlay, Color } from '../types';
 import { CanvasState } from '../state/CanvasState';
 import { Terminal } from '@xterm/headless';
 import { COMPOSITE_PLAYBACK_MARKER, LAYER_BOUNDARY_MARKER } from '../export/AnsiExporter';
+import { CELL_OVERLAY, columnWidth, parseOverlay } from './cellOverlay';
 
 interface XtermCell {
+    // The overlay fork exposes this on buffer cells alongside the base glyph.
+    overlay?: { codePoint: number; rgb: number };
     isFgRGB(): boolean;
     isBgRGB(): boolean;
     getFgColor(): number;
@@ -57,7 +60,7 @@ function ansi256ToRgb(idx: number): Color {
         const c = (v: number) => v === 0 ? 0 : 55 + v * 40;
         return [c(r), c(g), c(b)];
     }
-    const v = Math.min(255, Math.round((idx - 232) * (255 / 23)));
+    const v = Math.min(255, 8 + 10 * (idx - 232));
     return [v, v, v];
 }
 
@@ -80,13 +83,16 @@ export function detectAnsiDimensions(ansiString: string): { width: number; heigh
     }
 
     // Fallback: strip ANSI escapes and measure the plain-text content
-    const stripped = ansiString.replace(/\x1b\[[\d;]*[a-zA-Z]/g, '');
+    const stripped = stripAnsi(ansiString);
     const rawLines = stripped.split(/\r?\n/);
     while (rawLines.length > 1 && rawLines[rawLines.length - 1] === '') rawLines.pop();
-    const lines = rawLines;
-    const height = Math.max(1, lines.length);
-    const width = Math.max(1, ...lines.map(l => l.length));
-    return { width, height };
+    let width = 1;
+    for (const line of rawLines) {
+        let columns = 0;
+        for (const glyph of line) columns += columnWidth(glyph);
+        width = Math.max(width, columns);
+    }
+    return { width: clampAnsiDim(width), height: clampAnsiDim(rawLines.length) };
 }
 
 export const DEFAULT_FG: Color = [204, 204, 204];
@@ -278,6 +284,11 @@ export function encodeDescRuns(runs: DescRun[]): string {
  * them, so those attributes cannot round-trip.
  */
 export function parseAnsiSymbol(symbol: string): Cell {
+    let overlay: CellOverlay | undefined;
+    symbol = symbol.replace(CELL_OVERLAY, (_, code: string, red: string, green: string, blue: string) => {
+        overlay = parseOverlay(Number(code), [Number(red), Number(green), Number(blue)]) ?? overlay;
+        return '';
+    });
     let fg: Color = [...DEFAULT_FG];
     let bg: Color = [...TRANSPARENT];
     let bold: boolean | undefined;
@@ -370,7 +381,13 @@ export function parseAnsiSymbol(symbol: string): Cell {
         }
     }
 
-    return { char, fg: cellFg, bg: cellBg, bold: cellBold, italic: cellItalic, underline: cellUnderline };
+    return { char, fg: cellFg, bg: cellBg, bold: cellBold, italic: cellItalic, underline: cellUnderline, ...(overlay && { overlay }) };
+}
+
+function readTerminalOverlay(cell: XtermCell): CellOverlay | undefined {
+    if (!cell.overlay) return;
+    const { codePoint, rgb } = cell.overlay;
+    return { char: String.fromCodePoint(codePoint), fg: [(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255] };
 }
 
 export async function parseAnsiToCells(ansiString: string, canvasWidth: number, canvasHeight?: number): Promise<Cell[]> {
@@ -379,7 +396,7 @@ export async function parseAnsiToCells(ansiString: string, canvasWidth: number, 
     // detectAnsiDimensions.
     const safeWidth = clampAnsiDim(canvasWidth);
     const rows = canvasHeight === undefined
-        ? Math.max(1, Math.ceil(ansiString.length / safeWidth))
+        ? clampAnsiDim(Math.ceil(ansiString.length / safeWidth))
         : clampAnsiDim(canvasHeight);
     const term = new Terminal({ cols: safeWidth, rows, scrollback: 0, allowProposedApi: true });
     try {
@@ -399,6 +416,7 @@ export async function parseAnsiToCells(ansiString: string, canvasWidth: number, 
                     continue;
                 }
                 const ch = c.getChars();
+                const overlay = readTerminalOverlay(c);
                 const { fg, bg } = extractCellColors(c);
                 cells.push({
                     char: ch === ' ' ? '' : ch,
@@ -407,6 +425,7 @@ export async function parseAnsiToCells(ansiString: string, canvasWidth: number, 
                     bold: !!c.isBold() || undefined,
                     italic: !!c.isItalic() || undefined,
                     underline: !!c.isUnderline() || undefined,
+                    ...(overlay && { overlay }),
                 });
             }
         }
@@ -455,6 +474,7 @@ export async function parseAnsiToState(ansiString: string, width: number, height
                     const c = line?.getCell(x, nullCell);
                     if (!c) continue;
                     const ch = c.getChars();
+                    const overlay = readTerminalOverlay(c);
                     const { fg, bg: rawBg } = extractCellColors(c);
                     const bg = c.isBgDefault() ? [...defaultBg] as Color : rawBg;
                     layer.cells[y][x] = {
@@ -464,6 +484,7 @@ export async function parseAnsiToState(ansiString: string, width: number, height
                         bold: !!c.isBold() || undefined,
                         italic: !!c.isItalic() || undefined,
                         underline: !!c.isUnderline() || undefined,
+                        ...(overlay && { overlay }),
                     };
                 }
             }

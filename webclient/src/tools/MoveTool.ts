@@ -28,7 +28,7 @@ export class MoveTool implements Tool {
                 const cell = ctx.state.getCell(col, row);
                 const originCell = cell
                     ? {
-                        char: cell.char,
+                        ...cell,
                         fg: [...cell.fg] as [number, number, number],
                         bg: [...cell.bg] as [number, number, number],
                         bold: cell.bold,
@@ -44,10 +44,10 @@ export class MoveTool implements Tool {
                 for (let col = 0; col < ctx.state.width; col++) {
                     const c = activeLayer.cells[row][col];
                     const isBlackBg = c.bg[0] === 0 && c.bg[1] === 0 && c.bg[2] === 0;
-                    const isEmpty = (!c.char || c.char.trim() === '') && (c.bg[0] === -1 || isBlackBg);
+                    const isEmpty = !c.overlay && (!c.char || c.char.trim() === '') && (c.bg[0] === -1 || isBlackBg);
                     if (!isEmpty) {
                         const originCell = { 
-                            char: c.char, fg: [...c.fg] as [number, number, number], bg: [...c.bg] as [number, number, number],
+                            ...c, fg: [...c.fg] as [number, number, number], bg: [...c.bg] as [number, number, number],
                             bold: c.bold, italic: c.italic, underline: c.underline
                         };
                         this.movingCells.push({ col, row, originCell });
@@ -61,7 +61,7 @@ export class MoveTool implements Tool {
                       const col = parsed.col;
                       const row = parsed.row;
                       const originCell = { 
-                         char: c.char, fg: [...c.fg] as [number, number, number], bg: [...c.bg] as [number, number, number],
+                         ...c, fg: [...c.fg] as [number, number, number], bg: [...c.bg] as [number, number, number],
                          bold: c.bold, italic: c.italic, underline: c.underline
                      };
                      this.movingCells.push({ col, row, originCell });

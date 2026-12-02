@@ -1,5 +1,6 @@
 import { MapBackground, MapLegendEntry, MapPayload } from './types';
 import { Color } from '../types';
+import { CELL_OVERLAY, columnWidth } from '../utils/cellOverlay';
 import { parseDescRuns } from '../utils/ansiParser';
 import { DEFAULT_TEXT_COLOR, DEFAULT_TEXT_RESET, stripAnsiBroad, stripNonSgrAnsi } from './text';
 
@@ -31,6 +32,24 @@ interface LegendLine {
 export function renderMap(payload: MapPayload, columns: number, rows: number): string {
     if (columns <= 0 || rows <= 0) return '';
     const lines = payload.map.split(/\r?\n/);
+    const terrainOverlays: { position: [number, number]; symbol: MapSymbol }[] = [];
+    for (const [y, line] of lines.entries()) {
+        let x = 0;
+        let previousEnd = 0;
+        lines[y] = line.replace(CELL_OVERLAY, (marker, code, red, green, blue, offset: number) => {
+            // An inline marker refers to the next terrain glyph in the row.
+            x += logicalLength(line.slice(previousEnd, offset));
+            previousEnd = offset + marker.length;
+            const point = Number(code);
+            const fg: Color = [Number(red), Number(green), Number(blue)];
+            if (point > 0x10ffff || fg.some(channel => channel > 255)) return '';
+            const glyph = String.fromCodePoint(point);
+            if (columnWidth(glyph) === 1 && !/^\p{Surrogate}$/u.test(glyph)) {
+                terrainOverlays.push({ position: [x, y], symbol: { glyph, fg, bg: null } });
+            }
+            return '';
+        });
+    }
     applyBackground(lines, payload);
 
     const processedLegend = processLegend(payload.legend ?? [], columns);
@@ -87,6 +106,7 @@ export function renderMap(payload: MapPayload, columns: number, rows: number): s
         if (column < 0 || column >= columns) return;
         overlays.push(overlayCommand(mapStartRow + y - yStart, mapStartColumn + column, symbol));
     };
+    for (const { position, symbol } of terrainOverlays) place(position, symbol);
     for (const entry of processedLegend) {
         if (entry.coords) place(relativePosition(entry.coords, payload), entry);
     }
@@ -382,18 +402,6 @@ function logicalLength(value: string): number {
     return [...value.replace(ANSI, '')].length;
 }
 
-function columnWidth(glyph: string): number {
-    if (/^[\p{Mark}\p{Control}\p{Format}]$/u.test(glyph)) return 0;
-    const code = glyph.codePointAt(0)!;
-    // East Asian wide and fullwidth characters occupy two terminal cells.
-    if (code >= 0x1100 && (code <= 0x115f || code === 0x2329 || code === 0x232a
-        || (code >= 0x2e80 && code <= 0xa4cf && code !== 0x303f)
-        || (code >= 0xac00 && code <= 0xd7a3) || (code >= 0xf900 && code <= 0xfaff)
-        || (code >= 0xfe10 && code <= 0xfe19) || (code >= 0xfe30 && code <= 0xfe6f)
-        || (code >= 0xff00 && code <= 0xff60) || (code >= 0xffe0 && code <= 0xffe6)
-        || (code >= 0x20000 && code <= 0x3fffd))) return 2;
-    return 1;
-}
 
 function displayRawIndex(value: string, target: number, roundUp: boolean): number {
     let column = 0;

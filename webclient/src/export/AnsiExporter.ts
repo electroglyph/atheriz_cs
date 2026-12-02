@@ -1,5 +1,6 @@
 import { CanvasState } from '../state/CanvasState';
 import { Color } from '../types';
+import { positionedOverlay } from '../utils/cellOverlay';
 
 // This sequence is used as a layer boundary marker in .ans files.
 // Save-cursor x3 + Restore-cursor x3 is a no-op in any standard terminal,
@@ -53,6 +54,8 @@ export class AnsiExporter {
         let currentFg: Color | null = null;
         let currentBg: Color | null = null;
         let currentStyle = { bold: false, italic: false, underline: false };
+        const backgroundOverlays: string[] = [];
+        const overlayPositions = new Set<number>();
 
         for (let r = 0; r < height; r++) {
             out += `\x1b[${r + 1};1H`;
@@ -79,8 +82,13 @@ export class AnsiExporter {
                 currentStyle = emitStyle(bgHidden ? {} : cell, currentStyle);
 
                 out += char;
+                if (!bgHidden && cell.overlay) {
+                    backgroundOverlays.push(positionedOverlay(c, r, cell.overlay));
+                    overlayPositions.add(r * width + c);
+                }
             }
         }
+        out += backgroundOverlays.join('');
 
         // Overlay Layers: Exported sparsely.
         // To minimize file size and avoid overwriting lower layers unnecessarily,
@@ -95,7 +103,7 @@ export class AnsiExporter {
             for (let r = 0; r < height && !hasContent; r++) {
                 for (let c = 0; c < width; c++) {
                     const cell = layer.cells[r + b.row][c + b.col];
-                    if ((cell.char && cell.char.trim() !== '') || cell.bg[0] !== -1) {
+                    if (cell.overlay || (cell.char && cell.char.trim() !== '') || cell.bg[0] !== -1) {
                         hasContent = true;
                         break;
                     }
@@ -105,10 +113,15 @@ export class AnsiExporter {
             out += LAYER_BOUNDARY_MARKER + '\x1b[0m';
 
             currentStyle = { bold: false, italic: false, underline: false };
+            const layerOverlays: string[] = [];
 
             for (let r = 0; r < height; r++) {
                 for (let c = 0; c < width; c++) {
                     const cell = layer.cells[r + b.row][c + b.col];
+                    if (cell.overlay) {
+                        layerOverlays.push(positionedOverlay(c, r, cell.overlay));
+                        overlayPositions.add(r * width + c);
+                    }
 
                     const hasChar = cell.char && cell.char.trim() !== '';
                     const hasBg = cell.bg[0] !== -1;
@@ -132,13 +145,14 @@ export class AnsiExporter {
                     out += char;
                 }
             }
+            out += layerOverlays.join('');
         }
 
         // Trailing-newline convention (pinned): the export ends with a bare
         // reset and NO trailing newline, matching buildCompositeAnsiPreview.
         // detectAnsiDimensions already ignores trailing blank lines, so files
         // saved either way still measure identically.
-        if (corrections.size > 0) {
+        if (corrections.size > 0 || overlayPositions.size > 0) {
             out += COMPOSITE_PLAYBACK_MARKER;
             for (const index of corrections) {
                 const r = Math.floor(index / width);
@@ -148,6 +162,12 @@ export class AnsiExporter {
                 out += `\x1b[${r + 1};${c + 1}H\x1b[0;38;2;${cell.fg.join(';')};48;2;${cell.bg.join(';')}m`;
                 emitStyle(cell, { bold: false, italic: false, underline: false });
                 out += cell.char || ' ';
+            }
+            // Normal terminal writes clear overlays, so replay the visible overlays last.
+            for (const index of overlayPositions) {
+                const r = Math.floor(index / width), c = index % width;
+                const overlay = state.getCompositeCell(c + b.col, r + b.row)?.overlay;
+                if (overlay) out += positionedOverlay(c, r, overlay);
             }
         }
         out += `\x1b[0m`;

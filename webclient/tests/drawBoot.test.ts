@@ -63,9 +63,11 @@ const EXTRA_IDS = [
     'move-denied-modal-message', 'move-denied-modal-ok', 'map-error-modal',
     'map-error-modal-message', 'map-error-modal-ok', 'confirm-modal',
     'confirm-modal-message', 'confirm-modal-ok', 'confirm-modal-cancel',
+    'toggle-overlay',
 ];
 
 function tagFor(id: string): string {
+    if (id === 'toggle-overlay') return 'button';
     if (id === 'text-tool-input') return 'textarea';
     if (id === 'text-tool-preview') return 'canvas';
     if (id.includes('upload')) return 'input';
@@ -145,6 +147,36 @@ describe('draw boot wiring', () => {
         // Scrolled so the state origin shows with a 3-cell margin.
         expect(scroller.scrollLeft).toBe(128 * 11 - 3 * 11);
         expect(scroller.scrollTop).toBe(128 * 22 - 3 * 22);
+    });
+
+    it('wires Toggle Overlay to actual brush strokes on the canvas', async () => {
+        await bootDrawApp();
+        const { BrushTool } = await import('../src/tools/BrushTool');
+        const brushDown = vi.spyOn(BrushTool.prototype, 'onMouseDown');
+        const canvas = document.getElementById('main-canvas') as HTMLCanvasElement;
+        vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({
+            left: 0, top: 0, right: canvas.width, bottom: canvas.height,
+            width: canvas.width, height: canvas.height, x: 0, y: 0, toJSON: () => ({}),
+        } as DOMRect);
+        const toggle = document.getElementById('toggle-overlay') as HTMLButtonElement;
+        const clickTile = (col: number) => {
+            const coords = { button: 0, clientX: (128 + col) * 11 + 2, clientY: 128 * 22 + 2 };
+            canvas.dispatchEvent(new MouseEvent('mousedown', coords));
+            window.dispatchEvent(new MouseEvent('mouseup', coords));
+        };
+
+        toggle.click();
+        expect(toggle.getAttribute('aria-pressed')).toBe('true');
+        clickTile(1);
+        const [context, point] = brushDown.mock.calls[0];
+        expect(context.state.getCell(point.x, point.y)).toMatchObject({ char: '', overlay: { char: '█' } });
+
+        toggle.click();
+        expect(toggle.getAttribute('aria-pressed')).toBe('false');
+        clickTile(2);
+        const [, normalPoint] = brushDown.mock.calls[1];
+        expect(context.state.getCell(normalPoint.x, normalPoint.y)).toMatchObject({ char: '█' });
+        expect(context.state.getCell(normalPoint.x, normalPoint.y)?.overlay).toBeUndefined();
     });
 
     it('a rect dragged past storage grows it and mirrors the expanded grid', async () => {        await bootDrawApp();

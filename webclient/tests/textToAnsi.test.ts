@@ -109,6 +109,15 @@ describe('buildTextBatch centers cells on the server grid and skips blanks', () 
 });
 
 describe('applyTextRender layers the batch onto the given state', () => {
+  it('shifts earlier placements when a later row grows storage to the left', () => {
+    const state = new CanvasState(10, 10);
+    applyTextRender(state, null, 'Text', [
+      { col: 0, row: 0, cell: textCell('A') },
+      { col: -2, row: 1, cell: textCell('B') },
+    ]);
+    expect(state.getCompositeCell(2, 0)?.char).toBe('A');
+    expect(state.getCompositeCell(0, 1)?.char).toBe('B');
+  });
   it('pushes undo, adds a layer, and applies the batch', () => {
     const state = new CanvasState(60, 20);
     const undo = new UndoStack();

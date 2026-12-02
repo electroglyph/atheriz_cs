@@ -14,23 +14,28 @@ import {
 const METRICS = { width: 8, height: 16, font: '16px monospace', advance: 8 };
 
 function makeProbedCanvas() {
-    const record = { rects: [], fills: [], lines: [], transforms: [] };
+    const record = { rects: [], fills: [], lines: [], transforms: [], text: [], clips: [] };
     let pen = null;
+    let rect;
+    let font;
+    let fillStyle;
     const ctx = {
         setTransform: (...a) => { record.transforms.push(a); },
         fillRect: (...a) => { record.fills.push(a); },
         strokeRect: (...a) => { record.rects.push(a); },
         clearRect: () => {},
-        fillText: () => {},
+        fillText: (...args) => { record.text.push({ args, font, fillStyle }); },
         fill: () => {},
         stroke: () => {},
         beginPath: () => {},
+        rect: (...args) => { rect = args; },
+        clip: () => { record.clips.push(rect); },
         moveTo: (x, y) => { pen = [x, y]; },
         lineTo: (x, y) => { if (pen) record.lines.push([...pen, x, y]); pen = [x, y]; },
         save: () => {},
         restore: () => {},
-        set font(v) {},
-        set fillStyle(v) {},
+        set font(v) { font = v; },
+        set fillStyle(v) { fillStyle = v; },
         set strokeStyle(v) {},
         set lineWidth(v) {},
         set globalAlpha(v) {},
@@ -40,6 +45,23 @@ function makeProbedCanvas() {
     const canvas = { width: 0, height: 0, style: {}, getContext: () => ctx };
     return { record, canvas };
 }
+
+it('renders overlay glyphs over their base tile with cell clipping and the selected font', () => {
+    const state = new CanvasState(2, 1);
+    const cell = { char: 'T', fg: [20, 30, 40], bg: [0, 0, 0] };
+    state.setCell(1, 0, cell);
+    const { renderer, record } = makeRenderer(state);
+    record.text.length = 0;
+    renderer.setPreview([{
+        col: 1, row: 0, overlayOnly: true,
+        cell: { ...cell, overlay: { char: '\uF61F', fg: [90, 80, 70] } },
+    }]);
+    expect(record.text).toEqual([
+        { args: ['T', 12, 8], font: '16px monospace', fillStyle: 'rgb(20,30,40)' },
+        { args: ['\uF61F', 12, 8, 8], font: '16px monospace', fillStyle: 'rgba(90,80,70,0.7)' },
+    ]);
+    expect(record.clips).toEqual([[8, 0, 8, 16]]);
+});
 
 function makeRenderer(state, dpr = 1) {
     const { record, canvas } = makeProbedCanvas();

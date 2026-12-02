@@ -1,3 +1,4 @@
+import { paintCell, previewPaint } from './paint';
 import { Tool, ToolContext } from './Tool';
 import { Point, Cell } from '../types';
 import { getLinePoints } from '../utils/geometry';
@@ -32,7 +33,7 @@ export class EraserTool implements Tool {
             return;
         }
 
-        const eraserCell = this.getEraserCell(ctx);
+        const eraserCell = paintCell(ctx, at.x, at.y, this.getEraserCell(ctx));
         const current = ctx.state.getCell(at.x, at.y);
         if (!current || !cellEquals(current, eraserCell)) {
             if (!this.undoPushed) {
@@ -46,7 +47,7 @@ export class EraserTool implements Tool {
 
     onDrag(ctx: ToolContext, from: Point, to: Point): void {
         const points = getLinePoints(from, to);
-        const cellData = this.getEraserCell(ctx);
+        const ink = this.getEraserCell(ctx);
         const updates: {col: number, row: number, cell: Cell}[] = [];
 
         // Grow once for the whole stroke so the line stays continuous, then
@@ -65,6 +66,7 @@ export class EraserTool implements Tool {
             // Drop only 2048-capped points instead of clipping at the edge.
             if (cap.dropped.has(key)) continue;
 
+            const cellData = paintCell(ctx, sx, sy, ink);
             const current = ctx.state.getCell(sx, sy);
             if (!current || !cellEquals(current, cellData)) {
                 updates.push({ col: sx, row: sy, cell: cellData });
@@ -86,7 +88,7 @@ export class EraserTool implements Tool {
 
     onHover(ctx: ToolContext, cell: Point): void {
         // Preview cell will be drawn black
-        ctx.renderer.setPreview([{
+        previewPaint(ctx, [{
             col: cell.x,
             row: cell.y,
             cell: this.getEraserCell(ctx)

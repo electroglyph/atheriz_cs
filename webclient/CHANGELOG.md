@@ -3,12 +3,23 @@
 Webclient (`webclient/`) release notes, split out from the engine `CHANGELOG.md`
 2026-09-25. Versioning follows `webclient/package.json`.
 
+## Unreleased
+
+- Maps can draw colored terrain overlays that stay aligned when the map is cropped.
+
 ## [1.12.4] - 2026-12-02
 
 - The map and its highlights stay visible across disconnects until the next session receives a fresh map.
 
 ## [1.12.3] - 2026-11-29
 
+- Toggle Overlay is the first toolbar button. Overlay glyphs stay inside their cells and use the selected font in Draw and its terminal preview.
+
+- Draw preserves background-only paint on server saves, opens room-only and tall maps at the correct coordinates, and reports maps beyond its canvas limit.
+- Text placement follows canvas growth. Color adjustments include overlays, and ANSI imports correct indexed grayscale colors and measure plain text in terminal columns.
+
+- Atheriz Draw can load, paint, and save colored cell overlays in maps and ANSI files. Use Toggle Overlay to paint over existing terrain.
+- ANSI imports preserve the final visible overlays after characters are overwritten or overlays are cleared, including in the last column.
 - Webclient builds follow the xterm.js overlay branch for colored cell overlays and improved square-font rendering at fractional display scales.
 - Player and legend markers use colored overlays in the map pane, keeping the terrain glyphs and path highlights visible beneath them.
 - Saving after undo, redo, or a local canvas replacement sends the changes to the server. Room edit history follows its own undo entries when older entries expire.

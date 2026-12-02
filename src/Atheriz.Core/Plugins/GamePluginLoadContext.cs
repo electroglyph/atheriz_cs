@@ -13,11 +13,13 @@ namespace Atheriz.Core.Plugins;
 internal sealed class GamePluginLoadContext : AssemblyLoadContext
 {
     private readonly AssemblyDependencyResolver _resolver;
+    private readonly bool _shareHostDependencies;
 
-    public GamePluginLoadContext(string pluginPath)
+    public GamePluginLoadContext(string pluginPath, bool shareHostDependencies = false)
         : base($"game-{Guid.NewGuid():N}", isCollectible: true)
     {
         ArgumentException.ThrowIfNullOrEmpty(pluginPath);
+        _shareHostDependencies = shareHostDependencies;
         // Resolver stays bound to the REAL path (its deps.json + probing
         // directory): the per-generation copy shares the directory but has
         // no deps.json of its own, so resolving through the copy's name
@@ -30,6 +32,14 @@ internal sealed class GamePluginLoadContext : AssemblyLoadContext
         if (assemblyName.Name is "Atheriz.Server" or "Atheriz.GameTemplate") return null;
         if (assemblyName.Name is not null && PluginReloader.IsExcludedAssembly($"{assemblyName.Name}.dll"))
             return null;
+        if (_shareHostDependencies)
+        {
+            // The typed host already owns the original game and its dependencies.
+            // Use those same types for live fields that hold native resources.
+            try { return Default.LoadFromAssemblyName(assemblyName); }
+            catch (FileNotFoundException) { }
+            catch (FileLoadException) { }
+        }
         string? path;
         try { path = _resolver.ResolveAssemblyToPath(assemblyName); }
         catch { return null; }

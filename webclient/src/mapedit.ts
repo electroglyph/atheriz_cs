@@ -2,6 +2,7 @@ import { WebSocketConnection, WebSocketLike } from './webclient/connection';
 import { ConnectionState, WireMessage } from './webclient/types';
 import { CanvasState } from './state/CanvasState';
 import { Cell, Color, ServerBounds } from './types';
+import { overlayEscape } from './utils/cellOverlay';
 import { EditorSettings } from './editorSettings';
 import { parseAnsiSymbol, stripAnsi, wrapLegendSymbol, DEFAULT_FG, TRANSPARENT } from './utils/ansiParser';
 
@@ -143,16 +144,16 @@ export function chunkEditOps(ops: MapEditOp[]): MapEditOp[][] {
 }
 
 export function loadMapPayload(canvas: CanvasState, payload: MapEditPayload): MapEditOrigin {
-    if (payload.grid.length === 0) {
+    if (payload.grid.length === 0 && !payload.rooms?.length) {
         canvas.resize(1, 1);
         const bounds = { col: 0, row: 0, w: 1, h: 1 };
         canvas.setServerBounds(bounds);
         return { originX: 0, originY: 0, roomCells: new Set(), rooms: payload.rooms ?? [], serverBounds: bounds };
     }
-    let minX = payload.grid[0][0];
-    let minY = payload.grid[0][1];
-    let maxX = minX;
-    let maxY = minY;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
     for (const [x, y] of payload.grid) {
         minX = Math.min(minX, x);
         minY = Math.min(minY, y);
@@ -167,6 +168,9 @@ export function loadMapPayload(canvas: CanvasState, payload: MapEditPayload): Ma
     }
     const mapWidth = Math.max(1, maxX - minX + 1);
     const mapHeight = Math.max(1, maxY - minY + 1);
+    if (Math.max(mapWidth, mapHeight) > CanvasState.MAX_DIMENSION) {
+        throw new RangeError(`Map dimensions ${mapWidth} × ${mapHeight} exceed the editor limit of ${CanvasState.MAX_DIMENSION} per side.`);
+    }
     canvas.resize(mapWidth * 2, mapHeight * 2);
     const toRow = (y: number) => canvas.height - 1 - (y - minY);
     const batch: { col: number; row: number; cell: Cell }[] = [];
@@ -181,7 +185,7 @@ export function loadMapPayload(canvas: CanvasState, payload: MapEditPayload): Ma
     }
     // Violet server-grid rect: the content bbox in viewport coords
     // (cols 0..mapW-1, rows mapH..2mapH-1).
-    const serverBounds = { col: 0, row: mapHeight, w: mapWidth, h: mapHeight };
+    const serverBounds = { col: 0, row: canvas.height - mapHeight, w: mapWidth, h: mapHeight };
     canvas.setServerBounds(serverBounds);
     return { originX: minX, originY: minY, roomCells, rooms: payload.rooms ?? [], serverBounds };
 }
@@ -203,6 +207,13 @@ export function logRoomData(payload: MapEditPayload): void {
     }
 }
 
+function mapCellSymbol(cell: Cell | null): string {
+    if (!cell) return '';
+    if (cell.overlay) return overlayEscape(cell.overlay) + (cell.char || ' ');
+    if (cell.char) return cell.char;
+    return cell.bg.some(channel => channel > 0) || cell.underline ? ' ' : '';
+}
+
 function serializeCell(cell: Cell | null): string {
     if (!cell) return '';
     return [
@@ -212,6 +223,7 @@ function serializeCell(cell: Cell | null): string {
         cell.bold ?? false,
         cell.italic ?? false,
         cell.underline ?? false,
+        cell.overlay ? overlayEscape(cell.overlay) : '',
     ].join('|');
 }
 
@@ -555,7 +567,7 @@ export class MapEditSession {
                 const { x, y } = this.toWorld(col, row);
                 const key = `${x},${y}`;
                 this.baseline.set(key, serializeCell(composite));
-                if (composite?.char) this.nonEmptyBaseline.add(key);
+                if (mapCellSymbol(composite)) this.nonEmptyBaseline.add(key);
             }
         }
     }
@@ -573,16 +585,17 @@ export class MapEditSession {
                 seen.add(key);
                 const serialized = serializeCell(composite);
                 if (this.baseline.get(key) !== serialized) {
+                    const symbol = mapCellSymbol(composite);
                     cells.push([
                         x,
                         y,
-                        composite?.char ?? '',
+                        symbol,
                         composite ? [...composite.fg] : [204, 204, 204],
                         composite ? [...composite.bg] : [0, 0, 0],
                         cellAttrs(composite),
                     ]);
                     this.baseline.set(key, serialized);
-                    if (composite?.char) this.nonEmptyBaseline.add(key);
+                    if (symbol) this.nonEmptyBaseline.add(key);
                     else this.nonEmptyBaseline.delete(key);
                 }
             }

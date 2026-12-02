@@ -2,9 +2,37 @@ import { Terminal } from '@xterm/headless';
 import { describe, expect, it } from 'vitest';
 import { CanvasState } from '../src/state/CanvasState';
 import { AnsiExporter } from '../src/export/AnsiExporter';
-import { detectAnsiDimensions, parseAnsiToState } from '../src/utils/ansiParser';
+import { detectAnsiDimensions, parseAnsiToCells, parseAnsiToState } from '../src/utils/ansiParser';
+import { buildCompositeAnsiPreview } from '../src/export/AnsiPreview';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+
+it('imports the final xterm overlays after overwrites, clears and a last-column write', async () => {
+    const mark = '\x1b[>63007;20;30;40+z';
+    const input = 'ABC' + mark + '\x1b[1;1H' + mark + 'X\x1b[1;2H' + mark + '\x1b[>0+z';
+    const flat = await parseAnsiToCells(input, 3, 1);
+    const layered = await parseAnsiToState(input, 3, 1);
+    for (const cells of [flat, layered.layers[0].cells[0]]) {
+        expect(cells.map(cell => cell.char)).toEqual(['X', 'B', 'C']);
+        expect(cells.map(cell => cell.overlay)).toEqual([undefined, undefined, { char: '\uF61F', fg: [20, 30, 40] }]);
+    }
+});
+
+it('round-trips cell overlays in an overlay-only layer and places them after the preview terrain', async () => {
+    const state = new CanvasState(3, 2);
+    state.setCell(2, 1, { char: 'T', fg: [1, 2, 3], bg: [4, 5, 6] });
+    state.addLayer('Marks', false);
+    state.activeLayerIndex = 1;
+    const overlay = { char: '\uF61F', fg: [20, 30, 40] as [number, number, number] };
+    state.setCell(2, 1, { char: '', fg: [204, 204, 204], bg: [-1, -1, -1], overlay });
+    const preview = buildCompositeAnsiPreview(state);
+    expect(preview.indexOf('T')).toBeLessThan(preview.indexOf('\x1b[2;3H\x1b[>63007;20;30;40+z'));
+    const previewCells = await parseAnsiToCells(preview, 3, 2);
+    expect(previewCells[5]).toMatchObject({ char: 'T', bg: [4, 5, 6], overlay });
+    const loaded = await parseAnsiToState(AnsiExporter.export(state), 3, 2);
+    expect(loaded.layers[1].cells[1][2]).toMatchObject({ char: '', bg: [-1, -1, -1], overlay });
+    expect(loaded.getCompositeCell(2, 1)).toMatchObject({ char: 'T', bg: [4, 5, 6], overlay });
+});
 
 describe('canvas state cloning with overflow cells', () => {
     it('deep clones overflow cell objects', () => {

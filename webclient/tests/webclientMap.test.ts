@@ -90,6 +90,31 @@ describe('webclient map renderer', () => {
         }
     });
 
+    it('places terrain overlays after cropping and gives player and room markers priority', async () => {
+        const term = new Terminal({ cols: 5, rows: 3, allowProposedApi: true });
+        const flower = '\x1b[>62010;230;200;130+z';
+        try {
+            await writeMap(term, {
+                map: `${flower}界${flower}a${flower}b${flower}cde${flower}fg`,
+                pos: [2, 0],
+                symbol: '@',
+                min_x: 10,
+                max_y: 0,
+                show_legend: false,
+                legend: [{ symbol: 'R', desc: 'Room', coords: [11, 0] }],
+            });
+            const row = term.buffer.active.getLine(1)!;
+            expect(row.translateToString()).toBe(' abcd');
+            expect((row.getCell(0) as OverlayCell).overlay).toBeUndefined();
+            expect((row.getCell(1) as OverlayCell).overlay?.codePoint).toBe(82);
+            expect((row.getCell(2) as OverlayCell).overlay?.codePoint).toBe(64);
+            expect((row.getCell(3) as OverlayCell).overlay).toEqual({ codePoint: 0xf23a, rgb: 0xe6c882 });
+            expect((row.getCell(4) as OverlayCell).overlay).toBeUndefined();
+        } finally {
+            term.dispose();
+        }
+    });
+
     it('crops a large map around the player without dropping ANSI state', () => {
         const output = renderMap({
             map: '\x1b[31m0123456789\x1b[0m',

@@ -1,4 +1,4 @@
-import { Cell, Layer, ServerBounds, ViewportGrowth } from '../types';
+import { Cell, CellOverlay, Layer, ServerBounds, ViewportGrowth } from '../types';
 import { parseCellKey } from '../utils/cellKeys';
 
 function cloneCell(cell: Cell): Cell {
@@ -9,6 +9,7 @@ function cloneCell(cell: Cell): Cell {
         bold: cell.bold,
         italic: cell.italic,
         underline: cell.underline,
+        ...(cell.overlay && { overlay: { char: cell.overlay.char, fg: [...cell.overlay.fg] } }),
     };
 }
 
@@ -48,8 +49,8 @@ export class CanvasState {
             throw new RangeError(
                 `CanvasState serverBounds must be finite numbers, got ${JSON.stringify(rect)}`);
         }
-        const col = Math.max(0, Math.floor(rect.col));
-        const row = Math.max(0, Math.floor(rect.row));
+        const col = Math.max(0, Math.min(this.width - 1, Math.floor(rect.col)));
+        const row = Math.max(0, Math.min(this.height - 1, Math.floor(rect.row)));
         const w = Math.min(CanvasState.sanitizeDimension(rect.w, 'bounds width'), this.width - col);
         const h = Math.min(CanvasState.sanitizeDimension(rect.h, 'bounds height'), this.height - row);
         this.serverBounds = { col, row, w: Math.max(1, w), h: Math.max(1, h) };
@@ -232,7 +233,7 @@ export class CanvasState {
      * Resolves the final visible cell at (col, row) by blending layers from the top (foreground) 
      * to the bottom (background). Once an opaque background is found, lower layers are obscured.
      */
-    public getCompositeCell(col: number, row: number): Cell | null {
+    public getCompositeCell(col: number, row: number, activeLayerCell?: Cell): Cell | null {
         if (col < 0 || col >= this.width || row < 0 || row >= this.height) return null;
         
         let finalChar = '';
@@ -241,6 +242,7 @@ export class CanvasState {
         let finalBold: boolean | undefined;
         let finalItalic: boolean | undefined;
         let finalUnderline: boolean | undefined;
+        let overlay: CellOverlay | undefined;
         let charFound = false;
         let bgFound = false;
 
@@ -248,8 +250,9 @@ export class CanvasState {
             const layer = this.layers[i];
             if (!layer.visible) continue;
             
-            const cell = layer.cells[row][col];
-            
+            const cell = (i === this.activeLayerIndex ? activeLayerCell : undefined) ?? layer.cells[row][col];
+            overlay ??= cell.overlay;
+
             if (!charFound && cell.char && cell.char.trim() !== '') {
                 finalChar = cell.char;
                 finalFg = [...cell.fg] as [number, number, number];
@@ -264,12 +267,12 @@ export class CanvasState {
                 bgFound = true;
             }
 
-            if (charFound && bgFound) break;
+            if (charFound && bgFound && overlay) break;
         }
 
         if (!bgFound) finalBg = [0, 0, 0];
         
-        return { char: finalChar, fg: finalFg, bg: finalBg, bold: finalBold, italic: finalItalic, underline: finalUnderline };
+        return { char: finalChar, fg: finalFg, bg: finalBg, bold: finalBold, italic: finalItalic, underline: finalUnderline, ...(overlay && { overlay }) };
     }
 
     public getCell(col: number, row: number): Cell | null {
@@ -284,14 +287,14 @@ export class CanvasState {
         const layer = this.getActiveLayer();
         if (col < 0 || col >= this.width || row < 0 || row >= this.height) {
             if (!layer.overflowCells) layer.overflowCells = new Map();
-            const isEmpty = (!cell.char || cell.char.trim() === '') && cell.bg[0] === -1;
+            const isEmpty = !cell.overlay && (!cell.char || cell.char.trim() === '') && cell.bg[0] === -1;
             if (isEmpty) {
                 layer.overflowCells.delete(`${col},${row}`);
             } else {
-                layer.overflowCells.set(`${col},${row}`, { char: cell.char, fg: [...cell.fg] as [number, number, number], bg: [...cell.bg] as [number, number, number], bold: cell.bold, italic: cell.italic, underline: cell.underline });
+                layer.overflowCells.set(`${col},${row}`, cloneCell(cell));
             }
         } else {
-            layer.cells[row][col] = { char: cell.char, fg: [...cell.fg] as [number, number, number], bg: [...cell.bg] as [number, number, number], bold: cell.bold, italic: cell.italic, underline: cell.underline };
+            layer.cells[row][col] = cloneCell(cell);
         }
         if (triggerChange) {
             this.notify();
@@ -303,18 +306,18 @@ export class CanvasState {
         const layer = this.getActiveLayer();
         for (const u of updates) {
             if (u.col >= 0 && u.col < this.width && u.row >= 0 && u.row < this.height) {
-                layer.cells[u.row][u.col] = { char: u.cell.char, fg: [...u.cell.fg] as [number, number, number], bg: [...u.cell.bg] as [number, number, number], bold: u.cell.bold, italic: u.cell.italic, underline: u.cell.underline };
+                layer.cells[u.row][u.col] = cloneCell(u.cell);
                 changed = true;
             } else {
                 if (!layer.overflowCells) layer.overflowCells = new Map();
-                const isEmpty = (!u.cell.char || u.cell.char.trim() === '') && u.cell.bg[0] === -1;
+                const isEmpty = !u.cell.overlay && (!u.cell.char || u.cell.char.trim() === '') && u.cell.bg[0] === -1;
                 if (isEmpty) {
                     if (layer.overflowCells.has(`${u.col},${u.row}`)) {
                          layer.overflowCells.delete(`${u.col},${u.row}`);
                          changed = true;
                     }
                 } else {
-                    layer.overflowCells.set(`${u.col},${u.row}`, { char: u.cell.char, fg: [...u.cell.fg] as [number, number, number], bg: [...u.cell.bg] as [number, number, number], bold: u.cell.bold, italic: u.cell.italic, underline: u.cell.underline });
+                    layer.overflowCells.set(`${u.col},${u.row}`, cloneCell(u.cell));
                     changed = true;
                 }
             }
@@ -326,14 +329,7 @@ export class CanvasState {
         const layer = this.getActiveLayer();
         for (let row = 0; row < this.height; row++) {
             for (let col = 0; col < this.width; col++) {
-                layer.cells[row][col] = {
-                    char: cell.char,
-                    fg: [...cell.fg] as [number, number, number],
-                    bg: [...cell.bg] as [number, number, number],
-                    bold: cell.bold,
-                    italic: cell.italic,
-                    underline: cell.underline
-                };
+                layer.cells[row][col] = cloneCell(cell);
             }
         }
         this.notify();
@@ -351,14 +347,7 @@ export class CanvasState {
             for (let r = 0; r < this.height; r++) {
                 for (let c = 0; c < this.width; c++) {
                     const src = layer.cells[r][c];
-                    newCells[r][c] = {
-                        char: src.char,
-                        fg: [...src.fg] as [number, number, number],
-                        bg: [...src.bg] as [number, number, number],
-                        bold: src.bold,
-                        italic: src.italic,
-                        underline: src.underline
-                    };
+                    newCells[r][c] = cloneCell(src);
                 }
             }
             copy.layers.push({
@@ -366,7 +355,7 @@ export class CanvasState {
                 name: layer.name,
                 visible: layer.visible,
                 cells: newCells,
-                overflowCells: layer.overflowCells ? new Map(Array.from(layer.overflowCells.entries()).map(([k, cell]) => [k, { char: cell.char, fg: [...cell.fg] as [number, number, number], bg: [...cell.bg] as [number, number, number], bold: cell.bold, italic: cell.italic, underline: cell.underline }])) : new Map()
+                overflowCells: layer.overflowCells ? new Map(Array.from(layer.overflowCells.entries()).map(([k, cell]) => [k, cloneCell(cell)])) : new Map()
             });
         }
         return copy;
@@ -411,14 +400,7 @@ export class CanvasState {
                 for (let c = 0; c < newWidth; c++) {
                     if (r < this.height && c < this.width) {
                         const src = layer.cells[r][c];
-                        newCells[r][c] = {
-                            char: src.char,
-                            fg: [...src.fg] as [number, number, number],
-                            bg: [...src.bg] as [number, number, number],
-                            bold: src.bold,
-                            italic: src.italic,
-                            underline: src.underline
-                        };
+                        newCells[r][c] = cloneCell(src);
                     }
                 }
             }
@@ -433,14 +415,7 @@ export class CanvasState {
                     const c = parsed.col;
                     const r = parsed.row;
                     if (c >= 0 && c < newWidth && r >= 0 && r < newHeight) {
-                        newCells[r][c] = {
-                            char: cell.char,
-                            fg: [...cell.fg] as [number, number, number],
-                            bg: [...cell.bg] as [number, number, number],
-                            bold: cell.bold,
-                            italic: cell.italic,
-                            underline: cell.underline
-                        };
+                        newCells[r][c] = cloneCell(cell);
                         layer.overflowCells.delete(key);
                     }
                 }

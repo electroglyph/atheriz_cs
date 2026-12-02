@@ -39,6 +39,9 @@ export function isValidColor(c: unknown): c is Color {
 
 export function cellEquals(a: Cell, b: Cell): boolean {
     return a.char === b.char
+        && (a.overlay && b.overlay
+            ? a.overlay.char === b.overlay.char && colorEquals(a.overlay.fg, b.overlay.fg)
+            : a.overlay === b.overlay)
         && colorEquals(a.fg, b.fg)
         && colorEquals(a.bg, b.bg)
         && (a.bold ?? false) === (b.bold ?? false)

@@ -1,3 +1,4 @@
+import { paintCell, previewPaintedCells } from './paint';
 import { Tool, ToolContext } from './Tool';
 import { Point, Cell, Color } from '../types';
 import { sampleGradient, lerpColor } from '../utils/colors';
@@ -15,7 +16,8 @@ export class FillTool implements Tool {
     /** True when the gradient gesture already pushed undo for growth. */
     private gradientGrew = false;
 
-    private isEmptyCell(cell: Cell): boolean {
+    private isEmptyCell(cell: Cell, overlayMode: boolean | undefined): boolean {
+        if (overlayMode) return !cell.overlay;
         const hasChar = cell.char && cell.char.trim() !== '';
         // Only the transparent marker counts as "no background": an opaque
         // black bg is ink (matches GradientTool/CanvasState.setCell).
@@ -50,7 +52,7 @@ export class FillTool implements Tool {
             }
 
             const cell = layer.cells[p.y][p.x];
-            if (!this.isEmptyCell(cell)) continue;
+            if (!this.isEmptyCell(cell, ctx.appState.drawOverlay)) continue;
 
             visited.add(k);
 
@@ -98,7 +100,7 @@ export class FillTool implements Tool {
             visited.add(k);
 
             const cell = layer.cells[p.y][p.x];
-            if (!this.isEmptyCell(cell)) continue;
+            if (!this.isEmptyCell(cell, ctx.appState.drawOverlay)) continue;
 
             outside.add(k);
 
@@ -185,7 +187,7 @@ export class FillTool implements Tool {
     private renderPreview(ctx: ToolContext) {
         if (!this.anchor || !this.currentTarget || this.fillCells.size === 0) return;
         const updates = this.applyGradientFill(ctx, this.anchor, this.currentTarget);
-        ctx.renderer.setPreview(updates);
+        previewPaintedCells(ctx, updates);
     }
 
     private applyFill(ctx: ToolContext, targets: Set<string>): { col: number, row: number, cell: Cell }[] {
@@ -201,8 +203,14 @@ export class FillTool implements Tool {
             if (col < 0 || col >= ctx.state.width || row < 0 || row >= ctx.state.height) continue;
 
             const existing = layer.cells[row][col];
+            if (ctx.appState.drawOverlay) {
+                const char = mode === 'brush' ? ctx.appState.selectedChar : existing.overlay?.char ?? ctx.appState.selectedChar;
+                const fg = mode === 'background' ? ctx.appState.bgColor : ctx.appState.fgColor;
+                updates.push({ col, row, cell: paintCell(ctx, col, row, { ...existing, char, fg }) });
+                continue;
+            }
             const newCell: Cell = mode === 'brush'
-                ? { char: existing.char, fg: existing.fg, bg: existing.bg }
+                ? { char: existing.char, fg: existing.fg, bg: existing.bg, ...(existing.overlay && { overlay: existing.overlay }) }
                 : { ...existing };
 
             if (mode === 'brush') {
@@ -253,6 +261,11 @@ export class FillTool implements Tool {
             }
 
             const gColor = sampleGradient(stops, t);
+            if (ctx.appState.drawOverlay) {
+                const char = existing.overlay?.char ?? ctx.appState.selectedChar;
+                updates.push({ col, row, cell: paintCell(ctx, col, row, { ...existing, char, fg: gColor }) });
+                continue;
+            }
             const newCell: Cell = { ...existing };
 
             const hasChar = existing.char && existing.char.trim() !== '';
