@@ -59,6 +59,7 @@ let promptPrinted = false;
 let censorInput = true;
 let connected = false;
 let mapPayload: MapPayload | null = null;
+let disconnectedMap: MapPayload | null = null;
 let pendingBackground: MapPayload['background'];
 // Whether the most recently enqueued chunk ended in a newline. The drain
 // trailer commits the live line only when it did not (prompt-only and raw
@@ -196,13 +197,8 @@ function resetSessionState(): void {
     censorInput = true;
     prompt = '';
     promptPrinted = false;
-    // The stale map frame is wiped and its payload dropped: keeping the
-    // payload repainted the old map on the next fit (open ->
-    // fitAndReportSize -> renderMap), which is exactly the bug. The server
-    // re-pushes map_enable plus fresh map frames on login; mapWanted and
-    // map visibility are deliberately left untouched here.
-    right.write(MAP_CLEAR_SEQUENCE);
-    recorder.output('r', MAP_CLEAR_SEQUENCE);
+    // Keep the last frame available for resize until the new session sends its map.
+    disconnectedMap = mapPayload ?? disconnectedMap;
     mapPayload = null;
     pendingBackground = undefined;
     commandSubmitted = false;
@@ -467,6 +463,7 @@ function handleMessage(message: WireMessage): void {
             break;
         case 'map': {
             const previousBackground = mapPayload?.background;
+            disconnectedMap = null;
             mapPayload = asMapPayload(message.args[0]);
             // A fresh map frame never carries the highlight itself, so a
             // background that arrived before its map used to be dropped when
@@ -801,11 +798,12 @@ function safeSet(key: string, value: string): void {
 }
 
 function renderMap(): void {
-    if (!mapEnabled || !mapPayload) return;
+    const frame = mapPayload ?? disconnectedMap;
+    if (!mapEnabled || !frame) return;
     right.scrollToBottom();
     right.write(MAP_CLEAR_SEQUENCE);
     recorder.output('r', MAP_CLEAR_SEQUENCE);
-    const output = renderMapText(mapPayload, right.cols, right.rows);
+    const output = renderMapText(frame, right.cols, right.rows);
     right.write(output);
     recorder.output('r', output);
 }

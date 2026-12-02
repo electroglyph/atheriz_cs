@@ -3,6 +3,10 @@
 Webclient (`webclient/`) release notes, split out from the engine `CHANGELOG.md`
 2026-09-25. Versioning follows `webclient/package.json`.
 
+## [1.12.4] - 2026-12-02
+
+- The map and its highlights stay visible across disconnects until the next session receives a fresh map.
+
 ## [1.12.3] - 2026-11-29
 
 - Webclient builds follow the xterm.js overlay branch for colored cell overlays and improved square-font rendering at fractional display scales.
