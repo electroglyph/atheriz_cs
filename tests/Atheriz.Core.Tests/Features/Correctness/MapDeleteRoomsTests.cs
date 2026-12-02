@@ -1,10 +1,11 @@
 // Roundtrip pins for the map_delete_rooms wire message: grant ->
 // handshake -> MapDeleteRoomsHandler removes the batch (evacuating
-// occupants to fallbacks) and acks delete_ok (or denies with a rotated
+// occupants) and acks delete_ok (or denies with a rotated
 // key, leaving the world untouched).
 using Atheriz.Core.Globals;
 using Atheriz.Core.Network;
 using Atheriz.Core.Objects;
+using Atheriz.Core.Persistence.Dto;
 using Atheriz.Core.Tests.Ported;
 
 namespace Atheriz.Core.Tests.Features.Correctness;
@@ -26,9 +27,9 @@ public sealed class MapDeleteRoomsTests
         InputFuncs.NodeHandlerFactory = () => NodeHandler.GetCurrent() ?? GlobalServices.GetNodeHandler();
     }
 
-    private static string Handshake(TestConnection conn)
+    private static string Handshake(TestConnection conn, Session? builderSession = null)
     {
-        var key = MapEdit.Grant("10.0.0.1", "TestArea", 0);
+        var key = MapEdit.Grant("10.0.0.1", "TestArea", 0, builderSession);
         new InputFuncs().MapEditHandler(conn, [key, 0, new List<object?>()], []);
         return conn.Sent[^1].Args[1] as string ?? throw new InvalidOperationException("no handshake key");
     }
@@ -64,28 +65,33 @@ public sealed class MapDeleteRoomsTests
     private static List<string> LinkNames(Node room) =>
         room.GetLinks().Select(l => $"{l.Name}->{l.Coord.X},{l.Coord.Y}").OrderBy(s => s).ToList();
 
-    [Fact]
-    public void MapDeleteRooms_LaterOccupiedRoomPreservesWholeBatch()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MapDeleteRooms_BatchSendsOccupantHomeBeforeUsingFallback(bool objectHome)
     {
         using var env = GlobalTestEnv.Enter();
         ResetChains();
         try
         {
-            var first = AddRoom("TestArea", 0, 0);
+            AddRoom("TestArea", 0, 0);
             var second = AddRoom("TestArea", 1, 0);
-            var survivor = AddRoom("TestArea", 2, 0);
-            survivor.AddLink(new NodeLink("path", first.Coord));
+            var homeRoom = AddRoom("TestArea", 2, 0);
+            AddRoom("TestArea", 3, 0);
+            var container = GameObject.Create("chest");
+            ObjectRegistry.AddObject(container);
+            Assert.True(container.MoveTo(homeRoom));
             var occupant = GameObject.Create("traveler");
             ObjectRegistry.AddObject(occupant);
+            occupant.Home = objectHome ? new LocationRef.ObjectLocation(container.Id) : LocationRef.FromCoord(homeRoom.Coord);
             Assert.True(occupant.MoveTo(second));
             var conn = Conn();
             var key = Handshake(conn);
-            new InputFuncs().MapDeleteRoomsHandler(conn, [key, 1, Payload([DeleteEntry(0, 0), DeleteEntry(1, 0)])], []);
-            Assert.Equal("delete_denied", conn.Sent[^1].Cmd);
-            Assert.Same(first, LiveRoom(0, 0));
-            Assert.Same(second, LiveRoom(1, 0));
-            Assert.Contains(occupant, second.GetContents());
-            Assert.Equal(first.Coord, Assert.Single(survivor.GetLinks()).Coord);
+            new InputFuncs().MapDeleteRoomsHandler(conn, [key, 1, Payload([DeleteEntry(0, 0), DeleteEntry(1, 0, 3, 0)])], []);
+            Assert.Equal("delete_ok", conn.Sent[^1].Cmd);
+            Assert.Null(LiveRoom(0, 0));
+            Assert.Null(LiveRoom(1, 0));
+            Assert.Contains(occupant.Id, (objectHome ? container : homeRoom).ContentsSnapshot);
         }
         finally
         {
@@ -152,32 +158,71 @@ public sealed class MapDeleteRoomsTests
         }
     }
 
-    [Fact]
-    public void MapDeleteRooms_OccupiedWithoutFallback_DeniesAndKeepsSession()
+    [Theory]
+    [InlineData("none")]
+    [InlineData("missing")]
+    [InlineData("deleted")]
+    public void MapDeleteRooms_UnusableHomeMovesOccupantIntoGrantingBuildersInventory(string home)
     {
         using var env = GlobalTestEnv.Enter();
         ResetChains();
         var doomed = AddRoom("TestArea", 0, 0);
-        var obj = new GameObject();
+        var otherDoomed = AddRoom("TestArea", 1, 0);
+        AddRoom("TestArea", 2, 0);
+        var builder = GameObject.Create("builder");
+        ObjectRegistry.AddObject(builder);
+        var gameConnection = Conn();
+        gameConnection.Session.Puppet = builder;
+        var obj = GameObject.Create("item");
         ObjectRegistry.AddObject(obj);
+        obj.Home = home switch
+        {
+            "missing" => LocationRef.FromCoord(new Coord("TestArea", 9, 9, 0)),
+            "deleted" => new LocationRef.ObjectLocation(otherDoomed.Id),
+            _ => LocationRef.NullLocation.Instance,
+        };
         Assert.True(obj.MoveTo(doomed, force: true, announce: false));
         try
         {
             var conn = Conn();
-            var hk = Handshake(conn);
+            var hk = Handshake(conn, gameConnection.Session);
             conn.ClearSent();
-            new InputFuncs().MapDeleteRoomsHandler(conn, [hk, 1, Payload([DeleteEntry(0, 0)])], []);
-            Assert.Equal("delete_denied", conn.Sent[^1].Cmd);
-            Assert.Contains("occupied", (conn.Sent[^1].Args[2] as string ?? "").ToLowerInvariant());
-            Assert.Same(doomed, LiveRoom(0, 0));
-            Assert.Contains(obj, doomed.GetContents());
-            // The rotated key recovers: the session survives the deny.
-            var rotated = conn.Sent[^1].Args[1] as string;
-            Assert.NotNull(rotated);
-            conn.ClearSent();
-            new InputFuncs().MapDeleteRoomsHandler(conn, [rotated, 2, Payload([DeleteEntry(0, 0)])], []);
-            Assert.Equal("delete_denied", conn.Sent[^1].Cmd);
-            Assert.Same(doomed, LiveRoom(0, 0));
+            new InputFuncs().MapDeleteRoomsHandler(conn,
+                [hk, 1, Payload([DeleteEntry(0, 0, 2, 0), DeleteEntry(1, 0)])], []);
+            Assert.Equal("delete_ok", conn.Sent[^1].Cmd);
+            Assert.Contains(obj.Id, builder.ContentsSnapshot);
+        }
+        finally
+        {
+            NodeHandler.SetCurrent(null);
+            ResetChains();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MapDeleteRooms_BuilderWithoutHomeUsesSurvivingRoomIfAvailable(bool hasFallback)
+    {
+        using var env = GlobalTestEnv.Enter();
+        ResetChains();
+        var doomed = AddRoom("TestArea", 0, 0);
+        var survivor = hasFallback ? AddRoom("TestArea", 1, 0) : null;
+        var builder = GameObject.Create("builder");
+        ObjectRegistry.AddObject(builder);
+        Assert.True(builder.MoveTo(doomed));
+        var gameConnection = Conn();
+        gameConnection.Session.Puppet = builder;
+        try
+        {
+            var conn = Conn();
+            var key = Handshake(conn, gameConnection.Session);
+            var room = hasFallback ? DeleteEntry(0, 0, 1, 0) : DeleteEntry(0, 0);
+            new InputFuncs().MapDeleteRoomsHandler(conn, [key, 1, Payload([room])], []);
+            Assert.Equal("delete_ok", conn.Sent[^1].Cmd);
+            Assert.Equal(survivor is null ? LocationRef.NullLocation.Instance : LocationRef.FromCoord(survivor.Coord),
+                builder.Location);
+            Assert.DoesNotContain(builder.Id, builder.ContentsSnapshot);
         }
         finally
         {

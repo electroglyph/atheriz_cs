@@ -400,9 +400,8 @@ export function buildRoomCellKeys(
     return keys;
 }
 
-/** One room queued for server-side deletion, with the occupant fallback
- * the server evacuates to (null when nothing survives: the server then
- * only deletes rooms that are already empty). */
+/** One room queued for server-side deletion, with a surviving room the
+ * server can use if it needs to relocate the builder. */
 export interface DeleteRoomEntry {
     x: number;
     y: number;

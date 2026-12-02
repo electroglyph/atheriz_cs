@@ -502,9 +502,8 @@ export class MapEditSession {
         this.flush();
     }
 
-    /** Queue a room-deletion batch: every listed room is removed server-side
-     * (occupants evacuate to that entry's fallback, or the entry is denied
-     * when occupied without one). Missing rooms are skipped idempotently. */
+    /** Queue a room-deletion batch. The server relocates occupants before
+     * removing the rooms and skips rooms that are already missing. */
     public deleteRooms(rooms: { x: number; y: number; fallback: { x: number; y: number } | null }[]): void {
         if (this.stopped) return;
         const valid = Array.isArray(rooms) && rooms.length > 0 && rooms.length <= 256

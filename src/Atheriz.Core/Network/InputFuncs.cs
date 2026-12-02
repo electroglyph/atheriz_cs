@@ -1300,10 +1300,8 @@ public class InputFuncs
     // (map_edit_reject, session dies — same as the sibling editors);
     // semantic errors deny with a rotated key (session survives).
     // Missing rooms are skipped, making duplicate delivery an idempotent
-    // replay like the create verdict; everything else validates fully
-    // before any mutation, so a deny never leaves a half-deleted batch
-    // behind except rooms already evacuated and removed one by one (each
-    // a complete deletion on its own — retry converges via skip-missing).
+    // replay like the create verdict. Validate the batch before relocating
+    // occupants, then mark the rooms deleted together once they are empty.
     public void MapDeleteRoomsHandler(BaseConnection connection, List<object?> args, Dictionary<string, object?> kwargs)
     {
         if (args.Count < 3)
@@ -1371,15 +1369,21 @@ public class InputFuncs
         }
         var result = ConsumeOrReply(connection, key, seq);
         if (result is null) return;
-        ApplyDeleteVerdict(connection, seq, result.NewKey!, result.Chain!.Area, result.Chain.Z, rooms);
+        if (result.Chain is not { } chain || result.NewKey is not { } newKey) return;
+        Objects.GameObject? builder = null;
+        // The editor opens a separate connection from the builder's game session.
+        if (chain.Session is { } session)
+        {
+            lock (session.Lock)
+                builder = session.Puppet;
+        }
+        ApplyDeleteVerdict(connection, seq, newKey, chain.Area, chain.Z, rooms, builder);
     }
 
     // Shared verdict for fresh and retried map_delete_rooms: missing rooms
-    // are skipped (idempotent replay), but door endpoints and fallback
-    // shape deny with a rotated key before anything mutates. Occupied rooms
-    // evacuate to their fallback (bounded sweeps, fail closed like the door
-    // placement); rooms without a usable fallback deny instead of stranding
-    // anyone. Removal unlinks the grid entry, marks the node deleted, tears
+    // are skipped (idempotent replay), but door endpoints and fallbacks
+    // in the deletion batch deny with a rotated key before anything mutates.
+    // Removal unlinks the grid entry, marks the node deleted, tears
     // down tickables, and journals the row death so the checkpoint drops it
     // (a bare registry eviction would resurrect the room on the next load).
     // Inbound links from surviving rooms are stripped as part of the
@@ -1387,7 +1391,7 @@ public class InputFuncs
     // must not point at rooms that no longer exist. Success acks
     // map_ack + delete_ok.
     private void ApplyDeleteVerdict(BaseConnection connection, int seq, string newKey, string area, int z,
-        List<(int x, int y, int fx, int fy, bool hasFallback)> rooms)
+        List<(int x, int y, int fx, int fy, bool hasFallback)> rooms, Objects.GameObject? builder)
     {
         var nh = NodeHandlerFactory();
         HashSet<Coord> targets = new(rooms.Select(r => new Coord(area, r.x, r.y, z)));
@@ -1408,38 +1412,43 @@ public class InputFuncs
                 return;
             }
             var fallback = hasFallback ? nh.GetNode(new Coord(area, fx, fy, z)) : null;
-            if (fallback is null && node.GetContents().Count > 0)
-            {
-                connection.SendCommand("delete_denied", [seq, newKey, $"Room at ({x}, {y}) is occupied."], []);
-                return;
-            }
             plan.Add((node, fallback));
         }
+        var defaultHome = nh.GetNode(Settings.AtherizSettings.Global.DefaultHome);
+        if (defaultHome is not null && targets.Contains(defaultHome.Coord))
+            defaultHome = null;
+
         foreach (var (node, fallbackNode) in plan)
         {
-            var c = node.Coord;
-            if (node.GetContents().Count > 0)
+            for (int sweep = 0; sweep < 3; sweep++)
             {
-                if (fallbackNode is null)
+                var occupants = node.GetContents();
+                if (occupants.Count == 0) break;
+                foreach (var obj in occupants)
                 {
-                    connection.SendCommand("delete_denied", [seq, newKey, $"Room at ({c.X}, {c.Y}) is occupied."], []);
-                    return;
-                }
-                for (int sweep = 0; sweep < 3; sweep++)
-                {
-                    var occupants = node.GetContents();
-                    if (occupants.Count == 0) break;
-                    foreach (var obj in occupants)
+                    var home = Objects.GameObject.ResolveLocationObject(obj.Home);
+                    if (home is Objects.Node homeNode && targets.Contains(homeNode.Coord))
+                        home = null;
+
+                    if (home is not null && MoveRoomOccupant(obj, home)) continue;
+                    if (builder is not null && obj.Id != builder.Id)
                     {
-                        if (!obj.MoveTo(fallbackNode, force: true, announce: false)) continue;
-                        try { obj.Msg($"A room is being deleted where you stand; you are moved to {fallbackNode.Name}."); } catch (Exception) { }
+                        MoveRoomOccupant(obj, builder);
+                        continue;
                     }
+
+                    // A builder in the room cannot use their own inventory.
+                    if (defaultHome is not null && MoveRoomOccupant(obj, defaultHome)) continue;
+                    if (fallbackNode is not null && MoveRoomOccupant(obj, fallbackNode)) continue;
+                    if (defaultHome is null && fallbackNode is null)
+                        obj.MoveToNowhere(force: true, announce: false);
                 }
-                if (node.GetContents().Count != 0)
-                {
-                    connection.SendCommand("delete_denied", [seq, newKey, $"Could not clear the room at ({c.X}, {c.Y}); occupants remain."], []);
-                    return;
-                }
+            }
+            if (node.GetContents().Count != 0)
+            {
+                var c = node.Coord;
+                connection.SendCommand("delete_denied", [seq, newKey, $"Could not clear the room at ({c.X}, {c.Y}); occupants remain."], []);
+                return;
             }
         }
         var ordered = plan.Select(entry => entry.node).ToList();
@@ -1482,5 +1491,21 @@ public class InputFuncs
         }
         connection.SendCommand("map_ack", [seq, newKey], []);
         connection.SendCommand("delete_ok", [seq, newKey], []);
+    }
+
+    private static bool MoveRoomOccupant(Objects.GameObject occupant, Objects.GameObject destination)
+    {
+        if (occupant.Id == destination.Id || !occupant.MoveTo(destination, force: true, announce: false))
+            return false;
+
+        try
+        {
+            occupant.Msg($"A room is being deleted where you stand; you are moved to {destination.Name}.");
+        }
+        catch (Exception ex)
+        {
+            AtherizLogger.LogDebug($"Could not notify object {occupant.Id} about the move: {ex.Message}", nameof(InputFuncs));
+        }
+        return true;
     }
 }

@@ -823,9 +823,8 @@ async function initApp() {
         }
         // Direct delete: strip the survivors' inbound links (the server
         // strips the same lists), drop the rooms locally, and queue the
-        // batch. Fallbacks go to the nearest surviving room, so occupants
-        // stay on the map; with no survivor an occupied room is denied and
-        // rolled back below. The ack forgets the session tracking; a deny
+        // batch. Include the nearest surviving room in case the server needs
+        // to relocate the builder. The ack forgets the session tracking; a deny
         // re-appends the journaled copies and restores the before lists.
         // The op pushes a canvas checkpoint so Ctrl+Z restores the batch.
         const stripped = computeStrippedSurvivors(targets, rooms, mapPayload.area, mapPayload.z);

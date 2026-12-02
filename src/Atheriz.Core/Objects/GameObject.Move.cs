@@ -126,7 +126,7 @@ public partial class GameObject
     /// </summary>
     public GameObject? ResolveLocationObject() => ResolveLocationObject(Location);
 
-    private static GameObject? ResolveLocationObject(LocationRef loc)
+    internal static GameObject? ResolveLocationObject(LocationRef loc)
     {
         if (loc is LocationRef.ObjectLocation ol)
         {

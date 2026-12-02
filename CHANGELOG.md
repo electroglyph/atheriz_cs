@@ -4,6 +4,12 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.54.0.8] - 2026-12-02
+
+### Engine
+
+- Deleting occupied rooms in the map editor sends occupants home or moves them into the builder's inventory. A builder without a home is moved to a surviving fallback room when available.
+
 ## [0.54.0.7] - 2026-12-02
 
 ### Webclient
