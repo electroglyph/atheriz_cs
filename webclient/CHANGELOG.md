@@ -5,6 +5,8 @@ Webclient (`webclient/`) release notes, split out from the engine `CHANGELOG.md`
 
 ## [1.12.5] - 2026-12-02
 
+- xterm.js builds keep their temporary dependency tree on the webclient filesystem so a full system temp directory does not block the build.
+
 - The map editor's custom character picker shows Kreative Square's own glyphs, including its private-use symbols, and previews them in text presentation.
 - Maps can draw colored terrain overlays that stay aligned when the map is cropped.
 
@@ -14,7 +16,7 @@ Webclient (`webclient/`) release notes, split out from the engine `CHANGELOG.md`
 
 ## [1.12.3] - 2026-11-29
 
-- Toggle Overlay is the first toolbar button. Overlay glyphs stay inside their cells and use the selected font in Draw and its terminal preview.
+- Toggle Overlay sits immediately to the left of Brush. Overlay glyphs stay inside their cells and use the selected font in Draw and its terminal preview.
 
 - Draw preserves background-only paint on server saves, opens room-only and tall maps at the correct coordinates, and reports maps beyond its canvas limit.
 - Text placement follows canvas growth. Color adjustments include overlays, and ANSI imports correct indexed grayscale colors and measure plain text in terminal columns.

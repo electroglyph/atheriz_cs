@@ -4,14 +4,14 @@
 
 ## 1. Example: react to entering a room
 
-Hook sites fire at fixed points (move, look, delete, say). `AtObjectLeave` fires on the mover, `AtObjectReceive` on the destination. Register with `InstallHook`; removal is script-scoped or whole-registry — no per-delegate uninstall.
+Hook sites fire at fixed points (move, look, delete, say). `AtObjectLeave` fires on the old location and `AtObjectReceive` on the destination. Register with `InstallHook`; removal is script-scoped or whole-registry — no per-delegate uninstall.
 
 ```csharp
 // Greet anyone entering Town Square. Installed on the room: the site calls
 // back with (source, fromExit), so the room is implicit, not an argument.
 square.InstallHook(HookName.AtObjectReceive, HookBinding.Before("at_object_receive", (Action<GameObject?, string?>)GreetOnEnter));
 
-static void GreetOnEnter(GameObject? source, string? fromExit)
+void GreetOnEnter(GameObject? source, string? fromExit)
 {
     square.MsgContents($"The fountain splashes as {source?.Name} arrives.");
     source?.Msg("The fountain splashes a greeting.");
@@ -127,7 +127,7 @@ Bryn waves a sputtering torch.
 ```csharp
 var menu = new MenuEngine(character, GreetNode);
 
-static Task<(string, List<Choice>)> GreetNode(MenuContext ctx)
+Task<(string, List<Choice>)> GreetNode(MenuContext ctx)
 {
     var choices = new List<Choice>
     {

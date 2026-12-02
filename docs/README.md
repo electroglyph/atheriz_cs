@@ -2,7 +2,7 @@
 
 > Covers: [`../README.md`](../README.md), [`../CHANGELOG.md`](../CHANGELOG.md), this `docs/` folder. Start here: what this project is, which guide fits your goal, and how the files fit together. Detail lives in the linked guides.
 
-Atheriz-CS is a C# port of the `atheriz` Python MUD server on .NET 11 (C# 15, `net11.0`): the engine lives in `src/Atheriz.Core`, the server host in `src/Atheriz.Server`, game scaffolding in `src/Atheriz.GameTemplate`, and the webclient (terminal + drawing editor) in `webclient/`. Engine 0.51.0.0, webclient 1.12.2.
+Atheriz-CS is a C# port of the `atheriz` Python MUD server on .NET 11 (C# 15, `net11.0`): the engine lives in `src/Atheriz.Core`, the server host in `src/Atheriz.Server`, game scaffolding in `src/Atheriz.GameTemplate`, and the webclient (terminal + drawing editor) in `webclient/`.
 
 "(everything here is 100% clanker generated, but i've tried to do it as sanely as possible)"
 
@@ -12,7 +12,7 @@ A multi-user dungeon (MUD) engine and server: builders describe rooms, objects, 
 
 These docs teach the user path (install, create a game, run a server, connect, build a world, write game code, operate and back up a live game) and document each subsystem thoroughly, with runnable C# examples and "Under the hood" sections naming the engine classes behind the behavior. Every library guide answers "how do I use this" first and names the mechanism second. Behavior history per release is in the [changelog](../CHANGELOG.md).
 
-Current pins: engine 0.51.0.0, webclient 1.12.2, `System.CommandLine` 3.0.0, `telnet_cs` 0.20.0, .NET SDK 11.0.100 (`latestFeature`).
+Release versions are tracked in the [engine changelog](../CHANGELOG.md) and [webclient changelog](../webclient/CHANGELOG.md). SDK selection is set in [`global.json`](../global.json), and package versions are set in [`Directory.Packages.props`](../Directory.Packages.props).
 
 How the guides are written: each one answers "how do I use this" with copy-paste shell transcripts and runnable C# snippets, then names the engine classes and files behind the behavior in "Under the hood" sections. Player-visible messages are quoted verbatim — keep them byte-identical in custom code rather than paraphrasing. Every guide ends with a link to the next one, so the whole set reads as one chain from first build to engine internals.
 
@@ -67,7 +67,7 @@ docs/                    # these docs
 - `Atheriz.sln` — Builds everything: engine, host, and template.
 - `src/Atheriz.Core/` — The engine library: objects, commands, maps, persistence, networking.
 - `src/Atheriz.Server/` — The host: CLI, Kestrel, websockets, telnet wiring, served `wwwroot/` and overridable `web/`.
-- `src/Atheriz.GameTemplate/` — The scaffold copied by `new` into each game folder.
+- `src/Atheriz.GameTemplate/` — The reference template project. `GameTemplateGenerator` generates the files for `new`.
 - `webclient/` — Browser client source: terminal client plus the drawing and map editor.
 - `atheriz.sh` / `atheriz.cmd` — Launch wrappers; per-game copies forward to the engine.
 - `build.sh` / `build.cmd` — Build the webclient and the server (both build the engine `Release` configuration only).
@@ -77,6 +77,8 @@ What `new` creates next to that tree — a game folder is separate from the repo
 
 ```
 MyGame.csproj
+MyGame.Host.csproj         # executable host
+HostProgram.cs
 GameSettings.cs
 atheriz.sh / atheriz.cmd   # forwarders; ATHERIZ_ROOT overrides the engine location
 build.sh / build.cmd       # --no-web / --web / --reload / --no-engine
@@ -94,10 +96,7 @@ web/                       # this game's client files
 User-relevant root files, one line each — the new guides above are the curated path, these remain the archive.
 
 - [Project README](../README.md) — Install, build, run, and configuration overview.
-- [Changelog](../CHANGELOG.md) — Behavior history per release (current engine 0.51.0.0).
-- [Save/load guidance](../persist.md) — Persistence notes for game developers.
-- [Telnet notes](../telnet.md) — Telnet negotiation behavior on the wire.
+- [Changelog](../CHANGELOG.md) — Behavior history per release.
 - [Webclient guide](12-webclient.md) / [webclient README](../webclient/README.md) — Webclient behavior, terminal client, and fixes.
-- [Background process notes](../background.md) — Start and stop behavior details.
 
 Start: [Getting started](01-getting-started.md)

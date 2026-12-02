@@ -7,16 +7,16 @@
 Game-folder commands need the current directory to be the game folder, so create it first, then `cd` into it. All of `start` / `new` / `reset` / `restart` default to background; pass `--foreground` (or `-f`) to stay in-process.
 
 ```bash
-./atheriz.sh new /tmp/MyGame --overwrite
+./atheriz.sh new /tmp/MyGame
 cd /tmp/MyGame
 ```
 
-`new` accepts `[--overwrite/--force] [--port] [--host] [--telnet-port] [--foreground]`. Without `--overwrite` (or `--force`), `new` asks `Replace files? (y/n)` before touching an existing folder. With it, the folder contents are replaced — stop the server first if one is running from that folder.
+`new` accepts `[--overwrite/--force] [--port] [--host] [--telnet-port] [--foreground]`. Without `--overwrite` (or `--force`), `new` asks `Replace files? (y/n)` before touching an existing folder. With `--overwrite`, stop the game first and back up its world. The command rewrites scaffold files and wipes the target's `save/` contents.
 
 `new` prompts for superuser credentials. For scripts and CI, pass them through the environment instead:
 
 ```bash
-ATHERIZ_SUPERUSER_USERNAME=admin ATHERIZ_SUPERUSER_PASSWORD=admin1234 ./atheriz.sh new /tmp/MyGame --overwrite
+ATHERIZ_SUPERUSER_USERNAME=admin ATHERIZ_SUPERUSER_PASSWORD=admin1234 ./atheriz.sh new /tmp/MyGame
 ```
 
 The folder name becomes a C# identifier for the game project, so names with spaces or leading digits are rejected with an identifier error (C# plus Python keywords are checked). Creating directly on the filesystem root is refused (`DenyRoot`), and nesting a game folder inside another live game folder warns — pick an empty directory.
@@ -27,7 +27,8 @@ Success looks like this: a folder holding `MyGame.csproj`, `GameSettings.cs`, `A
 
 | File | What it is | What you do with it |
 |---|---|---|
-| `MyGame.csproj` | Game project on `net11.0` with a `ProjectReference` to the engine (`../Atheriz.Core`; generated folders get a NuGet-fallback variant instead). | Add game code files here; they compile into the game library loaded by `reload`. |
+| `MyGame.csproj` | Game library targeting `net11.0`. The scaffold uses project references when it finds the engine checkout and emits package references otherwise. | Add game code here. |
+| `MyGame.Host.csproj` and `HostProgram.cs` | Executable host that loads the game library and passes a generated bootstrap to the server. | Register startup commands here. |
 | `CustomObject.cs`, `CustomNode.cs`, `CustomAccount.cs`, `CustomChannel.cs`, `CustomScript.cs` | Starter classes with overrides that forward to the engine. Add behavior in the overrides and register the types your game uses. |
 | `GameSettings.cs` | Two `const` overrides (`ServerName`, `WebclientSyncCheck`) with a doc comment. Doubles as the game-folder marker next to the csproj. | Conventional display name / sync flag for game code; server branding comes from `appsettings.json` (§2). |
 | `AssemblyInfo.cs` | Assembly metadata for the game plugin. | Leave alone unless branding the build. |
@@ -49,94 +50,59 @@ public static class GameSettings
 
 `ServerName` is the scaffold's conventional display name for game code; the banner and `/health` read the server's own `ServerName` setting (`AtheriZ` by default — set `Atheriz:ServerName` in the game folder's `appsettings.json` to brand them, see [Hosting and configuration](08-hosting-configuration.md)). `WebclientSyncCheck=true` warns at startup when the game `web/` copy drifts from the engine webclient. `MyGame.csproj` plus `GameSettings.cs` are what make a directory a game folder — running a game-folder command elsewhere fails with `Cannot determine save path ...`.
 
-## 3. EXAMPLE 1 — your first custom room
+## 3. Create the rooms and place a torch
 
-Add two rooms to the game setup (or seed) code: Town Square is the start room, North Road sits to its north, linked `north` / `south` so players can walk both ways. Rooms are `Node` objects (a `GameObject` subclass); the exit mechanics run through `Node.AddLink` (full detail in [World and maps](04-world-maps.md)).
-
-```csharp
-var squareCoord = new Coord("town", 0, 0, 0);
-var roadCoord = new Coord("town", 0, 1, 0);
-
-var townSquare = new Node(squareCoord, name: "Town Square", desc: "A cobbled square with a fountain in the middle.");
-var northRoad = new Node(roadCoord, name: "North Road", desc: "A dusty road running south back to town.");
-
-// Exits, both directions: Town Square --north--> North Road, North Road --south--> Town Square.
-townSquare.AddLink(new NodeLink("north", roadCoord));
-northRoad.AddLink(new NodeLink("south", squareCoord));
-
-// Construction alone does not register the rooms: publish them through
-// the node handler so lookup, movement, and persistence can find them.
-var nodes = Atheriz.Core.Globals.NodeHandler.GetCurrent();
-nodes?.AddNode(townSquare);
-nodes?.AddNode(northRoad);
-```
-
-Then apply your world setup and walk in:
-
-```bash
-./atheriz.sh reload
-```
-
-```
-> look
-Town Square
-A cobbled square with a fountain in the middle.
-Exits: north
-> north
-North Road
-A dusty road running south back to town.
-Exits: south
-> south
-Town Square
-A cobbled square with a fountain in the middle.
-Exits: north
-```
-
-If `look` shows `limbo`, the fresh-game start room, the new rooms did not load — confirm the snippet ran in setup/seed and that the game setup seeded these rooms (check `save/server.log` for a build failure). If a lookup misses, players see the standard message from `CommandHelpers.FormatCouldNotFind`, e.g. `Could not find 'fountain'.`. The full object API (names, descriptions, tags) is in [Objects: creating and using them](03-objects-library.md).
-
-## 4. EXAMPLE 2 — a takeable object
-
-Put a torch in Town Square. Placement is containment: create the object, then move it into the room with `MoveTo`. The standard item verbs handle the rest — no custom code needed. Look up nearby things from code with `Search(query)`.
+In the game folder, create `TutorialCommands.cs` with this builder command. It registers two rooms, links both directions, registers a takeable torch, and moves the builder into the square.
 
 ```csharp
-var torch = GameObject.Create("torch", "A wooden torch wrapped in oil-soaked cloth.");
-torch.MoveTo(townSquare);
+using Atheriz.Core;
+using Atheriz.Core.Commands;
+using Atheriz.Core.Globals;
+using Atheriz.Core.Objects;
 
-// Later, from code standing in the room:
-var found = townSquare.Search("torch");
+public sealed class MakeTownCommand : BuilderCommand
+{
+    public override string Key => "maketown";
+    public override string Desc => "Build and visit the tutorial rooms.";
+    public override bool UseParser => false;
+
+    protected override void RunPuppetRaw(GameObject puppet, string raw, CancellationToken ct)
+    {
+        var nodes = GlobalServices.GetNodeHandler();
+        var squareCoord = new Coord("town", 0, 0, 0);
+        var roadCoord = new Coord("town", 0, 1, 0);
+        if (nodes.GetNode(squareCoord) is not null || nodes.GetNode(roadCoord) is not null)
+        {
+            puppet.Msg("The tutorial coordinates are already occupied.");
+            return;
+        }
+
+        var square = new Node(squareCoord, name: "Town Square",
+            desc: "A cobbled square with a dry fountain at its center.");
+        var road = new Node(roadCoord, name: "North Road",
+            desc: "A dusty road leading north out of town.");
+        nodes.AddNode(square);
+        nodes.AddNode(road);
+        square.AddLink(new NodeLink("north", roadCoord, ["n"]));
+        road.AddLink(new NodeLink("south", squareCoord, ["s"]));
+
+        var torch = GameObject.Create("torch", "A wooden torch wrapped in oil-soaked cloth.", isItem: true);
+        ObjectRegistry.AddObject(torch);
+        torch.MoveTo(square);
+        puppet.MoveTo(square);
+    }
+}
 ```
 
-Reload and play:
+## 4. Add a player command
 
-```bash
-./atheriz.sh reload
-```
-
-```
-> look
-Town Square
-A cobbled square with a fountain in the middle.
-You see: torch.
-Exits: north
-> get torch
-You picked up: torch
-> inventory
-You are carrying: torch
-> drop torch
-You dropped: torch
-```
-
-`get`, `inventory`, and `drop` are the standard item verbs from [Commands: using and writing them](06-commands.md); containment rules (put, get, give, containers) are in [Objects: creating and using them](03-objects-library.md).
-
-## 5. EXAMPLE 3 — your first custom command
-
-Add a `wave` social command: a minimal `LoggedInCommand` subclass whose `Run` answers the caller, registered with one explicit `Add` line — never an Assembly scan. Room-wide announcements use `MsgContents` (full pattern in [Objects](03-objects-library.md) and [Hooks](05-hooks-scripts-text.md)); help text ships on the command via `Desc` so `help wave` works.
+Append this class to the same file.
 
 ```csharp
 public sealed class WaveCommand : LoggedInCommand
 {
-    public override string Key => "wave";
-    public override string Desc => "Wave at everyone in the room. Usage: wave";
+    public override string Key => "wavehello";
+    public override string Desc => "Wave at everyone in the room. Usage: wavehello";
     public override bool UseParser => false;
 
     protected override void RunPuppetRaw(GameObject puppet, string raw, CancellationToken ct)
@@ -145,33 +111,53 @@ public sealed class WaveCommand : LoggedInCommand
         puppet.ResolveLocationObject()?.MsgContents($"{puppet.Name} waves.", exclude: [puppet]);
     }
 }
-
-// Registration (explicit, one line per command, in your command-set setup):
-cmdSet.Add(new WaveCommand());
 ```
 
-Build and check in one step and try it next to the torch:
+In `HostProgram.cs`, insert these registrations immediately before the `return await AtherizCli.InvokeAsync(...)` line.
+
+```csharp
+Atheriz.Core.Commands.CommandRegistry.LoggedIn.Add(new MakeTownCommand());
+Atheriz.Core.Commands.CommandRegistry.LoggedIn.Add(new WaveCommand());
+```
+
+## 5. Build and try the commands
+
+From the game folder, restart so the executable host runs its new registration code.
 
 ```bash
-./build.sh --no-web --reload
+./atheriz.sh restart
 ```
 
-```
-> wave
+Log in with the superuser credentials from `new` and select the seeded character. Run `maketown` once, then try the rooms, item, and greeting.
+
+```text
+> maketown
+(town,0,0,0)
+A cobbled square with a dry fountain at its center.
+Exits: north
+You see: torch
+> north
+(town,0,1,0)
+A dusty road leading north out of town.
+Exits: south
+> south
+(town,0,0,0)
+A cobbled square with a dry fountain at its center.
+Exits: north
+You see: torch
+> get torch
+You picked up: torch
+> inventory
+You are carrying: torch
+> wavehello
 You wave.
 ```
 
-Everyone else in Town Square sees `MyChar waves.` The full authoring guide — parser arguments, subclass choice (`Command` vs `LoggedInCommand` vs `BuilderCommand`), aliases, targets, and errors — is in [Commands: using and writing them](06-commands.md); event hooks behind room announcements are in [Hooks, scripts, and text](05-hooks-scripts-text.md).
+Other players in the room see your character name followed by `waves.` Run `drop torch` to leave the torch in the room, then run the admin command `save` to checkpoint your work.
 
 ## 6. Iterate
 
-The loop for all three examples above is the same:
-
-1. Edit game code.
-2. `./atheriz.sh reload` — it builds and applies changes to the running game (use `./build.sh --no-web --reload` to also skip the web redeploy).
-3. Try the updated game code in the client (`look`, `get torch`, `wave`).
-
-`reload` builds before it reports — a compile error aborts with `Reload aborted: build failed (...)` and the live code is untouched. A changed game library loads immediately. When settings or ports change, `reload` is not enough: `restart` (stop plus start) instead — engine-code edits need `restart` too. When the world itself needs a fresh start, `reset` wipes `save/` and reseeds — it always prompts `[y/N]` and has no force flag, by design. Never edit `save/database.sqlite3` by hand; build in game or code, then save (why is in [Saves and backups](10-persistence-saves.md)).
+Use `./atheriz.sh reload` after changing compatible game code, such as the body of `WaveCommand`. Restart after changing `HostProgram.cs`, engine code, ports, or settings. The rooms you created persist after a successful checkpoint. Edit them with the builder commands or another game command. [Commands](06-commands.md) · [Custom code and reload](11-custom-code-plugins.md) · [Saves and backups](10-persistence-saves.md)
 
 ## 7. Invite someone
 

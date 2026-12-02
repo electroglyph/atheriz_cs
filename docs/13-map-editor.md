@@ -59,6 +59,7 @@ session actions (§6). The common map-making jobs:
 | Job | Tool |
 |---|---|
 | Paint single cells (cobbles, walls, grass) | Brush |
+| Paint colored glyphs over terrain | Toggle Overlay, then paint the same cells |
 | Straight runs: a road stretching off the square | Line |
 | Boxes and round features: plinths, wells, ponds | Rectangle, Oval |
 | Flood an area with one terrain cell | Fill |
@@ -66,6 +67,8 @@ session actions (§6). The common map-making jobs:
 | Corrections and restyling | Eraser, Eyedropper, Move, Rotate, Type |
 | Stamp labels such as `Town Square` | Text (renders a font to cells) |
 | Rearrange finished art | Select (rectangle, lasso, magic, color-match, color-fuzzy, single) |
+
+**Toggle Overlay** is the first toolbar button. Overlay glyphs use the selected font and stay within the underlying cell. They survive map saves and cropped exports. ANSI export shows the composite and retains editable layers for reimport. The character picker can show Kreative Square's glyphs, including its private-use symbols.
 
 Supporting controls: undo/redo (`Ctrl+Z` / `Ctrl+Shift+Z`), zoom,
 display-font select, color adjust, and the foreground/background/gradient
@@ -80,8 +83,7 @@ checkpoint (→ [Saves and backups](10-persistence-saves.md)).
 
 Known rooms draw as a colored overlay on their squares. `Hide Room
 Color` toggles the overlay off when it fights with the artwork; the
-`Room Color` swatch recolors it. The overlay is purely visual — it never
-enters the saved cells.
+`Room Color` swatch recolors it. The room highlight is a visual guide. Painted cell overlays from §3 are saved with the artwork.
 
 Select squares with the Select tool and the right sidebar follows:
 
@@ -175,10 +177,10 @@ render — → [World and maps](04-world-maps.md)):
 > map
 Map enabled.
 > look
-Town Square
-A cobbled square with a fountain in the middle.
-You see: torch.
+(town,0,0,0)
+A cobbled square with a dry fountain at its center.
 Exits: north
+You see: torch
 ```
 
 Editor or in-game commands? Both edit the same map. Draw in the editor when the work is visual (terrain masses, road curves, districts that read as pictures); type the in-game build commands when the work is structural (rooms, exits, descriptions, legend entries one by one — → [World and maps](04-world-maps.md)). When drawing and room disagree (a wall cell across an exit), fix the drawing and save again — export overwrites.

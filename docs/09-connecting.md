@@ -18,7 +18,7 @@ Terminal basics:
 
 What you should see on a fresh game: after login and character select (section 3), `look` describes `limbo`, the seed room. If `look` instead answers `You are nowhere.`, the character has no location — tell the operator (or, if you are the operator, see the triage checklist in [Running the server](07-server-lifecycle-cli.md)).
 
-If the page loads but commands never answer, the web server is up while the game logic is still starting: compare `/health` (liveness — `200 {"status":"ok",server:...}` once the host is up) against `/ready` (`503 starting` until `DoStartup completed` lands in `save/server.log`).
+If the page loads but commands never answer, confirm the terminal reports an active connection and that your host or proxy forwards `/ws`. The server opens its HTTP listener after world startup completes. See [Hosting and configuration](08-hosting-configuration.md) for `/health` and `/ready`.
 
 ## 2. Telnet: connect with any terminal or MUD client
 
@@ -34,7 +34,7 @@ Players using a screen reader can switch to the screen-reader command once logge
 
 ## 1.1 The webclient panes up close
 
-Landing page (`/` or `/webclient`) is a static shell; Play starts the game. Terminal left, map right, status strip (connection state, audio, editor button) across. Reconnect starts a new transport, same account — world resumes; command history is browser `localStorage` (per profile/origin, shared by same-origin tabs), so it survives reload and reconnect unless storage is cleared or unavailable.
+The landing page (`/`) has a Play link. `/webclient` opens the terminal directly. Terminal left, map right, status strip (connection state, audio, editor button) across. Reconnect starts a new transport, same account — world resumes; command history is browser `localStorage` (per profile/origin, shared by same-origin tabs), so it survives reload and reconnect unless storage is cleared or unavailable.
 
 ## 2.1 Telnet clients: profiles that work
 
@@ -236,7 +236,7 @@ Checklist for proxy fronts:
 
 1. Forward `Upgrade` and `Connection` headers intact to the game port (9999 default). A proxy that strips them turns every WebSocket dial into a plain GET the game correctly rejects.
 2. Keep idle timeouts above the 20-second WebSocket keep-alive interval (see [Hosting and configuration](08-hosting-configuration.md)) — a proxy that kills "idle" sockets faster than the keep-alive will drop quiet players who are reading room text.
-3. TLS must terminate somewhere exactly once: either the proxy holds the certificate and speaks plain HTTP to the game, or the game holds the pair (`SslCertFile`/`SslKeyFile`) and the proxy passes TCP through. Terminating twice (or zero times on a public host) produces handshake failures both sides log but neither explains.
+3. Match the proxy's upstream protocol to the game listener. An HTTPS proxy can use HTTP on a private hop or establish a separate HTTPS connection to a TLS-enabled game server. A TCP proxy can pass TLS through to the game.
 4. Bypass test: connect a client directly to the game port, skipping the proxy. Commands answering directly while failing through the proxy convicts the proxy config in one step — no game-side change needed.
 
 Telnet behind NAT needs none of this — raw TCP has no upgrade to strip. When telnet works and the webclient does not through the same front, the proxy's WebSocket handling is the suspect, full stop.
@@ -275,7 +275,7 @@ The editor UI that speaks this protocol is documented in [Map editor](13-map-edi
 
 ### Handshake gates in detail
 
-The WebSocket handshake runs two gates before any game state is allocated. The ban gate (403) refuses IPs on the ban list — a 403 in the log during normal play means the source address is banned, not that the handshake is malformed. The well-formedness gate (400) rejects requests that are not WebSocket upgrades at all — plain GETs to `/ws` from health checkers, bots, or misconfigured monitors land here, harmlessly. Neither gate touches the world: rejected handshakes never register a connection, never allocate a session, never log a character in. A burst of 400s from a monitoring probe is noise, not an attack — point the probe at `/health` instead and the noise stops. (There is no origin gate: same-origin policy is a browser concern, and the engine accepts sockets from any page including its own.)
+The WebSocket handshake runs two gates before any game state is allocated. The ban gate (403) refuses IPs on the ban list — a 403 in the log during normal play means the source address is banned, not that the handshake is malformed. The well-formedness gate (400) rejects requests that are not WebSocket upgrades at all — plain GETs to `/ws` from health checkers, bots, or misconfigured monitors land here, harmlessly. Neither gate touches the world: rejected handshakes never register a connection, never allocate a session, never log a character in. A burst of 400s from a monitoring probe is noise, not an attack — point the probe at `/health` instead and the noise stops. Browser WebSocket requests can originate from other sites. The game socket accepts them without an origin check.
 
 Telnet has no handshake gates because raw TCP has no handshake to gate: the accept loop takes the socket, negotiation runs (§2), and the connection banner goes out. Refusals happen one layer up (caps, bans) where the manager can name the cause (§4.1). A telnet listener that accepts and immediately drops is the caps path refusing; a listener that never accepts is the hosted service itself down — different layers, different log lines, different fixes.
 

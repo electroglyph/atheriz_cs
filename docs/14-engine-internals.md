@@ -184,14 +184,14 @@ Checklist before introducing any new lock or lock edge in engine code:
   timestamp — breaks across clock steps, which is exactly why the two
   sources are separate types instead of one convenience clock.
 
-## 6. Pathfinding: A* over link snapshots
+## 6. Pathfinding over link snapshots
 
-`Pathfind` (`src/Atheriz.Core/Utils/Pathfind.cs:5`) runs A* over node
-links with snapshot isolation and iteration caps:
+`Pathfind` (`src/Atheriz.Core/Utils/Pathfind.cs:5`) runs a breadth-first search over node links with an iteration cap. Each
+exit costs one hop, including links to distant coordinates and across areas.
 
 - `AStar(start, end, caller, handler, maxIterationsOverride)`
   (`Pathfind.cs:83`) returns `(Found, Path, ClosedSet)`: whether the goal
-  was reached, the node path, and the closed set for diagnostics. A
+  was reached, the node path, and the visited coordinates for diagnostics. A
   not-found result with a large closed set means the search exhausted its
   room (cap or sealed area); a tiny closed set means the start had almost
   nowhere to go (missing links, or every neighbor door-filtered for the
@@ -203,7 +203,8 @@ links with snapshot isolation and iteration caps:
 - Snapshot: neighbors resolve from a copy of the node's links taken under
   the node's read lock, so concurrent link edits never tear a search
   mid-path. Door filtering stays on the caller path — the variants with a
-  caller skip locked/closed doors, the ones without do not. Pick the
+  caller check `open` access on closed doors and `unlock` access when those
+  doors are also locked. Caller-less searches ignore door state. Pick the
   caller-less overloads for map tooling and generation (walls are data),
   the caller overloads for anything a character will walk (doors are
   permission checks). Mixing them up shows as wanderers walking through
@@ -328,7 +329,7 @@ covered in [Custom code and reload](11-custom-code-plugins.md).)
 
 ```bash
 GlobalServices → StartStop.DoStartup → Autosave → banner
-seed only: InitialSetup (first boot / reset)
+seed only: InitialSetup (new / reset)
 game reload: PluginReloader (builds and applies changed game code)
 shutdown: ServerLifecycle.DoShutdown → StartStop.DoShutdown → save
 ```
@@ -340,7 +341,7 @@ shutdown: ServerLifecycle.DoShutdown → StartStop.DoShutdown → save
   runs engine startup: the ticker is created before rows convert so
   loaded objects enroll their `AtTick` during relation resolution
   (`ResolveRelations` via `TryGetTicker`) — `InitialSetup` runs only
-  for seeding (first boot / `reset`), not for ordinary boot. Every
+  for seeding (`new` or `reset`). Every
   tickable is a `GameObject` (`Node` overrides `AtTick`), and tick
   faults are caught and logged per object
   (`StartStop.cs:376-382`), so one bad tick never kills the ticker.

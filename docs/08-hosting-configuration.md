@@ -111,7 +111,7 @@ Three pieces cooperate: `AdminAuth` (the gate), `AdminToken` (the secret on disk
 - Token format is 32 random bytes rendered as hex (`token_hex(32)`-equivalent). The `secret/` directory is `0700`, the token file `0600`. A zero-byte token file is treated as poisoned and regenerated at next boot rather than accepted as an empty secret.
 - The CLI client (`ShutdownClient` and the `reload`/`create` callers) uses a loopback-only `HttpClient` that tolerates self-signed certificates only on loopback, a 5-second request timeout, and one TLS-flip retry (try the configured scheme, then the other) so a cert/plain mismatch reads as a retry, not a dead server.
 
-Lose the token and the CLI admin verbs stop working with `AuthRejected`. Fix: stop the server via the verified-kill path, start again. A clean shutdown deletes the token file, so the next boot mints fresh hex with `0600` mode; after an unclean crash the surviving token file is reused as-is (boot only regenerates when the file is missing or empty). Either way admin verbs work again after a start. Back up `save/` when migrating hosts; `secret/` needs no migration (procedure in [Saves and backups](10-persistence-saves.md)).
+Lose the token and the CLI admin verbs stop working with `AuthRejected`. Fix: stop the server via the verified-kill path, start again. A clean shutdown deletes the token file, so the next boot mints fresh hex with `0600` mode; after an unclean crash the surviving token file is reused as-is (boot only regenerates when the file is missing or empty). Either way admin verbs work again after a start. Migrate the database and password salt together, along with any configured TLS files. See [Saves and backups](10-persistence-saves.md).
 
 ## 5. Settings: selected keys and precedence
 
@@ -145,13 +145,13 @@ Settings type: `src/Atheriz.Core/Settings/AtherizSettings.cs`. The table below c
 Override precedence, highest first:
 
 1. CLI overlay (`--port`, `--telnet-port`, `--host`) — last flag wins when repeated.
-2. Unprefixed environment values plus individually-read `ATHERIZ_*` variables (`ATHERIZ_TELNET_PORT`, `ATHERIZ_SSL_CERTFILE` with its `ATHERIZ_SSL_KEYFILE` sibling, `ATHERIZ_SUPERUSER_*` for credentials, `ATHERIZ_SAVE_PATH` which overrides `SavePath` for the database location). `ATHERIZ_ROOT` is read only by the `atheriz.sh`/`atheriz.cmd` wrapper scripts to locate the engine checkout — it is not a server setting.
+2. Unprefixed environment values plus individually-read `ATHERIZ_*` variables (`ATHERIZ_TELNET_PORT`, `ATHERIZ_SSL_CERTFILE` with its `ATHERIZ_SSL_KEYFILE` sibling, `ATHERIZ_SUPERUSER_*` for credentials, `ATHERIZ_SAVE_PATH` which overrides `SavePath` for the database location). `ATHERIZ_ROOT` locates the engine checkout for the launchers, generated host, and build discovery.
 3. `appsettings.{env}.json` for the current environment name (`Production` by default; `Development` only when the environment says so).
 4. `appsettings.json` base file.
 
 `ATHERIZ_DAEMON=1` is set by the background-start spawner on its detached child (see [Running the server](07-server-lifecycle-cli.md)) — it marks daemon context, not a user setting. Do not set it by hand.
 
-`ATHERIZ_SUPERUSER_*` deserves one extra note: it is honored by `InitialSetup.ResolveCredentials`, which runs at `new` time, `reset` time, and first boot — so the variables are not `new`-only. Any flow that seeds credentials reads them.
+`ATHERIZ_SUPERUSER_*` deserves one extra note: it is honored by `InitialSetup.ResolveCredentials`, which runs during world seeding by `new` and `reset` — so the variables are not `new`-only. Any flow that seeds credentials reads them.
 
 ## 6. Asset resolution and the webclient sync check
 
@@ -263,12 +263,12 @@ Symptoms: every admin verb (`stop`, `reload`, live `create`) answers auth reject
 
 ```bash
 cd mygame
-./atheriz.sh stop -f     # plain stop aborts on token mismatch without killing; -f is the verified-kill path
-rm secret/admin.token
+# After stopping the process through its terminal or service manager:
+rm -f secret/admin.token
 ./atheriz.sh start
 ```
 
-Expected: the server is killed and the pid claim released, the token file reappears at boot with fresh hex and `0600` mode, and admin verbs work again. There is no token to preserve across migrations — copy `secret/` in a backup only for TLS certs/keys kept there (procedure in [Saves and backups](10-persistence-saves.md)).
+On authentication rejection `stop` aborts even with `--force`. After a successful restart, the token file reappears with fresh hex and POSIX mode `0600`. Preserve `secret/salt.txt` and any configured TLS files when migrating. See [Saves and backups](10-persistence-saves.md).
 
 Never fix auth rejection by disabling the gate, binding admin to a public interface, or sharing the token: loopback + constant-time compare + per-request re-read is the whole admin security story.
 
@@ -341,7 +341,7 @@ Per-game web overrides live in the game folder's `web/` tree: `web/templates/ind
 
 No listener on 9999 after start: the web server is disabled (`WebserverEnabled: false` — headless is intentional, use telnet), or Kestrel threw on a bad bind (read `save/server.log` — `IPAddress.TryParse` failures name the value), or the port is held by a previous server that outlived its pid claim (`ss -lptn` shows a stranger on the port — stop it via the triage checklist in [Running the server](07-server-lifecycle-cli.md), never by editing files).
 
-`/health` ok but `/ready` stuck at `503 starting`: the web host is up and the world load is not done — `save/server.log` shows how far `DoStartup` got. Slow first boots on large databases are normal; a log that stops moving names the stuck stage.
+A slow startup can refuse both probes until the listener opens. If `/health` answers but `/ready` returns `503`, check `save/server.log` for a shutdown or lifecycle failure.
 
 Admin verbs fail but the game plays: token mismatch (§4.1) — recover there, not here.
 

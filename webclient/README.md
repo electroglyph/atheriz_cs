@@ -6,15 +6,13 @@ probably still a few other bugs to work out
 
 `npm run build` to build, and `npm run dev` to run it locally.
 
-The build also includes the TypeScript AtheriZ webclient at `dist/webclient/`.
+The build includes the drawing editor at `dist/index.html` and the game terminal at `dist/webclient/index.html`.
 
-To stage the compiled assets into a game web directory, build the
-webclient (`npm run build`) and run the engine server's `deploy game`
-verb:
+Run `npm ci`, `npm run dev`, and `npm run build` from `webclient/`. From the repository root, use the built server to stage the client into a game's web directory. The deploy command checks whether it needs to rebuild the bundle.
 
 `dotnet src/Atheriz.Server/bin/Release/net11.0/Atheriz.Server.dll deploy game --web-root /path/to/game/web`
 
-Pass `--no-clean` to keep files the stage would otherwise remove.
+Pass `--no-clean` to keep files the stage would otherwise remove. See the [terminal guide](../docs/12-webclient.md) and [map editor guide](../docs/13-map-editor.md).
 
 ## xterm.js
 

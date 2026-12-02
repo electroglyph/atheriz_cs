@@ -6,11 +6,11 @@ C# port of `atheriz` (Python MUD server) on **.NET 11** (C# 15, `net11.0`). Core
 
 ## Prereqs
 
-- **.NET 11 SDK** (`11.0.100` or newer, see `global.json`):
+- **Stable .NET 11.0 SDK** (`11.0.100` or a later 11.0 feature band or patch, see `global.json`):
   ```bash
   dotnet --version
   ```
-- **Node 20.19+ / 22.12+** and **npm** — only needed to build the webclient (Vite 8 requires Node `^20.19.0 || >=22.12.0`):
+- **Node.js `^20.19.0 || >=22.12.0`**, **npm**, and **Git** for webclient builds:
   ```bash
   node --version
   npm --version
@@ -33,40 +33,15 @@ C# port of `atheriz` (Python MUD server) on **.NET 11** (C# 15, `net11.0`). Core
 installer from [nodejs.org/en/download](https://nodejs.org/en/download)
 and run it, then verify with `node --version` / `npm --version`.
 
-### Ubuntu
+### Linux
 
-**.NET 11 SDK** ([Microsoft Learn: Install .NET on Ubuntu](https://learn.microsoft.com/en-us/dotnet/core/install/linux-ubuntu)):
+Install the .NET 11 SDK from your distribution's feed when it provides the required version. Otherwise use Microsoft's .NET 11 binaries and follow its instructions for dependencies and `PATH`. [Download .NET 11](https://dotnet.microsoft.com/en-us/download/dotnet/11.0) · [Install .NET on Linux](https://learn.microsoft.com/en-us/dotnet/core/install/linux)
 
-```bash
-sudo apt-get update && \
-  sudo apt-get install -y dotnet-sdk-11.0
-```
+For distro-packaged .NET, install the ASP.NET Core targeting pack matching the SDK if it ships separately. For web builds, install Node.js and npm at the versions above, plus Git. [Node.js downloads](https://nodejs.org/en/download)
 
-On Ubuntu 22.04 the SDK is not in the built-in feed — add the
-backports PPA first:
+### macOS
 
-```bash
-sudo add-apt-repository ppa:dotnet/backports
-```
-
-(Ubuntu 24.04 and newer need no extra feed.)
-
-**Node.js 20.19+ / 22.12+** — Ubuntu's stock `nodejs` package lags behind, so use
-the NodeSource repo (npm ships with the `nodejs` package):
-
-```bash
-sudo apt install -y curl
-curl -fsSL https://deb.nodesource.com/setup_lts.x -o nodesource_setup.sh
-sudo -E bash nodesource_setup.sh
-sudo apt install -y nodejs
-node --version   # expect 20.19+ or 22.12+
-```
-
-### Arch
-
-On Arch: `sudo pacman -S dotnet-sdk aspnet-targeting-pack nodejs npm`
-(`aspnet-targeting-pack` is required: without it the `Atheriz.Server` web
-project fails at restore with `NETSDK1226: Prune Package data not found`.)
+Install the .NET 11 SDK for Arm64 on Apple Silicon or x64 on Intel. For web builds, install Node.js, npm, and Git. The shell build also uses `sha256sum`, supplied by GNU coreutils. [Install .NET on macOS](https://learn.microsoft.com/en-us/dotnet/core/install/macos) · [Node.js downloads](https://nodejs.org/en/download)
 
 ## Build
 
@@ -78,7 +53,7 @@ From the repo root (where `Atheriz.sln` is):
 # Windows: build.cmd / build.cmd --force
 ```
 
-The first run takes a bit (downloads webclient dependencies and copies fonts). The next run is fast if `webclient/src` hasn't changed.
+The first run takes a bit (downloads webclient dependencies and copies fonts). Later runs reuse the bundle when the tracked webclient inputs and staged outputs match. The web build checks the upstream xterm.js overlay revision over the network.
 
 You can also build with plain `dotnet`:
 
@@ -92,18 +67,19 @@ All commands work through the launch scripts:
 
 ```bash
 ./atheriz.sh --help
-./atheriz.sh new /tmp/MyGame          # create a new game folder
-./atheriz.sh new /tmp/MyGame --overwrite
+./atheriz.sh new /tmp/MyGame          # create, seed, and start the game
 
 # Windows: atheriz.cmd --help / atheriz.cmd new MyGame
 ```
 
 That creates `MyGame.csproj` (+ `.Host.csproj`/`HostProgram.cs` typed host), `GameSettings.cs`, etc., plus `save/`, `secret/` and `web/` (with the webclient) — and its own `atheriz.sh` / `atheriz.cmd` launchers plus `build.sh` / `build.cmd` build scripts (see below).
 
+`new` seeds a world and starts the server in the background by default. Connect at `http://localhost:9999/` or use telnet on port `4444`. To run the same game in the foreground later, stop it first and run `./atheriz.sh start --foreground`.
+
 For a non-interactive `new` (scripts, CI), pass the superuser credentials via the environment instead of the prompts:
 
 ```bash
-ATHERIZ_SUPERUSER_USERNAME=admin ATHERIZ_SUPERUSER_PASSWORD=admin1234 ./atheriz.sh new /tmp/MyGame --overwrite
+ATHERIZ_SUPERUSER_USERNAME=admin ATHERIZ_SUPERUSER_PASSWORD=admin1234 ./atheriz.sh new /tmp/MyGame
 ```
 
 From inside your game folder — every new game gets its own `atheriz.sh` /
@@ -113,11 +89,8 @@ to the engine; override its location with `ATHERIZ_ROOT` if it moved):
 ```bash
 cd /tmp/MyGame
 ./atheriz.sh create myaccount MyChar s3cretPass
-./atheriz.sh start --foreground                 # runs on 0.0.0.0:9999 (web) + 0.0.0.0:4444 (telnet)
-./atheriz.sh start --foreground --port 9999 --host 0.0.0.0
-./atheriz.sh stop --port 9999
 ./atheriz.sh reload
-./atheriz.sh reset          # always prompts [y/N]; no --yes flag — pipe `y` for scripts
+./atheriz.sh stop --port 9999
 # Windows: atheriz.cmd create ... / atheriz.cmd start --foreground
 ```
 
@@ -133,7 +106,7 @@ Game folders also get their own `build.sh` / `build.cmd`. From inside the game f
 # Windows: build.cmd [--no-web] [--web] [--reload]
 ```
 
-Both reload commands build and apply changed game code while players stay connected. A failed build leaves the current game running. The web step is equivalent to running this from the repo root:
+Reload applies compatible game code and can rebuild and redeploy stale webclient assets while players stay connected. Restart to run a rebuilt engine or host. A failed game build leaves the current game running. The web step is equivalent to running this from the repo root:
 
 ```bash
 dotnet src/Atheriz.Server/bin/Release/net11.0/Atheriz.Server.dll deploy game --web-root "/tmp/MyGame/web"
@@ -146,7 +119,8 @@ dotnet run --project src/Atheriz.Server -- --help
 # game-folder commands need to keep your current directory as the game folder,
 # so use the built dll:
 dotnet build src/Atheriz.Server -c Release
-dotnet src/Atheriz.Server/bin/Release/net11.0/Atheriz.Server.dll create myaccount MyChar pass
+cd /tmp/MyGame
+dotnet /absolute/path/to/Atheriz.Server.dll create myaccount MyChar s3cretPass
 ```
 
 The server also supports `restart` and `test` (`test [args...]` forwards to `dotnet test`; a leading `core` argument is stripped for compatibility).
@@ -158,7 +132,7 @@ The server also supports `restart` and `test` (`test [args...]` forwards to `dot
 From the repo root:
 
 ```bash
-dotnet test Atheriz.sln -c Release              # full suite (~5,000 tests; required after server changes)
+dotnet test Atheriz.sln -c Release              # full suite
 dotnet test tests/Atheriz.Core.Tests/Atheriz.Core.Tests.csproj -c Release --filter FullyQualifiedName~PortedAccountTests
 ```
 

@@ -137,6 +137,7 @@ var gameTime = GlobalServices.GetGameTime();
 // A bell that rings every minute from Town Square (your AtAlarm handler
 // emits the line — AddAlarm only fires AtAlarm, not AtTick).
 var bell = GameObject.Create("chapel bell", "A bronze bell on a wooden frame.");
+ObjectRegistry.AddObject(bell);
 bell.IsTickable = true;
 bell.MoveTo(square);
 gameTime.AddAlarm("?", "?", bell, repeat: true);
@@ -151,7 +152,7 @@ The chapel bell tolls.   (your AtAlarm handler's output — override `AtAlarm` o
 Last save was 3 minutes ago.
 ```
 
-Tick mechanics in full (binding scripts, follow scripts, alarm dispatch) are in [Hooks, scripts, and text](05-hooks-scripts-text.md). Autosave timing in one line: checkpoints run on their own scheduler when enabled (`AutosaveMinutes = 0` disables them by default) and write the DB; full save mechanics are in [Saves and backups](10-persistence-saves.md). First-run seeding (`InitialSetup`) in one paragraph: on a fresh game folder, `InitialSetup` creates the limbo area, starter rooms, and the superuser account before the first connection is accepted.
+Tick mechanics in full (binding scripts, follow scripts, alarm dispatch) are in [Hooks, scripts, and text](05-hooks-scripts-text.md). Autosave timing in one line: checkpoints run on their own scheduler when enabled (`AutosaveMinutes = 0` disables them by default) and write the DB; full save mechanics are in [Saves and backups](10-persistence-saves.md). During `new`, `InitialSetup` creates the limbo area, starter rooms, and the superuser account before the first connection is accepted.
 
 ## 7. Multi-floor grids and Z levels
 

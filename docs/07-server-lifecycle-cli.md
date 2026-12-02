@@ -2,7 +2,7 @@
 
 > Run, stop, restart, reload, wipe, and populate a game from the command line.
 
-Game-folder commands need your current directory to be the game folder, so run them through the game folder's own launcher (`./atheriz.sh ...`). The engine is version 0.51.0.0 at the time of writing; see `../CHANGELOG.md` for history.
+Game-folder commands need your current directory to be the game folder, so run them through the game folder's own launcher (`./atheriz.sh ...`). See the [changelog](../CHANGELOG.md) for release history.
 
 ## 1. CLI overview
 
@@ -51,7 +51,7 @@ Foreground runs `ServerHost.RunForegroundAsync`: Kestrel plus the telnet hosted 
 Background spawns a detached child (`start --foreground` with `ATHERIZ_DAEMON=1` in its environment) and then polls readiness for up to 120 seconds before reporting success. The readiness check requires both halves to agree:
 
 - the pid claim in `save/server.pid` equals the child pid just spawned, and
-- the configured web port is listening.
+- the configured web port is listening, when web hosting is enabled.
 
 Only then does the parent print its started banner. If the poll times out, the parent reports failure — check `save/server.log` (see §12).
 
@@ -67,7 +67,7 @@ Only then does the parent print its started banner. If the poll times out, the p
            spawn detached child (start --foreground + ATHERIZ_DAEMON=1)
                         │
                         ▼
-           15 s readiness poll: pid claim == child pid AND port listening?
+           120 s readiness poll: child owns pid claim AND web port is listening (if enabled)?
                   ┌──────┴──────┐
                  yes            no ──▶ report failure, read save/server.log
                   ▼
@@ -91,7 +91,7 @@ Stop is two-phase, and the phases run in order:
         ▼
   (a) POST /_internal/shutdown via ShutdownClient (TLS-flip retry)
         │
-        ├── Accepted ──▶ exit 0, server saves and exits on its own
+        ├── Accepted ──▶ wait for the selected port to close
         │
         ├── AuthRejected ──▶ abort, do NOT kill (token mismatch — fix secret/admin.token)
         │
@@ -110,7 +110,6 @@ Two refusal cases protect you from shooting the wrong process:
 
 - No pid file but something is listening: stop refuses. Reconcile the stray listener by hand instead of letting the tool guess — or accept the guess explicitly with `./atheriz.sh stop -f`, which kills every process holding the port listener.
 - A pid file naming a process that fails verification (not a server, not listening, recycled pid): stop refuses. `./atheriz.sh stop -f` kills the named pid without verification.
-- Never run a stray `kill` without these checks. `kill $(cat save/server.pid)` is the last-resort escape hatch in the triage checklist (§12), not the normal path.
 
 ## 4. `restart`: stop, wait for the ports, start again
 
@@ -120,7 +119,7 @@ cd mygame
 ./atheriz.sh restart --foreground
 ```
 
-`restart` builds first, then stops, waits up to 10 s for both ports to free, and starts again. The engine server is rebuilt when stale and every game project is rebuilt, so engine changes take effect on restart; a failed build aborts with the old server still running. Use it for settings, ports, binds, engine code, web files — `reload` skips those. The CLI form gives no advance warning beyond the shutdown messages — players just see the connection drop.
+`restart` builds first, then stops, waits up to 10 s for both ports to free, and starts again. The engine server is rebuilt when stale and every game project is rebuilt, so engine changes take effect on restart; a failed build aborts with the old server still running. Use it to apply settings, port, bind, engine, or host changes. The build pass also checks and deploys webclient assets. The CLI form gives no advance warning beyond the shutdown messages — players just see the connection drop.
 
 The in-game `restart` verb (superuser) runs the same build-first pass, then checkpoints, warns every connected session (`Server is restarting! It will be back up shortly.`), and hands over to a freshly spawned process that binds the same ports — no CLI needed. A failed build or save aborts with the server still running, and overlapping restarts refuse instead of double-spawning. The webclient holds its connection on the warning and reconnects on its own (→ [Connecting: webclient and telnet](09-connecting.md)); telnet clients see only the text notice and reconnect by hand.
 
@@ -133,12 +132,7 @@ cd mygame
 
 The CLI sends an authenticated request to `/_internal/hot_reload`. The server rebuilds and applies changed game libraries using the same path as the in-game superuser command. If the compiler fails, players continue using the previous code. After 60 seconds the route reports a timeout while work continues in the background. Check `save/server.log` for completion.
 
-What `reload` picks up: game-project code (commands, objects, scripts, effects). What it never picks up:
-
-- engine code under `src/` (`Atheriz.Core` loads once, excluded from discovery) — `restart` for that;
-- settings, ports, TLS, hosting mode — `restart` (see §4);
-- webclient files in `web/` — `./build.sh --web` plus `restart` (static resolution runs at boot);
-- world shape — `reset` wipes and reseeds (§6).
+Reload checks the engine, game projects, and webclient bundle. It applies compatible game libraries and deploys stale webclient assets to the running game. Refresh open browser tabs after deployment. `AutosaveOnReload` controls the reload checkpoint, including runs where the game code is already current. Restart to run a rebuilt engine or host and to apply settings, ports, TLS, or hosting changes. World setup runs during seeding.
 
 The intended loop is edit → reload → verify. The per-game launcher shortens nothing semantically, just combines steps:
 
@@ -166,7 +160,7 @@ With confirmation, the engine server is rebuilt when stale and every game projec
 4. Park background savers through `DbWriteGate` (30-second hold).
 5. `CloseDatabase`, then `GuardWipePath` verifies the wipe target is really inside this game folder's `save/` tree — a guard failure aborts the reset rather than deleting the wrong directory.
 6. Recursive `save/` delete (a file-sweep variant on Windows, where memory-mapped files behave differently), then re-create the directory and `ReopenDatabase`.
-7. `InitialSetup.RunSetup(Prompt:false)` seeds areas and the `limbo` start room. Credentials come from `ATHERIZ_SUPERUSER_*` when set — otherwise the world is seeded with no superuser (add one with `create`).
+7. `InitialSetup.RunSetup` runs game setup when available or seeds the default `limbo` world. For the default setup, supply `ATHERIZ_SUPERUSER_*` to seed an admin account.
 8. Start the server again (background by default, `--foreground` if you passed it).
 
 What this means for you: `reset` destroys players, rooms, builds, and history, then gives you a fresh world with the same game code. Back up `save/` first if there is anything you want to keep — the backup procedure is in [Saves and backups](10-persistence-saves.md).
@@ -199,7 +193,7 @@ Accepted flags: `--overwrite`/`--force`, `--port`, `--host`, `--telnet-port`, `-
 Folder-name rules: the last path segment becomes the game identifier and must be a valid identifier — C# and Python keywords are both rejected (so `class`, `pass`, `event`, and friends are out). Refusals to know:
 
 - `DenyRoot`: you cannot scaffold directly onto a filesystem root.
-- A nested-folder warning when the target sits inside another game folder or repo checkout.
+- A nested-folder warning when you run `new` from inside a game folder.
 - Without `--overwrite`, an existing target prompts `Replace files? (y/n)` and aborts unless you answer `y`. With `--overwrite`, the handler holds the wipe, refuses when a verified live server owns the target (a `server.pid` naming a live, verified server process — stop it, then retry), wipes `save/**` plus any stale `admin.token`, then scaffolds.
 
 Credentials: the command prompts for a superuser name/password unless `ATHERIZ_SUPERUSER_*` is set in the environment. Those variables are also honored by `InitialSetup.ResolveCredentials` (used by `reset` and first boot), so they are not `new`-only. Non-interactive `--overwrite` requires the env vars — there is nobody to answer the prompt in a pipeline.
@@ -259,7 +253,7 @@ Work this list top to bottom; stop at the first step that explains the failure.
 3. `ss -lptn 'sport = :9999'` must show `LISTEN`. No listener, no server — compare against the pid claim in `save/server.pid`.
 4. Connect the webclient and run `look`: a fresh game answers with `limbo`. `You are nowhere.` means the character has no location (reseed or repuppet; see [Connecting: webclient and telnet](09-connecting.md)).
 5. Check the pid claim: does the pid on line 1 of `save/server.pid` exist, is it this server, and did its process start no later than the claim time on line 2 (a later start means the OS recycled the pid)? Stale claims after a crash are normal — clear them by starting fresh, not by hand-editing the database.
-6. Kill leftovers only as a last resort: `kill $(cat save/server.pid)`, then re-verify with steps 1–3. Never leave scratch servers running once triage is done.
+6. If a listener remains, inspect its process identity and the claim timestamp before taking action. Confirm that the port closes when the server stops.
 
 ## 2.1 Background daemon details
 

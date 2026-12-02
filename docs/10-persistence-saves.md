@@ -6,14 +6,14 @@
 
 > Load ONCE at startup; the world lives in memory; the database is written ONLY on save (checkpoints and shutdown).
 
-Read that twice, because everything in this doc follows from it. At boot, the server reads every row out of `save/database.sqlite3` into live in-memory objects and then never touches the database file again until a save. Your game code mutates live objects (`GameObject.Create()`, property sets, containment moves, link edits) — all memory operations. The database file on disk stays stale until the next checkpoint or shutdown flushes the whole dirty set — normally one transaction, or non-atomic section writes if the 30-second write-gate take times out (degraded mode).
+At startup the server loads the saved world into memory. Gameplay mutates live objects. Full checkpoints write pending world changes in a single SQLite transaction. If the write gate is busy for 30 seconds, the checkpoint reports failure without writing world data. Pending changes can be retried on the next save.
 
 What this means for YOU:
 
 - Never read the database file mid-game. No mid-game loads, no per-request queries, no peeking at rows to see live state — the file lags memory by design, so whatever you read there is outdated by definition.
 - Never hand-edit `save/database.sqlite3`. Edits made while the server runs are invisible to the live world and overwritten at the next save; edits made while stopped bypass validation and migration. Build in-game or in code, then save.
 - A crash loses everything since the last save. There is no write-ahead log of individual actions, no per-command fsync — the unit of durability is the checkpoint. If your players just finished a three-hour build session, save before you `restart`.
-- `GameObject.Create()` (and every mutation helper around it) mutates memory. Persistence is not a property of the call — it is a property of the next save. `ObjectRegistry.SaveObjects()` is the checkpoint entry point that turns dirty memory into durable rows.
+- `GameObject.Create()` (and every mutation helper around it) mutates memory. Persistence is not a property of the call — it is a property of the next save. `CheckpointWriter.WriteCheckpoint(...)` coordinates the full save. `ObjectRegistry.SaveObjects()` writes its object section.
 
 ## 1.1 The crash story, concretely
 
@@ -36,7 +36,7 @@ Everything the world needs to resume exactly where it stopped:
 | Saved | Examples | Notes |
 |---|---|---|
 | Objects | rooms, items, characters, accounts | Full state: names, descriptions, tags, containment, scripts bound, dirty-flagged properties via `ISettable`. |
-| Rooms, areas, links | area → grid → node tree, `NodeLink` exits | Exits persist as `Transitions` rows (one per direction), rooms as area-tree rows; legend and map payloads ride in map rows backing the rendered map. |
+| Rooms, areas, links | area → grid → node tree, `NodeLink` exits | Room links persist with the nodes in `Areas`. The `Transitions` table indexes cross-area links. Maps and legends have their own rows. |
 | Doors | door objects + `DoorDto` gate state | Open/locked state persists; a door left locked stays locked. |
 | Game time | calendar, tick counters, alarm registrations | Alarms re-register on load, so a bell scheduled before shutdown still rings after. |
 | Channels and history | channel membership, `ChannelHistoryEntry` backlog | Bounded — history keeps its cap, not the full scrollback of all time. |
@@ -46,10 +46,10 @@ Safe-immediately vs needs-a-save, from the player's point of view:
 
 | Action | Durable when? |
 |---|---|
-| `say`, movement, `look` | Never persisted per action — position and chat live in memory until the next save (or disconnect, which checkpoints the player by default). |
+| `say`, movement, `look` | Position changes are saved at the next checkpoint. Ordinary speech and `look` output are transient. |
 | `get`/`put`/`give`, building, linking rooms, locking a door | In memory at once, durable at the next save. A crash before the save rolls them back. |
 | `create` (CLI) | Durable before success — the CLI create path checkpoints before printing success. |
-| `create`/`new` in-band | In memory at once, durable at the next save. Operators scripting bulk creation through the CLI are covered; in-game creation should save (or `stop`, which saves) before calling it done. |
+| `create` and `new` at the connection screen | In memory at once, durable at the next save. Operators scripting bulk creation through the CLI are covered; in-game creation should save (or `stop`, which saves) before calling it done. |
 | Checkpoint / autosave / clean shutdown | Durability points — everything dirty up to that moment is flushed. |
 
 There is no per-action durability knob. If it matters, save; if it does not, the next scheduled checkpoint covers it.
@@ -72,18 +72,18 @@ All paths below are inside the game folder:
 | `save/server.log` | The server log. Diagnose here first on any issue. | Optional (useful context, not world state). |
 | `save/server.pid` | Pid claim for the live server (pid + UTC claim time, `0600`). Stale after a crash; never restore this onto another host. | No — exclude from backups, or delete after restore. |
 | `save/.wipe-lock` | Taken during `reset` wipes. Transient; never present on a clean stopped server. | No. |
-| `secret/admin.token` | Admin-route shared secret (`0600` inside a `0700` `secret/`). Per-boot in web mode: a clean shutdown deletes it and the next boot mints fresh hex — no continuity to preserve. | No — back up `secret/` only for TLS certs/keys kept there (see §3.2). |
+| `secret/admin.token` | Admin-route shared secret (`0600` inside a `0700` `secret/`). Per-boot in web mode: a clean shutdown deletes it and the next boot mints fresh hex — no continuity to preserve. | No. Preserve the password salt and configured TLS files separately. |
 | `secret/salt.txt` | The password-hash salt (`0600`). Every stored password hash depends on it — lose it and nobody can log in. | Yes — always with the database. |
 
 The headline rule: `save/database.sqlite3` is the world, and `secret/salt.txt` is its key. Everything else is log, lock, cert, or per-boot secret. A backup that contains the database without the salt restores a world nobody can log into; a backup missing the database contains souvenirs. Copy `secret/salt.txt` (and any TLS pair) next to `save/` in every backup and migration, modes preserved.
 
 `save/` and `secret/` directories are created `0700`; pid and token files are `0600`. Keep those modes on restore — a token file readable by other users leaks admin access to every local account on the machine.
 
-## 3.2 Secret continuity (why `secret/` usually stays home)
+## 3.2 Password salt, TLS files, and admin token
 
 `secret/admin.token` is per-boot: clean shutdown deletes it, next boot mints fresh hex. No continuity to preserve. Rotation is stop-delete-start, never edit.
 
-TLS-adjacent files also live under `secret/` when configured that way (`SslCertFile`/`SslKeyFile` pointing into `secret/` is the common layout). They travel under the same rule: the pair moves with the game, permissions preserved (`0700` dirs, `0600` files), or the new host serves plaintext/fails validation per `AllowInsecureTlsFallback`. A migration checklist that names `database.sqlite3` but forgets the cert pair produces a host that plays over telnet while browsers refuse the TLS front — copy the whole `secret/` tree, not just the token.
+TLS-adjacent files also live under `secret/` when configured that way (`SslCertFile`/`SslKeyFile` pointing into `secret/` is the common layout). They travel under the same rule: the pair moves with the game, permissions preserved (`0700` dirs, `0600` files), or the new host serves plaintext/fails validation per `AllowInsecureTlsFallback`. A migration checklist that names `database.sqlite3` but forgets the cert pair produces a host that plays over telnet while browsers refuse the TLS front — include the configured certificate and key files with the backup.
 
 ## 3.3 What never to touch by hand
 
@@ -97,60 +97,48 @@ Every legitimate change to these files goes through a documented verb: play (mem
 
 ## 4. EXAMPLE — back up and restore
 
-Back up a live game (stop first so the backup includes the latest in-memory state — `stop` saves on the way down):
+These commands assume the default `save/` and `secret/` paths, a POSIX shell, and the `sqlite3` CLI. Substitute the configured paths if your game uses different ones. Run `save` as a superuser and check for a successful reply. Then stop the server and confirm shutdown in `save/server.log` before running the copy commands.
 
 ```bash
 cd mygame
 ./atheriz.sh stop
-cp -a save /tmp/game-backup-2026-09-28-save
-./atheriz.sh start
-ls -la /tmp/game-backup-2026-09-28-save/database.sqlite3
-```
-
-If TLS certs/keys live in `secret/`, copy that tree too (`cp -a secret ...`) with modes preserved — the admin token itself needs no backup (per-boot, §3.2).
-
-Expected outcome: `stop` exits 0, the log shows the shutdown save completing, both copies land, and `start` reports readiness with the world intact. Verify with the webclient: `look` in a known room shows the same description and contents as before the stop.
-
-Restore (reverse, with the server stopped the whole time):
-
-```bash
-cd mygame
-./atheriz.sh stop
-rm -f save/server.pid
-cp -a /tmp/game-backup-2026-09-28-save/database.sqlite3 save/database.sqlite3
-chmod 700 save secret
+umask 077
+backup=$(mktemp -d /tmp/atheriz-backup.XXXXXXXX)
+sqlite3 save/database.sqlite3 ".backup '$backup/database.sqlite3'"
+cp -p secret/salt.txt "$backup/salt.txt"
+(cd "$backup" && sha256sum database.sqlite3 salt.txt > SHA256SUMS)
+printf '%s\n' "$backup"
 ./atheriz.sh start
 ```
 
-Expected outcome: the world as of the backup — characters, builds, door states, game time — with no pid-claim conflict. The `rm` of a stale `save/server.pid` matters: restoring a pid file from another boot (or another host) makes liveness probes lie about a process that is not this server.
+Keep the printed backup directory. Preserve any configured TLS files and deployed game libraries, including DLLs in `save/plugins/`, with their permissions. SQLite's `.backup` command includes committed pages from the write-ahead log, even if the database still has a WAL file after the server stops. On macOS, use `shasum -a 256` in place of `sha256sum`.
 
-> Warning: `reset` wipes `save/` and reseeds a fresh world (always prompts `[y/N]`, no force flag). It is not a restore, not a repair, and not undoable — anything not backed up per this section is gone. Full `reset` mechanics live in [Running the server](07-server-lifecycle-cli.md).
-
-Copying a live `database.sqlite3` without stopping first is not a backup — SQLite may be mid-transaction and the copy can land torn. Stop-then-copy is the only supported procedure. For moves and inspection without downtime pressure, `WorldExport` (§7.7) dumps the world through the live server instead of the file.
-
-## 4.2 Moving hosts (full migration recipe)
+Restore into a stopped game folder. Set `backup` to the directory printed above and verify it before replacing any files. This example moves the current database, possible SQLite sidecars, and salt into a new directory so you can put them back if needed.
 
 ```bash
-cd mygame
-./atheriz.sh stop
-cp -a save /tmp/migrate-save
-sha256sum /tmp/migrate-save/database.sqlite3 > /tmp/migrate-save/SHA256
-# ...copy /tmp/migrate-save to the new host (scp/rsync preserve modes with -p).
-# Copy secret/ too only if TLS certs/keys live there — the token is per-boot.
+backup=/path/to/atheriz-backup
+(cd "$backup" && sha256sum -c SHA256SUMS) &&
+umask 077 &&
+mkdir -p save secret &&
+chmod 700 save secret &&
+previous=$(mktemp -d ./pre-restore.XXXXXXXX) &&
+(
+    set -e
+    for file in save/database.sqlite3 save/database.sqlite3-wal \
+        save/database.sqlite3-shm save/database.sqlite3-journal secret/salt.txt
+    do
+        if [ -f "$file" ]; then mv "$file" "$previous/"; fi
+    done
+    cp -p "$backup/database.sqlite3" save/database.sqlite3
+    cp -p "$backup/salt.txt" secret/salt.txt
+)
 ```
 
-On the new host, inside the game folder:
+After the copies succeed, start the server, test an existing password and character, and verify the restored world (§7.3). `reset` wipes the save directory and seeds a fresh world. Use the restore steps above to recover a backup.
 
-```bash
-./atheriz.sh stop          # ensure nothing is claimed (fresh folder: reports none)
-rm -f save/server.pid
-cp -a /tmp/migrate-save/database.sqlite3 save/database.sqlite3
-chmod 700 save secret
-sha256sum -c /tmp/migrate-save/SHA256
-./atheriz.sh start
-```
+## 4.2 Moving hosts
 
-Expected: checksum passes before start (identical bytes — a mismatch means the transfer tore and must be redone, never started from); boot shows `DoStartup completed` with migration lines only if the engine is newer than the data; health ok; in-client `look`/`map`/door/alarm verification per §7.3. Then update DNS/proxy to the new host and keep the old copy until players confirm — the old `save/` is the rollback until the new host proves itself. Decommission (delete) the old copy only after the new host survives a full checkpoint interval with players aboard.
+Transfer the backup directory, TLS files if configured, and the game code and configuration to the new host. Set the destination paths and permissions, then run the restore procedure in §4 before routing players to the new instance. Keep the original host stopped while the new host serves the transferred world so both copies cannot accept independent changes. The admin token is generated on startup or reused locally after an unclean exit.
 
 ## 4.3 Backup retention (how many copies to keep)
 
@@ -158,36 +146,36 @@ Keep three generations: last known-good, pre-change, rolling periodic. Name with
 
 ## 5. Autosave and shutdown saves
 
-Checkpoints run on a scheduler (`Autosave`) only when the operator opts in: `AutosaveMinutes` defaults to `0` (disabled), and setting it to N enables a checkpoint every N minutes, each flushing dirty objects to the database. Manual `save` (superuser command) and clean shutdown checkpoint regardless of the setting. Checkpoints are normally atomic — one transaction for the whole dirty set — but the write gate is only held for 30 seconds: if a concurrent saver holds it past the timeout, the checkpoint still runs as non-atomic section writes (degraded mode; the journal still reports failures). A failed checkpoint logs and continues serving rather than crashing the game.
+Checkpoints run on a scheduler (`Autosave`) only when the operator opts in: `AutosaveMinutes` defaults to `0` (disabled), and setting it to N enables a checkpoint every N minutes, each flushing dirty objects to the database. Manual `save` (superuser command) and clean shutdown checkpoint regardless of the setting. A checkpoint waits up to 30 seconds to enter the write gate and commits its world changes in one transaction. A timeout returns a failure. Failed sections roll back the transaction, leaving pending changes available for retry. A failed checkpoint logs and continues serving rather than crashing the game.
 
 Clean shutdown saves, unless `AutosaveOnShutdown=false`. `stop` (graceful `POST /_internal/shutdown`), Ctrl+C in `--foreground`, and service halt all funnel through `ServerLifecycle.DoShutdown`, which checkpoints before releasing the pid claim. An unclean kill (power loss, `kill -9`, OOM) skips the save — that is the crash-loses-since-last-save case from §1, not a defect.
 
-`WorldExport` is the object-row dump path: it streams live read-only object snapshots to a JSON array file (§7.7) for moves between hosts and for inspection tooling. Scope is the object table only — map/node/area/transition/door/time rows live in their own tables and are not included, so a complete restore needs the database file, not the export. It reads memory, not the database file, so it reflects the live world including not-yet-saved changes.
+`WorldExport` streams live object snapshots to a JSON array file (§7.7) for inspection tooling. Scope is the object table only — map/node/area/transition/door/time rows live in their own tables and are not included, so a complete restore needs the database file, not the export. It reads memory, not the database file, so it reflects the live world including not-yet-saved changes.
 
-Seed timing in one paragraph: first boot (and `reset`) runs `InitialSetup`, which creates the superuser credentials, the starting areas, and the `limbo` room before the first checkpoint — so even a game stopped seconds after scaffolding has a valid database. Map seeding details live with the world guide in [World and maps](04-world-maps.md).
+`new` and `reset` run world setup. The default setup uses `InitialSetup`, which creates the superuser credentials, the starting areas, and the `limbo` room before the first checkpoint — so even a game stopped seconds after scaffolding has a valid database. Map seeding details live with the world guide in [World and maps](04-world-maps.md).
 
-## 6. Game-dev guidance (from `persist.md`, condensed)
+## 6. Game-dev guidance
 
 - Save-sensitive patterns: anything your code builds at runtime (spawned rooms, granted items, scheduled alarms, channel joins your script performs) exists only in memory until the next save. If your feature creates state players will mourn, trigger or request a checkpoint after creating it rather than assuming the autosave will land in time.
 - What survives `reload` vs `restart` vs `reset`: `reload` rebuilds and applies game libraries — world state (positions, contents, time) is untouched either way. `restart` stops and starts the process with a shutdown save in between — state persists, connections drop, settings re-read. `reset` wipes `save/` and reseeds — nothing persists except game code. Pick the weakest tool that does the job.
-- Set state through properties so saves pick changes up. Direct field writes that bypass `ISettable` dirty flags are invisible to the checkpoint writer — the object looks changed in memory and reverts on next load. If your change is live after `restart` but gone after the next one, a missed dirty flag is the first suspect.
+- For custom data, use `SetPersisted`/`GetPersisted` or implement `SaveExtra` and `LoadExtra` and mark the object modified when its persisted state changes. A plain C# property can be available to `set` without having a persisted representation.
 - Never cache a database handle, row, or DTO across a save and write through it later. Handles belong to one load; the checkpoint owns the write path. Your code talks to live objects; the engine talks to SQLite.
 
 ## 7.1 Table-by-table: what each row holds
 
-`Objects` — one row per entity with `Id` + `Data` + `Type` + `Version`. `Data` is the serialized `GameObjectDto`: identity, names, descriptions, tags, containment links, bound scripts, dirty-flagged properties, and lock definitions. `Type` selects the runtime class in the subtype factory; `Version` selects the migration path when game code outruns the data.
+`Objects` — one row per entity with `Id` + `Data` + `Type` + `Version`. `Data` is the serialized `GameObjectDto`: identity, names, descriptions, tags, containment links, bound scripts, dirty-flagged properties, and lock definitions. `Type` identifies the base entity kind. Persisted subtype markers and their versions are stored in the DTO data.
 
 `MapData` — rendered-map backing rows: per-node tiles, legend bindings, and the baked views the map pane and `map` command read. Loaded from `MapData` at boot (deserialized per chunk; corrupt chunks are skipped with a log line) — not reconstructed from `Areas`. Builders editing through mapedit write here through the live objects, never directly.
 
 `Areas` — the area → grid → node tree: region records, floor/zone records, room records with coords. Same-area and cross-area links serialize in each node's `Links` list (not a separate link table) — the directed cross-area `Transitions` index is the second view of that wiring; gates live in `Doors`.
 
-`Transitions` — `NodeLink` exits: origin node, direction, destination node. Bidirectional links are two rows (north one way, south the other), which is why linking one direction never implies the reverse.
+`Transitions` — the directed cross-area transition index. Each ordinary room exit is stored with its node in `Areas`.
 
 `Doors` — door objects plus `DoorDto` gate state: which exit they guard, open/locked state, key bindings. A locked door reloaded stays locked because the gate state is data, not code.
 
 `GameTime` — the single calendar row: tick counters, calendar position, registered alarms. Alarms re-register against the loaded clock at boot, so schedules survive restarts intact.
 
-`Checkpoints` — one journal row (`CheckpointRow`: id 0, `State` dirty/clean, `Token`, `SavedAtUnix`): the writer marks it dirty before the tables commit and clean after. A dirty row at boot means the previous checkpoint died mid-way — the tables may be torn, so the operator treats the save before it as the good one (§1.1 crash case).
+`Checkpoints` — one journal row (`CheckpointRow`: id 0, `State` dirty/clean, `Token`, `SavedAtUnix`): the writer marks it dirty before the tables commit and clean after. A dirty row at boot means the prior checkpoint has no recorded completion. It can follow a rollback, an interrupted save, or a successful commit whose clean mark failed. Check the log and verify the restored world before making further changes.
 
 ## 7.2 The layout on disk (annotated listing)
 
@@ -204,7 +192,8 @@ save/
   server.log         # diagnose here first
   server.pid         # live pid + claim-time claim (0600) — never restore elsewhere
 secret/
-  admin.token        # X-Admin-Token secret (0600) — per-boot, never back up
+  admin.token        # X-Admin-Token value (0600 on POSIX)
+  salt.txt           # password salt — back up with the database
 ```
 
 Modes matter: `save/` and `secret/` are `0700`, pid and token `0600`. A listing that shows group/world-readable secrets means the scaffold umask was overridden — fix with `chmod 700 save secret` and `chmod 600 secret/admin.token save/server.pid` (the token regenerates if deleted while stopped; the pid claim releases on shutdown). The only transient resident you may see is `.wipe-lock` during `reset` — it should never survive a clean stop, and a leftover after a crash is diagnostic (the wipe did not finish) rather than state to preserve. The checkpoint journal is a database row, not a file, so it never appears in this listing.
@@ -251,9 +240,9 @@ When two apply, pick the strongest: settings plus code means `restart` (reload w
 
 ## 7.6 Scenarios: which knob your feature needs
 
-Spawning a quest item at midnight via alarm: the alarm registration persists (`GameTime` row), the spawned item persists from the next save after it appears. If the server crashes between spawn and save, the alarm already fired (it will not refire) but the item never landed — schedule spawns shortly after a checkpoint, or checkpoint after big spawns, so "the bell rang but nothing is here" never happens.
+Spawning a quest item at midnight via alarm: the alarm registration persists (`GameTime` row), the spawned item persists from the next save after it appears. A crash before the next checkpoint restores both the old clock state and the old world state. An alarm that was still pending at that checkpoint can fire again when the clock reaches it.
 
-Granting a player a new exit from their room: the `Transitions` rows persist at next save, same as any link edit. Verify with `restart` on a staging copy before doing it live — a direction typo persists as faithfully as a correct one, and there is no undo besides another edit plus another save.
+Granting a player a new exit from their room: the node's links persist at the next save. Cross-area links also update the transition index. Verify with `restart` on a staging copy before doing it live — a direction typo persists as faithfully as a correct one, and there is no undo besides another edit plus another save.
 
 Script-bound state (torch burn-down counters, follow-script cursors): persists only what the script pushes through settable properties. Counters kept in private fields tick in memory and reset on load — which is correct for "burns for this session" and wrong for "burns across reboots." Decide per field, push the durable ones through properties (game-dev guidance, third bullet), and document the choice in a code comment so the next dev does not "fix" it.
 
@@ -261,15 +250,7 @@ Channel history your event bot posts: bounded by the per-channel history limit �
 
 ## 7.7 WorldExport in practice
 
-```bash
-cd mygame
-# poor-operator's export (stop-copy-start) — NOT WorldExport proper, which reads live memory below
-./atheriz.sh stop
-cp -a save /tmp/pre-event-save
-./atheriz.sh start
-```
-
-The copy above is the poor operator's export (stop-copy-start, §4). `WorldExport` proper runs through the live world instead: same DTO shape as checkpoints, read from memory (so it includes not-yet-saved changes), written wherever the operator points it. Reach for it when staging needs the current live state without stopping the game (inspect what the event built, diff against the last checkpoint, seed a staging folder with tonight's world). It never replaces stop-copy-start for backups — the file copy is the restore path, the export is the data path — and it never writes to the database, so exporting is always safe mid-game.
+`save export <file>` writes live object rows as a JSON array, including changes since the last checkpoint. Use it to inspect or compare object data. It excludes maps, areas, transitions, doors, and the clock. Use the database and salt backup in §4 for a restore.
 
 ## 7.8 Staging copies (practice without risk)
 
@@ -289,7 +270,7 @@ The store is EF Core over SQLite. `AtherizDbContext` exposes one `DbSet` per con
 
 Rows are thin; payloads are JSON. `ObjectRow` carries `Id` + `Data` + `Type` + `Version`: `Id` is the stable identity, `Data` holds the serialized `GameObjectDto`, `Type` names the entity kind for the subtype factory, `Version` gates migration. The DTO set (`src/Atheriz.Core/Persistence/Dto/`, 9 files: `GameObjectDto`, `NodeDtos`, `NodeAreaDto`, `NodeGridDto`, `LocationRef`, `LockDefDto`, `EntityKind`, `SaveOperation`, plus the `GameObjectDtoSerializer` helper) is the versioned contract — `GameObjectDtoConverter` runs the subtype factory that rebuilds the right runtime class per `Type`, applying migrations when `Version` lags. Serializer options (naming, null handling, converters) centralize in `JsonOptions` so checkpoint and export agree byte-for-byte.
 
-Writes go through `CheckpointWriter` inside a single SQLite transaction — no file swap. The older swap-a-temp-file-into-place strategy is gone; the transaction is the atomicity. `DbWriteGate` serializes everything that touches the database file: checkpoints, shutdown saves, `reset`'s wipe-and-reopen, offline `create`. During `reset`, the gate parks savers on a 30-second hold while the wipe runs; any holder that cannot acquire in time fails loudly rather than writing into a half-deleted directory. `CheckpointJournal` records checkpoint intent and outcome so a crash mid-checkpoint is identifiable in `save/server.log` on next boot (stale journal = the last save may be partial = the previous checkpoint is the good one). `DbTransactionHelper` wraps the gated transaction body with rollback-quiet semantics: on failure it rolls back, logs, and lets the server keep running — persistence degrades to "try again next interval" instead of taking the game down.
+Writes go through `CheckpointWriter` inside a single SQLite transaction — no file swap. The older swap-a-temp-file-into-place strategy is gone; the transaction is the atomicity. `DbWriteGate` serializes everything that touches the database file: checkpoints, shutdown saves, `reset`'s wipe-and-reopen, offline `create`. During `reset`, the gate parks savers on a 30-second hold while the wipe runs; any holder that cannot acquire in time fails loudly rather than writing into a half-deleted directory. `CheckpointJournal` records checkpoint intent and outcome so a crash mid-checkpoint is identifiable in `save/server.log` on next boot (a missing clean mark leaves the outcome unconfirmed). `DbTransactionHelper` wraps the gated transaction body with rollback-quiet semantics: on failure it rolls back, logs, and lets the server keep running — persistence degrades to "try again next interval" instead of taking the game down.
 
 Supporting cast, one line each:
 
@@ -305,15 +286,14 @@ Supporting cast, one line each:
 ```text
 Autosave fires (or save / DoShutdown begins)
   → DbWriteGate acquired (serializes vs reset/create/shutdown)
-  → dirty live objects collected (ISettable flags decide membership)
-  → DTOs serialized (GameObjectDtoConverter + JsonOptions)
   → Checkpoints row marked dirty (CheckpointJournal)
-  → single SQLite transaction commits (no file swap)
+  → pending world changes serialized and written in a single SQLite transaction
+  → transaction commits, then in-memory save state is acknowledged
   → Checkpoints row marked clean with the save timestamp
   → gate released
 ```
 
-Every arrow is a place a failure is contained: gate contention waits (or, past the hold, fails loudly rather than interleaving); serialization errors abort before the journal; transaction failure rolls back quietly and the server keeps playing (rollback-quiet — next interval retries). The journal row is what makes a crash mid-path legible: dirty-without-clean on next boot means "the previous checkpoint is the good one," stated in the log before any player notices.
+A section failure rolls the transaction back and keeps pending changes eligible for retry. If the final clean mark fails, the error reports that the world committed. Startup reports a dirty mark so operators can investigate the previous save.
 
 ### Load path, stage by stage
 
@@ -342,7 +322,7 @@ Order is load-bearing in one direction: game assemblies load before the world so
 
 ### Migration: old data, new code
 
-`Version` on each `ObjectRow` plus the `GameObjectDtoConverter` subtype factory is the whole migration story. When game code adds, renames, or drops a persisted field, the converter maps the stored `Version` forward: known-old versions upgrade field-by-field via the `OnLoadMigrate` hook, an unknown subtype name loads as its base kind with a loud log (no `limbo` quarantine, no migration hook), and malformed rows are skipped with a per-row log line rather than aborting the boot. Game devs replacing engine types pair this with `[EntityReplacement]` (worked example in [Custom code and reload](11-custom-code-plugins.md)) — the attribute names the substitute, the generated host bootstrap registers a persisted restore factory that carries old state into the new shape at startup, and the checkpoint afterwards writes the new `Version` so the migration runs once, not every boot.
+The DTO version governs the engine's row format. For game subtypes, `GameObjectDtoConverter` also reads the stored type marker and passes its version to `OnLoadMigrate(int savedVersion)`. Implement this hook to transform old fields and set `PersistedTypeVersion` to the current version. Unrecognized subtype names can fall back to their base kind with a warning, and malformed rows can be skipped. See [Custom code and reload](11-custom-code-plugins.md) for a replacement type example.
 
 File map: `src/Atheriz.Core/Persistence/AtherizDbContext.cs` + `AtherizDbContextFactory.cs` (store + path), `JsonTableLoader.cs` + `JsonOptions.cs` (boot load), `CheckpointWriter.cs` + `CheckpointJournal.cs` (save path), `DbTransactionHelper.cs` + `DbWriteGate.cs` (serialized gated transactions), `PersistedTypes.cs` + `IJsonEntity.cs` (row contracts), `WorldExport.cs` (dump path), `Converters/GameObjectDtoConverter.cs` (subtype factory), `Dto/` (9 files), `Entities/` (7 files).
 

@@ -21,13 +21,13 @@ dotnet run --project MyGame.Host.csproj -- start --foreground
 
 ## How template discovery works
 
-`Atheriz.Server.Infrastructure.GameTemplateGenerator.CreateGameFolder` scaffolds a new folder by generating equivalent stubs inline (project files, `GameSettings.cs`, `HostProgram.cs`, launchers, `web/` client copy). It mirrors `new.py:create_game_folder` checks: validates folder name is identifier, prompts `Replace files? (y/n)` for a non-empty target unless `--overwrite`, creates `save/` (POSIX chmod 0o700 try/catch, no Windows ACLs), prints next-steps.
+`Atheriz.Server.Infrastructure.GameTemplateGenerator.CreateGameFolder` scaffolds a new folder by generating equivalent stubs inline (project files, `GameSettings.cs`, `HostProgram.cs`, launchers, `web/` client copy). It mirrors `new.py:create_game_folder` checks: validates folder name is identifier, prompts `Replace files? (y/n)` for an existing target unless `--overwrite`, creates `save/` (POSIX chmod 0o700 try/catch, no Windows ACLs), prints next-steps.
 
 `Atheriz.PluginGen` reads class and assembly `[EntityReplacement]` declarations and emits `GeneratedGameBootstrap` in the game assembly. The executable game host passes that bootstrap directly to startup, which registers replacements and persisted subtypes before loading the world without scanning assemblies or constructing game types late-bound.
 
 ## Discovery
 
-The per-game launcher builds `MyGame.Host.csproj` and runs `MyGame.Host.dll`. A failed host build stops the launch instead of starting stale code. Game-code edits are not loaded into a running process; rebuild and restart to apply them. Engine-only startup remains available when no bootstrap is supplied.
+The per-game launcher builds `MyGame.Host.csproj` and runs `MyGame.Host.dll`. A failed host build stops the launch instead of starting stale code. Use `reload` to apply compatible game-library changes to a running game. Restart to apply changes to the host entry point, engine, or settings. [Custom code and reload](../../docs/11-custom-code-plugins.md)
 
 ## Conventions
 

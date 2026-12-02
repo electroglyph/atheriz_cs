@@ -144,15 +144,15 @@ Object not found.
 
 That line is `CommandHelpers.MsgObjectNotFound` (`Object not found.`) — the get-miss message. Other verbs use their own miss lines: `CommandHelpers.FormatCouldNotFind` (`Could not find '{name}'.`) for search-step failures and `CommandHelpers.FormatNoMatchFound` (`No match found for '{name}'.`) for match-step failures. Keep each byte-identical.
 
-## 4. Example: a "wave" command
+## 4. Example: a `wavehello` command
 
 The tutorial verb from [Creating a game](02-creating-a-game.md), repeated here as the authoring reference: a minimal `LoggedInCommand` with the parser off, help text on `Desc`, and explicit registration — `Add(new WaveCommand())`, NEVER an `Assembly`-scan.
 
 ```csharp
 public sealed class WaveCommand : LoggedInCommand
 {
-    public override string Key => "wave";
-    public override string Desc => "Wave at everyone in the room. Usage: wave";
+    public override string Key => "wavehello";
+    public override string Desc => "Wave at everyone in the room. Usage: wavehello";
     public override bool UseParser => false;
 
     protected override void RunPuppetRaw(GameObject puppet, string raw, CancellationToken ct)
@@ -162,8 +162,8 @@ public sealed class WaveCommand : LoggedInCommand
     }
 }
 
-// Registration: explicit, one line, in your command-set setup.
-cmdSet.Add(new WaveCommand());
+// In HostProgram.cs, before AtherizCli.InvokeAsync:
+CommandRegistry.LoggedIn.Add(new WaveCommand());
 ```
 
 `UseParser => false` matters: it skips parsing entirely and hands `Run` the raw argument string (free-text commands), instead of the default path where a missing `ParsedArgs` bag prints help instead of running. Both paths resolve the puppet into `ctx` — `RunPuppetRaw` receives it directly. The room announce excludes the waver so they see only `You wave.` while everyone else sees `{name} waves.`
@@ -171,7 +171,7 @@ cmdSet.Add(new WaveCommand());
 Try-it transcript:
 
 ```text
-> wave
+> wavehello
 You wave.
 ```
 

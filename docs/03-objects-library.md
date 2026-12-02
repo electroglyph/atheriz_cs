@@ -4,7 +4,7 @@
 
 ## 1. The model in one page
 
-Everything in the world is a `GameObject`: rooms, players, items, exits, accounts, channels, doors. Each object has an id, a name, a description, aliases, tags, contents (other objects inside it), a location (the object containing it), scripts, and a lock table.
+Rooms, players, items, accounts, channels, and scripts derive from `GameObject`. Exits use `NodeLink`, and doors are tracked separately by the node handler. Each object has an id, a name, a description, aliases, tags, contents (other objects inside it), a location (the object containing it), scripts, and a lock table.
 
 The one rule to internalize first: the world lives in memory. `GameObject.Create()` mutates memory; the database is written only on save (`ObjectRegistry.SaveObjects()` at checkpoints and shutdown). Never read the database mid-game — your code always touches live objects. Full save mechanics are in [Saves and backups](10-persistence-saves.md).
 
@@ -23,24 +23,26 @@ Nodes are rooms: `Node` (in `Objects/Node.cs`) is a `GameObject` subclass with c
 
 ## 2. Example: create a room and a sword
 
-Use `GameObject.Create(string name, string desc = "", ...)`. This code lives in your setup/seed code or in a builder command — anywhere you have access to the live world.
+Register each `GameObject.Create(...)` result with `ObjectRegistry.AddObject` before players or commands need to resolve it. `NodeHandler.AddNode` registers a room and makes it available by coordinate. Run this example from a builder command.
 
 ```csharp
 // Town Square: the starter room from the tutorial.
-var square = GameObject.Create("Town Square", "A cobbled square with a dry fountain at its center.");
+var square = new Node(new Coord("town", 0, 0, 0), name: "Town Square",
+    desc: "A cobbled square with a dry fountain at its center.");
+GlobalServices.GetNodeHandler().AddNode(square);
 square.AddTags(["town", "outdoors"]);
 
 // A sword lying in the square.
-var sword = GameObject.Create("rusty sword", "A rusty sword. Still sharp enough.", aliases: ["sword"]);
+var sword = GameObject.Create("rusty sword", "A rusty sword. Still sharp enough.", aliases: ["sword"], isItem: true);
+ObjectRegistry.AddObject(sword);
 sword.MoveTo(square);
-ObjectRegistry.SaveObjects();
 ```
 
-Verify in-game with `look`:
+Move into the new room and use `look`. Use the admin `save` command to checkpoint the room and its contents.
 
 ```text
 > look
-Town Square
+(town,0,0,0)
 A cobbled square with a dry fountain at its center.
 You see: rusty sword
 ```
@@ -54,6 +56,7 @@ Standard item verbs (`get`, `put`, `give`, `drop`) already handle put/get/give w
 ```csharp
 var chest = GameObject.Create("wooden chest", "A sturdy wooden chest with iron bands.");
 chest.IsContainer = true;
+ObjectRegistry.AddObject(chest);
 chest.MoveTo(square);
 
 var sword = square.Search("rusty sword").FirstOrDefault();
@@ -101,24 +104,24 @@ The string comes from `CommandHelpers.FormatCouldNotFind`. The sibling helper `F
 
 ```csharp
 // North Road: the second tutorial room, north of Town Square.
-var road = GameObject.Create("North Road", "A dusty road leading north out of town.");
-road.MoveTo(square); // placeholder placement; real rooms are nodes (see next doc)
+var road = new Node(new Coord("town", 0, 1, 0), name: "North Road",
+    desc: "A dusty road leading north out of town.");
+GlobalServices.GetNodeHandler().AddNode(road);
 
-// Walk the character north through a linked exit.
+// Move the character directly to the destination room.
 bool moved = character.MoveTo(road, caller: character, announce: true);
 if (!moved)
     character.Msg("You cannot go that way.");
 ```
 
-Expected output on success (room announce fan-out notifies both sides):
+On success the character sees the destination room:
 
 ```text
-> north
-North Road
+(town,0,1,0)
 A dusty road leading north out of town.
 ```
 
-Guards explained as outcomes: a blocked exit stops the move with a message; grafted-origin (object mid-move bookkeeping) aborts rather than duplicating. Direction lookup on doors and links is case-insensitive (`OrdinalIgnoreCase`), so `North`, `NORTH`, and `north` all match.
+Guards explained as outcomes: a blocked exit stops the move with a message; a concurrent change to the source location can also abort the move. Direction lookup on doors and links is case-insensitive (`OrdinalIgnoreCase`), so `North`, `NORTH`, and `north` all match.
 
 ## 6. Example: talk — Msg and Say
 
@@ -129,7 +132,7 @@ Guards explained as outcomes: a blocked exit stops the move with a message; graf
 square.MsgContents($"{character.Name} waves hello!", exclude: [character]);
 
 // A torch flicker only the holder sees.
-torch.Msg("Your torch gutters in the wind.");
+character.Msg("Your torch gutters in the wind.");
 ```
 
 ```text
@@ -149,7 +152,7 @@ Set state through properties so saves pick changes up. `Flags` tracks dirtiness 
 // Persisted custom field on a torch: hours of oil left.
 torch.SetExtraJson("oilHours", System.Text.Json.JsonSerializer.SerializeToElement(6));
 if (torch.TryGetExtraJson("oilHours", out var oil))
-    torch.Msg($"Oil left: {oil.GetInt32()} hours.");
+    character.Msg($"Oil left: {oil.GetInt32()} hours.");
 ```
 
 ```text
@@ -318,7 +321,8 @@ Tags are plain strings: add/remove in code or via builder verbs, query with `Has
 
 ```csharp
 var gate = new Door(squareCoord, roadCoord, "north", "south", closed: true, locked: true);
-var key = GameObject.Create("iron key", "A heavy iron key.");
+var key = GameObject.Create("iron key", "A heavy iron key.", isItem: true);
+ObjectRegistry.AddObject(key);
 key.MoveTo(character);
 gate.KeyId = key.Id;
 ```
