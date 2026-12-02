@@ -53,13 +53,12 @@ let the grid follow, then save.
 
 ## 3. Drawing tools
 
-The top toolbar carries the full drawing set; the bottom toolbar carries
-session actions (§6). The common map-making jobs:
+Choose a drawing tool in the top toolbar. Its options appear directly below it. For a fixed rotation or flip, choose the transform and press **Apply transform**.
 
 | Job | Tool |
 |---|---|
 | Paint single cells (cobbles, walls, grass) | Brush |
-| Paint colored glyphs over terrain | Toggle Overlay, then paint the same cells |
+| Paint colored glyphs over terrain | Overlay, then paint the same cells |
 | Straight runs: a road stretching off the square | Line |
 | Boxes and round features: plinths, wells, ponds | Rectangle, Oval |
 | Flood an area with one terrain cell | Fill |
@@ -68,11 +67,9 @@ session actions (§6). The common map-making jobs:
 | Stamp labels such as `Town Square` | Text (renders a font to cells) |
 | Rearrange finished art | Select (rectangle, lasso, magic, color-match, color-fuzzy, single) |
 
-**Toggle Overlay** is the first toolbar button. Overlay glyphs use the selected font and stay within the underlying cell. They survive map saves and cropped exports. ANSI export shows the composite and retains editable layers for reimport. The character picker can show Kreative Square's glyphs, including its private-use symbols.
+Turn on **Overlay** in the tool options row to paint over existing tiles. Overlay glyphs use the selected font and stay within the underlying cell. They survive map saves and cropped exports. ANSI export shows the composite and retains editable layers for reimport. The character picker can show Kreative Square's glyphs, including its private-use symbols.
 
-Supporting controls: undo/redo (`Ctrl+Z` / `Ctrl+Shift+Z`), zoom,
-display-font select, color adjust, and the foreground/background/gradient
-pickers plus character palette in the left sidebar. Layers (right
+Undo and Redo sit beside the drawing tools (`Ctrl+Z` / `Ctrl+Shift+Z`). Use the bottom bar for zoom and display font. The left sidebar previews your selected glyph and colors above the palette. Click a swatch to change its color. The gradient stops appear when using Gradient or a gradient fill. Layers (right
 sidebar) keep terrain on one layer and labels/props on another so a
 repaint never wipes the square's name. Settings round-trip: the editor
 restores your last save (active tool, colors, map source) when you
@@ -81,9 +78,7 @@ checkpoint (→ [Saves and backups](10-persistence-saves.md)).
 
 ## 4. Rooms: overlay, selection, and the Room panel
 
-Known rooms draw as a colored overlay on their squares. `Hide Room
-Color` toggles the overlay off when it fights with the artwork; the
-`Room Color` swatch recolors it. The room highlight is a visual guide. Painted cell overlays from §3 are saved with the artwork.
+Known rooms draw as a colored overlay on their squares. Clear **Room outlines** in the bottom bar to hide the overlay. The adjacent swatch changes its color. The room highlight is a visual guide. Painted cell overlays from §3 are saved with the artwork.
 
 Select squares with the Select tool and the right sidebar follows:
 
@@ -110,7 +105,7 @@ panel never shows exits the server refused.
 Two toolbar buttons appear only when they apply, driven by the current
 selection:
 
-- **🏠 Create Rooms** shows when the selection is non-empty and every
+- **Create rooms** shows when the selection is non-empty and every
   selected square is fresh (no pre-existing rooms). It turns each
   selected square into a room and links fresh rooms to every orthogonal
   neighbor — fresh or pre-existing — with reciprocal cardinal exits
@@ -121,7 +116,7 @@ selection:
   their default description), while a deny removes the planned rooms,
   restores touched neighbors, and reports the reason. Undo/redo cover
   the whole batch.
-- **🗑️ Delete Rooms** shows when at least one selected square is a
+- **Delete rooms** shows when at least one selected square is a
   known room; empty squares in the selection are ignored, not deleted.
   Each deleted room's occupants evacuate to the per-room fallback the
   client sends (rooms without a usable fallback are denied instead of
@@ -135,19 +130,19 @@ ever written.
 
 ## 6. Save to server, export, preview
 
-The bottom toolbar's green **💾 Save to server** button writes the drawn
+The **Save to server** button at the top right writes the drawn
 cells inside the violet outline to the game map (area and coordinates
 from the launch grant). Export/validation failures name the offending
 cells — unknown symbols, entries missing colors — and nothing partial
 writes: fix the flagged cells and save again.
 
-- **💾 Export ANSI** downloads the violet-grid cells as an `.ans` file;
-  **📂 Load ANSI** loads one back onto the canvas.
-- **👁 Preview** renders exactly what the server gets (violet grid
+- **File → Export ANSI** downloads the violet-grid cells as an `.ans` file;
+  **File → Load ANSI** loads one back onto the canvas.
+- **Preview** renders exactly what the server gets (violet grid
   only) in a terminal preview.
 
 The editor edits the same legend the game renders
-(→ [World and maps](04-world-maps.md)): **🏷️ Edit Legend** binds cells
+(→ [World and maps](04-world-maps.md)): **Edit legend** binds cells
 to legend entries (symbol plus color), so a cobble cell here becomes a
 cobble on every player's `map`. Name entries for players (`cobble`,
 `road`, `door`), not for the drawing — the names surface in map output.

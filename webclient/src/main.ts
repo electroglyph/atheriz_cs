@@ -342,24 +342,29 @@ async function initApp() {
 
     let charMapDialog: CharMapDialog;
 
-    const charPalette = new CharPalette('char-palette', appState, () => {
-        if (appState.activeToolId === 'erase') appState.activeToolId = 'brush'; // switch back
-    }, () => {
+    const glyphPreview = document.getElementById('glyph-preview');
+    function updatePaintPreview(): void {
+        if (!glyphPreview) return;
+        glyphPreview.textContent = appState.selectedChar;
+        glyphPreview.style.color = cssColor(appState.fgColor);
+        glyphPreview.style.backgroundColor = cssColor(appState.bgColor);
+    }
+
+    function paintChanged(): void {
+        updatePaintPreview();
+        if (appState.activeToolId === 'erase') {
+            appState.activeToolId = 'brush';
+            toolbarInst.refreshToolDisplay();
+        }
+    }
+
+    const charPalette = new CharPalette('char-palette', appState, paintChanged, () => {
         charMapDialog.open(appState.fontFamily);
     });
+    charMapDialog = new CharMapDialog((chars: string[]) => charPalette.addCustomChars(chars));
 
-    charMapDialog = new CharMapDialog((chars: string[]) => {
-        charPalette.addCustomChars(chars);
-    });
-
-    const fgPicker = new ColorPicker('fg-picker-container', true, appState, () => {
-        if (appState.activeToolId === 'erase') appState.activeToolId = 'brush';
-    });
-
-    const bgPicker = new ColorPicker('bg-picker-container', false, appState, () => {
-        if (appState.activeToolId === 'erase') appState.activeToolId = 'brush';
-    });
-
+    const fgPicker = new ColorPicker('fg-picker-container', true, appState, paintChanged);
+    const bgPicker = new ColorPicker('bg-picker-container', false, appState, paintChanged);
     const gradientPicker = new GradientPicker('gradient-picker-container', appState);
 
     const layerManager = new LayerManager('layer-manager-container', canvasState, undoStack);
@@ -666,6 +671,7 @@ async function initApp() {
             linkPick = { roomX, roomY, index, prevTool: appState.activeToolId };
         }
         appState.activeToolId = 'linkpick';
+        toolbarInst.refreshToolDisplay();
         roomEditor.setPicking(true);
         if (!pickEscapeHandler && typeof window !== 'undefined') {
             pickEscapeHandler = (e: KeyboardEvent) => {
@@ -679,7 +685,10 @@ async function initApp() {
     }
 
     function endLinkPick(): void {
-        if (linkPick) appState.activeToolId = linkPick.prevTool;
+        if (linkPick) {
+            appState.activeToolId = linkPick.prevTool;
+            toolbarInst.refreshToolDisplay();
+        }
         linkPick = null;
         roomEditor.setPicking(false);
     }
@@ -1135,16 +1144,15 @@ async function initApp() {
 
     let roomVisible = true;
     let roomColor: [number, number, number] = [0, 204, 204];
-    const btnRoomToggle = document.getElementById('btn-room-toggle');
+    const btnRoomToggle = document.querySelector<HTMLInputElement>('#btn-room-toggle');
     const roomColorSwatch = document.getElementById('room-color-swatch');
     const applyRoomColor = () => {
         if (roomColorSwatch) roomColorSwatch.style.backgroundColor = cssColor(roomColor);
         renderer.setRoomColor(cssColor(roomColor));
     };
-    btnRoomToggle?.addEventListener('click', () => {
-        roomVisible = !roomVisible;
+    btnRoomToggle?.addEventListener('change', () => {
+        roomVisible = btnRoomToggle.checked;
         renderer.setRoomVisible(roomVisible);
-        btnRoomToggle.textContent = roomVisible ? 'Hide Room Color' : 'Show Room Color';
     });
     document.getElementById('btn-room-color')?.addEventListener('click', () => {
         ColorPickerModal.getInstance().open(roomColor).then((result) => {
@@ -1173,11 +1181,27 @@ async function initApp() {
                 roomColor = [...color] as Color;
                 roomVisible = visible;
                 if (btnRoomToggle) {
-                    btnRoomToggle.textContent = roomVisible ? 'Hide Room Color' : 'Show Room Color';
+                    btnRoomToggle.checked = roomVisible;
                 }
                 applyRoomColor();
                 renderer.setRoomVisible(roomVisible);
             },
+        });
+    }
+
+    updatePaintPreview();
+    const fileMenu = document.querySelector<HTMLDetailsElement>('#file-menu');
+    if (fileMenu) {
+        document.addEventListener('click', (event) => {
+            if (event.target instanceof Element && (!fileMenu.contains(event.target) || event.target.closest('button'))) {
+                fileMenu.open = false;
+            }
+        });
+        fileMenu.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape') {
+                fileMenu.open = false;
+                fileMenu.querySelector('summary')?.focus();
+            }
         });
     }
 

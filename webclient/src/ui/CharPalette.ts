@@ -133,7 +133,7 @@ export class CharPalette {
             localStorage.setItem('atheriz_custom_chars', JSON.stringify(customGroup.chars));
         } catch {}
         if (this.appState.selectedChar === char) {
-            this.appState.selectedChar = customGroup.chars[0] || this.groups[0].chars[0];
+            this.selectChar(customGroup.chars[0] || this.groups[0].chars[0]);
         }
         this.reRender();
     }

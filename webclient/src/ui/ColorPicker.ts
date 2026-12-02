@@ -105,8 +105,10 @@ export class ColorPicker {
     }
 
     private render() {
+        const name = this.isForeground ? 'Foreground' : 'Background';
         this.container.innerHTML = `
-            <div class="current-color-swatch"></div>
+            <button class="paint-color" aria-label="Choose ${name.toLowerCase()} color"><span class="current-color-swatch"></span>${name}</button>
+            <details class="color-values"><summary>${name} history</summary>
             <div class="color-history"></div>
             <div class="color-inputs">
                 <label>R<input type="number" class="ci-r" min="0" max="255"></label>
@@ -114,6 +116,7 @@ export class ColorPicker {
                 <label>B<input type="number" class="ci-b" min="0" max="255"></label>
                 <input type="text" class="ci-hex" placeholder="#FFFFFF">
             </div>
+            </details>
         `;
 
         this.selectedSwatch = this.container.querySelector('.current-color-swatch')!;
@@ -124,7 +127,7 @@ export class ColorPicker {
         this.hexInput = this.container.querySelector('.ci-hex')!;
 
         this.selectedSwatch.style.cursor = 'pointer';
-        this.selectedSwatch.addEventListener('click', () => {
+        this.container.querySelector('.paint-color')!.addEventListener('click', () => {
             const current = this.getColor();
             ColorPickerModal.getInstance().open(current).then((result) => {
                 if (result) {

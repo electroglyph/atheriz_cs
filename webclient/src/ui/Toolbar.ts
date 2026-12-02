@@ -126,6 +126,7 @@ export class Toolbar {
         this.initFonts();
 
         this.bindEvents();
+        this.refreshToolDisplay();
         this.updateUndoRedoStates();
         this.undoStack.onChange(() => this.updateUndoRedoStates());
     }
@@ -155,15 +156,7 @@ export class Toolbar {
         ];
 
         for (const t of tools) {
-            // Except for rotate btn if mode isn't free
             t.btn.addEventListener('click', () => {
-                if (t.id === 'rotate' && this.appState.rotateMode !== 'free') {
-                    if (this.onRotateAction) {
-                        this.onRotateAction(this.appState.rotateMode as Exclude<RotateMode, 'free'>);
-                    }
-                    return; // Don't activate tool
-                }
-                
                 this.appState.activeToolId = t.id;
                 this.updateToolButtons();
                 if (t.id === 'text' && this.onTextAction) {
@@ -226,10 +219,13 @@ export class Toolbar {
 
         this.rotateModeSel.addEventListener('change', (e) => {
             this.appState.rotateMode = (e.target as HTMLSelectElement).value as RotateMode;
-            if (this.appState.rotateMode === 'free') {
-                this.appState.activeToolId = 'rotate';
-                this.updateToolButtons();
-            }
+            this.appState.activeToolId = 'rotate';
+            this.updateToolButtons();
+        });
+
+        document.getElementById('apply-transform')?.addEventListener('click', () => {
+            const mode = this.appState.rotateMode;
+            if (mode !== 'free') this.onRotateAction?.(mode);
         });
 
         this.typeStyleSel.addEventListener('change', (e) => {
@@ -255,6 +251,7 @@ export class Toolbar {
             // lists): a hostile value must not smuggle CSS out of the family.
             const family = sanitizeFontList(raw, 'monospace');
             this.appState.fontFamily = family;
+            this.updateFontLabel();
             this.fontChangeCallback(family);
         });
 
@@ -293,44 +290,34 @@ export class Toolbar {
             this.fontSelect.appendChild(opt);
         }
         this.fontSelect.value = this.appState.fontFamily;
+        this.updateFontLabel();
 
         this.updateToolButtons();
     }
 
     private updateToolButtons() {
-        this.btnBrush.classList.remove('active');
-        this.btnErase.classList.remove('active');
-        this.btnType.classList.remove('active');
-        this.btnText.classList.remove('active');
-        this.btnRect.classList.remove('active');
-        this.btnOval.classList.remove('active');
-        this.btnLine.classList.remove('active');
-        this.btnGradient.classList.remove('active');
-        this.btnFill.classList.remove('active');
-        this.btnEyedropper.classList.remove('active');
-        this.btnSelect.classList.remove('active');
-        this.btnMove.classList.remove('active');
-        this.btnRotate.classList.remove('active');
-
-        switch (this.appState.activeToolId) {
-            case 'brush': this.btnBrush.classList.add('active'); break;
-            case 'erase': this.btnErase.classList.add('active'); break;
-            case 'type': this.btnType.classList.add('active'); break;
-            case 'text': this.btnText.classList.add('active'); break;
-            case 'rect': this.btnRect.classList.add('active'); break;
-            case 'oval': this.btnOval.classList.add('active'); break;
-            case 'line': this.btnLine.classList.add('active'); break;
-            case 'gradient': this.btnGradient.classList.add('active'); break;
-            case 'fill': this.btnFill.classList.add('active'); break;
-            case 'eyedropper': this.btnEyedropper.classList.add('active'); break;
-            case 'select': this.btnSelect.classList.add('active'); break;
-            case 'move': this.btnMove.classList.add('active'); break;
-            case 'rotate': this.btnRotate.classList.add('active'); break;
-        }
-
+        this.refreshToolDisplay();
         if (this.appState.activeToolId !== 'select' && this.appState.activeToolId !== 'move' && this.appState.activeToolId !== 'rotate' && this.appState.activeToolId !== 'fill' && this.appState.activeToolId !== 'eyedropper' && this.clearSelectionCallback) {
             this.clearSelectionCallback();
         }
+    }
+
+    public refreshToolDisplay() {
+        const tool = this.appState.activeToolId;
+        const activeButton = document.getElementById('tool-' + tool);
+        for (const button of Array.from(document.querySelectorAll<HTMLButtonElement>('button[id^="tool-"]'))) {
+            const active = button === activeButton;
+            button.classList.toggle('active', active);
+            button.setAttribute('aria-pressed', String(active));
+        }
+        const name = document.getElementById('tool-name');
+        if (name) name.textContent = activeButton?.getAttribute('aria-label') ?? 'Pick room';
+        for (const control of Array.from(document.querySelectorAll<HTMLElement>('[data-options]'))) {
+            control.hidden = control.dataset.options !== tool ||
+                (control.id === 'apply-transform' && this.appState.rotateMode === 'free');
+        }
+        const gradient = document.getElementById('gradient-options');
+        if (gradient) gradient.hidden = tool !== 'gradient' && !(tool === 'fill' && this.appState.fillMode === 'gradient');
 
         if (this.appState.activeToolId === 'gradient' || this.appState.activeToolId === 'line') {
             document.body.classList.add('tool-gradient-active');
@@ -370,6 +357,11 @@ export class Toolbar {
         this.btnRedo.style.opacity = this.btnRedo.disabled ? '0.5' : '1';
     }
 
+    private updateFontLabel() {
+        const label = document.getElementById('display-font-label');
+        if (label) label.textContent = this.fontSelect.selectedOptions[0]?.label ?? '';
+    }
+
     private initFonts() {
         const localFonts = [
             { name: 'Unifont', val: 'Unifont' },
@@ -385,6 +377,7 @@ export class Toolbar {
         }
 
         this.fontSelect.value = this.appState.fontFamily;
+        this.updateFontLabel();
     }
 
     private async loadSystemFonts() {

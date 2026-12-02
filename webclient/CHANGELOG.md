@@ -5,6 +5,10 @@ Webclient (`webclient/`) release notes, split out from the engine `CHANGELOG.md`
 
 ## [1.12.5] - 2026-12-02
 
+- The map editor labels its expandable color controls Foreground history and Background history.
+- The map editor’s font selector fits the selected name in its display font.
+- The map editor groups file commands, shows options for the selected tool, and previews the current glyph and colors beside the palette. Drawing controls use monochrome icons.
+
 - xterm.js builds keep their temporary dependency tree on the webclient filesystem so a full system temp directory does not block the build.
 
 - The map editor's custom character picker shows Kreative Square's own glyphs, including its private-use symbols, and previews them in text presentation.

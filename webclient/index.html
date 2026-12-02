@@ -15,144 +15,130 @@
   </head>
   <body>
     <div id="app">
-      <!-- Toolbar -->
       <header id="toolbar">
-        <button id="btn-new" title="New Canvas">📄 New</button>
-        <button id="btn-load-image" title="Load Image as ANSI">🖼️ Load Image</button>
-        <input type="file" id="image-upload" accept="image/*" style="display:none;" />
-        <div class="separator"></div>
+        <details id="file-menu">
+          <summary>File</summary>
+          <div class="file-actions">
+            <button id="btn-new" title="New Canvas" aria-label="New canvas">New canvas</button>
+            <button id="btn-load-image" title="Load Image as ANSI" aria-label="Import image">Import image</button>
+            <button id="btn-load-ansi" title="Load ANSI file" aria-label="Load ANSI">Load ANSI</button>
+            <button id="btn-export" title="Export ANSI" aria-label="Export ANSI">Export ANSI</button>
+          </div>
+        </details>
+        <input type="file" id="image-upload" accept="image/*" hidden>
+        <input type="file" id="ansi-upload" accept=".ans,.txt" hidden>
         <div class="tool-group" id="drawing-tools">
-          <button id="toggle-overlay" class="tool-btn" type="button" aria-pressed="false" title="Draw foreground glyphs over existing tiles">Toggle Overlay</button>
-          <button id="tool-brush" class="tool-btn active" title="Brush">🖌️ Brush</button>
-          <button id="tool-erase" class="tool-btn" title="Eraser">🧹 Erase</button>
-          <div class="tool-with-mode">
-            <button id="tool-type" class="tool-btn" title="Type">⌨️ Type</button>
-            <select id="type-style-select" title="Type Style">
+          <button id="tool-brush" class="tool-btn active" title="Brush" aria-label="Brush"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 6l4 4 M7 14L17 4q2-2 4 0t0 4L11 18 M11 17q0 5-8 4 3-1 2-4 1-5 6 0Z"/></svg></button>
+          <button id="tool-erase" class="tool-btn" title="Eraser" aria-label="Erase"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 14l11-11 7 7-11 11H9z M8 9l7 7 M10 21h11"/></svg></button>
+          <button id="tool-type" class="tool-btn" title="Type" aria-label="Type"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7V4h16v3 M12 4v16 M8 20h8"/></svg></button>
+          <button id="tool-text" class="tool-btn" title="Render Text" aria-label="Render text"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18 M7 10h10 M12 5v15 M9 20h6"/></svg></button>
+          <button id="tool-rect" class="tool-btn" title="Rectangle" aria-label="Rectangle"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18v14H3z"/></svg></button>
+          <button id="tool-oval" class="tool-btn" title="Oval" aria-label="Oval"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12a9 7 0 1 1-18 0 9 7 0 1 1 18 0Z"/></svg></button>
+          <button id="tool-line" class="tool-btn" title="Line" aria-label="Line"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20L20 4"/></svg></button>
+          <button id="tool-gradient" class="tool-btn" title="Apply Gradient" aria-label="Gradient"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v16H3z M6 5v14 M9 5v14 M13 5v14"/></svg></button>
+          <button id="tool-fill" class="tool-btn" title="Fill" aria-label="Fill"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12l8-8 9 9-8 8z M6 2l8 8 M4 13h15 M21 16q-4 5 0 5 3 0 0-5Z"/></svg></button>
+          <button id="tool-eyedropper" class="tool-btn" title="Eyedropper" aria-label="Eyedropper"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20l2-6L17 3l4 4L10 18z M13 6l5 5"/></svg></button>
+          <button id="tool-select" class="tool-btn" title="Select" aria-label="Select"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9V4h5 M12 4h4 M20 4h1v5 M21 13v6h-5 M12 19H8 M4 19H3v-6"/></svg></button>
+          <button id="tool-move" class="tool-btn" title="Move" aria-label="Move"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2v20 M2 12h20 M8 6l4-4 4 4 M8 18l4 4 4-4 M6 8l-4 4 4 4 M18 8l4 4-4 4"/></svg></button>
+          <button id="tool-rotate" class="tool-btn" title="Rotate / Transform" aria-label="Rotate"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1 8 M4 4v6h6"/></svg></button>
+        </div>
+        <button id="btn-undo" title="Undo (Ctrl+Z)" aria-label="Undo"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 5l-5 5 5 5 M3 10h11a6 6 0 0 1 0 12"/></svg></button>
+        <button id="btn-redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M16 5l5 5-5 5 M21 10H10a6 6 0 0 0 0 12"/></svg></button>
+        <button id="btn-edit-legend" title="Edit map legend" aria-label="Edit legend">Edit legend</button>
+        <button id="btn-save-server" title="Save changes to server" aria-label="Save to server"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 3h13l4 4v14H4z M8 3v6h8V3 M8 21v-8h9v8"/></svg>Save to server</button>
+      </header>
+      <div id="tool-options" aria-label="Tool options">
+        <strong id="tool-name">Brush</strong>
+        <button id="toggle-overlay" type="button" aria-pressed="false" title="Draw foreground glyphs over existing tiles">Overlay</button>
+        <label data-options="type" hidden>Type Style <select id="type-style-select" title="Type Style">
               <option value="regular">Regular</option>
               <option value="bold">Bold</option>
               <option value="italic">Italic</option>
               <option value="underline">Underline</option>
-            </select>
-          </div>
-          <button id="tool-text" class="tool-btn" title="Render Text">📝 Render Text</button>
-          <div class="tool-with-mode">
-            <button id="tool-rect" class="tool-btn" title="Rectangle">🔲 Rect</button>
-            <select id="rect-mode-select" title="Rectangle Mode">
+            </select></label>
+        <label data-options="rect" hidden>Rectangle Mode <select id="rect-mode-select" title="Rectangle Mode">
               <option value="light">Light</option>
               <option value="rounded">Rounded</option>
               <option value="double">Double</option>
               <option value="heavy">Heavy</option>
               <option value="custom">Custom</option>
-            </select>
-          </div>
-          <div class="tool-with-mode">
-            <button id="tool-oval" class="tool-btn" title="Oval">⭕ Oval</button>
-            <select id="oval-mode-select" title="Oval Mode">
+            </select></label>
+        <label data-options="oval" hidden>Oval Mode <select id="oval-mode-select" title="Oval Mode">
               <option value="light">Light</option>
               <option value="rounded">Rounded</option>
               <option value="double">Double</option>
               <option value="heavy">Heavy</option>
               <option value="circle">Circle</option>
               <option value="custom">Custom</option>
-            </select>
-          </div>
-          <div class="tool-with-mode">
-            <button id="tool-line" class="tool-btn" title="Line">📏 Line</button>
-            <div style="display: flex; flex-direction: column;">
-              <select id="line-mode-select" title="Line Mode">
+            </select></label>
+        <label data-options="line" hidden>Line Mode <select id="line-mode-select" title="Line Mode">
                 <option value="light">Light</option>
                 <option value="rounded">Rounded</option>
                 <option value="double">Double</option>
                 <option value="heavy">Heavy</option>
                 <option value="custom">Custom</option>
-              </select>
-              <label style="font-size: 10px; color: #fff; margin-top:2px;">
-                <input type="checkbox" id="line-diagonal-checkbox" style="vertical-align: middle;"> Diagonal
-              </label>
-            </div>
-          </div>
-          <div class="tool-with-mode">
-            <button id="tool-gradient" class="tool-btn" title="Apply Gradient">🌈 Gradient</button>
-            <select id="gradient-target-select" title="Gradient Target">
+              </select></label>
+        <label data-options="gradient" hidden>Gradient Target <select id="gradient-target-select" title="Gradient Target">
               <option value="foreground">Foreground</option>
               <option value="background">Background</option>
               <option value="both">Both</option>
               <option value="luminance">Luminance</option>
               <option value="inverse-luminance">Inv. Luminance</option>
-            </select>
-          </div>
-          <div class="tool-with-mode">
-            <button id="tool-fill" class="tool-btn" title="Fill">🪣 Fill</button>
-            <select id="fill-mode-select" title="Fill Mode">
+            </select></label>
+        <label data-options="fill" hidden>Fill Mode <select id="fill-mode-select" title="Fill Mode">
               <option value="brush">Brush</option>
               <option value="foreground">Foreground</option>
               <option value="background">Background</option>
               <option value="gradient">Gradient</option>
-            </select>
-          </div>
-          <div class="separator"></div>
-          <div class="tool-with-mode">
-            <button id="tool-eyedropper" class="tool-btn" title="Eyedropper">⌖ Eyedropper</button>
-            <select id="eyedropper-target-select" title="Eyedropper Target">
+            </select></label>
+        <label data-options="eyedropper" hidden>Eyedropper Target <select id="eyedropper-target-select" title="Eyedropper Target">
               <option value="fg-fg">FG -&gt; FG</option>
               <option value="fg-bg">FG -&gt; BG</option>
               <option value="bg-fg">BG -&gt; FG</option>
               <option value="bg-bg">BG -&gt; BG</option>
-            </select>
-          </div>
-          <div class="tool-with-mode">
-            <button id="tool-select" class="tool-btn" title="Select">☝ Select</button>
-            <select id="select-mode-select" title="Select Mode">
+            </select></label>
+        <label data-options="select" hidden>Select Mode <select id="select-mode-select" title="Select Mode">
               <option value="rectangle">Rectangle</option>
               <option value="lasso">Lasso</option>
               <option value="magic">Magic</option>
               <option value="color-match">Color Match</option>
               <option value="color-fuzzy">Color Fuzzy</option>
               <option value="single">Single</option>
-            </select>
-          </div>
-          <button id="tool-move" class="tool-btn" title="Move">✋ Move</button>
-          <div class="tool-with-mode">
-            <button id="tool-rotate" class="tool-btn" title="Rotate / Transform">🔄 Rotate</button>
-            <select id="rotate-mode-select" title="Rotate Mode">
+            </select></label>
+        <label data-options="rotate" hidden>Rotate Mode <select id="rotate-mode-select" title="Rotate Mode">
               <option value="cw90">90° CW</option>
               <option value="ccw90">90° CCW</option>
               <option value="180">180°</option>
               <option value="flip-h">Flip H</option>
               <option value="flip-v">Mirror Vertical</option>
               <option value="free">Free-form</option>
-            </select>
-          </div>
-          <div class="separator"></div>
-          <button id="btn-edit-legend" title="Edit map legend">🏷️ Edit Legend</button>
-          <button id="btn-create-rooms" title="Create rooms from selection" style="display:none">🏠 Create Rooms</button>
-          <button id="btn-delete-rooms" title="Delete selected rooms" style="display:none">🗑️ Delete Rooms</button>
-        </div>
-      </header>
+            </select></label>
+        <label data-options="line" hidden><input type="checkbox" id="line-diagonal-checkbox"> Diagonal</label>
+        <button data-options="rotate" id="apply-transform" hidden>Apply transform</button>
+        <button id="btn-create-rooms" title="Create rooms from selection" style="display:none" aria-label="Create rooms">Create rooms</button>
+        <button id="btn-delete-rooms" title="Delete selected rooms" style="display:none" aria-label="Delete rooms">Delete rooms</button>
+      </div>
 
       <div id="main-content">
         <!-- Sidebar -->
         <aside id="sidebar">
           
-          <div class="sidebar-section">
-            <h3>Foreground</h3>
-            <div id="fg-picker-container" class="color-picker-widget"></div>
+          <div class="paint-sample">
+            <output id="glyph-preview" aria-label="Current glyph"></output>
+            <div class="paint-colors">
+              <div id="fg-picker-container" class="color-picker-widget"></div>
+              <div id="bg-picker-container" class="color-picker-widget"></div>
+            </div>
           </div>
-          <div class="sidebar-section">
-            <h3>Background</h3>
-            <div id="bg-picker-container" class="color-picker-widget"></div>
-          </div>
-
-          <div class="sidebar-section">
+          <div id="gradient-options" class="sidebar-section" hidden>
             <h3>Gradient</h3>
             <div id="gradient-picker-container" class="gradient-picker-widget"></div>
           </div>
-
           <div class="sidebar-section" id="char-palette-section">
-            <h3>Palette</h3>
+            <h3>Glyph palette</h3>
             <div id="char-palette" class="palette-grid"></div>
           </div>
-
+          <button id="btn-color-adjust">Adjust color</button>
         </aside>
 
         <!-- Resizer -->
@@ -167,26 +153,17 @@
           
           <!-- Bottom Toolbar -->
           <footer id="bottom-toolbar">
-            <div class="tool-with-mode">
-              <select id="font-select" title="Change display font" style="max-width: 150px; font-family: var(--main-font);">
+            <div class="display-font">
+              <span id="display-font-label" aria-hidden="true"></span>
+              <select id="font-select" title="Change display font">
                  <!-- will be populated -->
               </select>
             </div>
-            <button id="btn-zoom-in" title="Zoom In (Increase Font Size)">🔍+</button>
-            <button id="btn-zoom-out" title="Zoom Out (Decrease Font Size)">🔍-</button>
-            <div class="separator"></div>
-            <button id="btn-undo" title="Undo (Ctrl+Z)">↩️ Undo</button>
-            <button id="btn-redo" title="Redo (Ctrl+Shift+Z)">↪️ Redo</button>
-            <div class="separator"></div>
-            <button id="btn-color-adjust" title="Color Adjust">🎨 Adjust Color</button>
-            <button id="btn-export" title="Export ANSI">💾 Export ANSI</button>
-            <button id="btn-load-ansi" title="Load ANSI file">📂 Load ANSI</button>
-            <button id="btn-save-server" title="Save changes to server">💾 Save to server</button>
-            <input type="file" id="ansi-upload" accept=".ans,.txt" style="display:none;" />
-            <div style="flex: 1;"></div>
-            <button id="btn-room-toggle" title="Show or hide room outlines">Hide Room Color</button>
-            <button id="btn-room-color" title="Choose room highlight color">Room Color<span id="room-color-swatch" style="display:inline-block;width:12px;height:12px;background:#00CCCC;border:1px solid #fff;vertical-align:middle;margin-left:6px;border-radius:2px;"></span></button>
-            <button id="btn-preview" title="Preview in terminal">👁 Preview</button>
+            <button id="btn-zoom-out" title="Zoom Out (Decrease Font Size)" aria-label="Zoom out"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10a7 7 0 1 1 14 0 7 7 0 1 1-14 0Z M15 15l6 6 M6 10h8"/></svg></button>
+            <button id="btn-zoom-in" title="Zoom In (Increase Font Size)" aria-label="Zoom in"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10a7 7 0 1 1 14 0 7 7 0 1 1-14 0Z M15 15l6 6 M6 10h8 M10 6v8"/></svg></button>
+            <label class="room-outlines"><input type="checkbox" id="btn-room-toggle" checked> Room outlines</label>
+            <button id="btn-room-color" title="Room outline color" aria-label="Room outline color"><span id="room-color-swatch"></span></button>
+            <button id="btn-preview" title="Preview in terminal" aria-label="Preview"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12q10-16 20 0-10 16-20 0Z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z"/></svg>Preview</button>
           </footer>
         </div>
         
