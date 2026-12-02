@@ -321,7 +321,8 @@ public static class PluginReloader
         if (!TryEnterGate()) return new(ReloadBuildDisposition.Busy, "Reload already in progress; skipping.");
         try
         {
-            var engine = await EngineBuilder.EnsureEngineBuiltAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+            EngineBuilder.TryResolveEngineRoot(out var engineRoot);
+            var engine = await EngineBuilder.EnsureEngineBuiltAsync(engineRoot, cancellationToken: cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             if (!engine.Ok) return new(ReloadBuildDisposition.Failure, engine.Message);
             var outputs = new List<string>();
@@ -354,16 +355,21 @@ public static class PluginReloader
                 if (!await PluginBuilder.BuildAsync(host, cancellationToken).ConfigureAwait(false))
                     return new(ReloadBuildDisposition.Failure, $"Reload aborted: build failed ({Path.GetFileName(host)}).");
             }
+            var webclient = await BuildCoordinator.EnsureGameWebclientBuiltAsync(settings, engineRoot, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!webclient.Ok)
+                return new(ReloadBuildDisposition.Failure, $"Reload aborted: {webclient.Message}. Live code untouched.");
+            var webMessage = $" Webclient: {webclient.Message}.";
             if (required > running)
                 return new(ReloadBuildDisposition.RestartRequired,
-                    $"Game code requires Atheriz.Core {required}. The server is still running {running}. Use restart to activate the newer engine.");
+                    $"Game code requires Atheriz.Core {required}. The server is still running {running}. Use restart to activate the newer engine.{webMessage}");
             var count = 0;
             foreach (var output in modules)
                 if (LiveGameModule.Apply(output)) count++;
             if (count > 0) StartStop.NotifyGameReload();
-            var result = count == 0
-                ? new ReloadBuildResult(ReloadBuildDisposition.UpToDate, "Reload not needed; already up to date.")
-                : new ReloadBuildResult(ReloadBuildDisposition.Reloaded, $"Reloaded {count} game module(s).");
+            var disposition = count > 0 || webclient.WasDeployed ? ReloadBuildDisposition.Reloaded : ReloadBuildDisposition.UpToDate;
+            var gameMessage = count == 0 ? "Game code is already up to date." : $"Reloaded {count} game module(s).";
+            var result = new ReloadBuildResult(disposition, gameMessage + webMessage);
             AtherizLogger.LogInformation(result.Message, "PluginReloader");
             return result;
         }

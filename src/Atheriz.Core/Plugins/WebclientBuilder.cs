@@ -14,7 +14,11 @@ namespace Atheriz.Core.Plugins;
 // attempted build that fails aborts the caller like any other build step.
 public static class WebclientBuilder
 {
-    public sealed record WebclientBuildResult(bool Ok, bool WasBuilt, string Message);
+    public sealed record WebclientBuildResult(bool Ok, bool WasBuilt, string Message)
+    {
+        /// <summary>Whether the game's served files were updated.</summary>
+        public bool WasDeployed { get; init; }
+    }
 
     internal static readonly TimeSpan NpmVersionTimeout = TimeSpan.FromSeconds(30);
     internal static readonly TimeSpan NpmRevisionTimeout = TimeSpan.FromMinutes(1);
@@ -244,7 +248,11 @@ public static class WebclientBuilder
         {
             return new WebclientBuildResult(false, built.WasBuilt, $"webclient staging failed: {ex.Message}");
         }
-        return built with { Message = built.WasBuilt ? "webclient rebuilt and deployed" : $"{built.Message}; deployed existing build" };
+        return built with
+        {
+            WasDeployed = true,
+            Message = built.WasBuilt ? "webclient rebuilt and deployed" : $"{built.Message}; deployed existing build",
+        };
     }
 
     private static bool EntryMatches(string sourceRoot, string source, string targetRoot, string target)

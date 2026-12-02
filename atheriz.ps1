@@ -12,8 +12,8 @@
 
     Webclient staleness handling:
       L1: webclient/src newer than the staged server copy (wwwroot).
-          Start and reload warn without blocking. New, restart and reset
-          refresh the webclient in the server CLI.
+          Start warns without blocking. New, restart, reset and reload
+          refresh the webclient through the server.
       L2: this game's staged copy (CWD/web/static) differs from wwwroot
           -> dotnet <server.dll> deploy game --web-root "<game>/web".
     L2 compares the entry HTML files: they embed the hashed asset
@@ -315,7 +315,7 @@ function Invoke-Atheriz {
     if (($null -ne $ServerArgs) -and ($ServerArgs.Count -gt 0)) {
         $verb = $ServerArgs[0].ToLowerInvariant()
     }
-    if ($verb -in @('start', 'reload')) {
+    if ($verb -eq 'start') {
         if (Test-WebSrcStale -WebclientDir $webclientDir -Wwwroot $wwwroot -SrcHashFile $srcHashFile) {
             Write-Stderr 'WARNING: webclient sources are newer than the staged server copy.'
             Write-Stderr "  Rebuild with: $projectRoot\build.ps1  (build.cmd also works)"

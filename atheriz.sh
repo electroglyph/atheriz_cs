@@ -147,8 +147,8 @@ run_child() {
 # --- webclient staleness handling ---
 # Two levels, mirroring the build/deploy pipeline:
 #   L1: webclient/src newer than the staged server copy (wwwroot).
-#       Start and reload warn without blocking. New, restart and reset
-#       refresh the webclient in the server CLI.
+#       Start warns without blocking. New, restart, reset and reload
+#       refresh the webclient through the server.
 #   L2: this game's staged copy (CWD/web/static) differs from wwwroot
 #       → dotnet <server.dll> deploy game --web-root "<game>/web"
 # L2 compares the entry HTML files: they embed the hashed asset names, so any
@@ -233,7 +233,7 @@ fi
 # A built DLL exists → run it directly so server stderr surfaces.
 # Fall back to dotnet-run only when nothing is built yet.
 case "${1:-}" in
-  start|reload)
+  start)
     check_webclient_sync game
     ;;
   create)

@@ -55,7 +55,6 @@ set "WWWROOT=%PROJECT_ROOT%\src\Atheriz.Server\wwwroot"
 set "SRC_HASH_FILE=%WWWROOT%\.webclient-hash"
 set "DO_WEB_CHECK="
 if /i "%~1"=="start" set "DO_WEB_CHECK=game"
-if /i "%~1"=="reload" set "DO_WEB_CHECK=game"
 if /i "%~1"=="create" set "DO_WEB_CHECK=src"
 if not defined DO_WEB_CHECK goto :run_dll
 REM L1: same hash inputs and enumeration as build.cmd (config files are

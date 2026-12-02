@@ -97,6 +97,35 @@ public class WebclientBuilderTests
     }
 
     [Fact]
+    public async Task LiveReload_StagesWebclientWhenGameCodeHasNotChanged()
+    {
+        var root = StageWebclientRoot("wcb_reload_", withDist: true);
+        var gameDir = StageGameWeb("wcb_reload_game_");
+        var previousRoot = Environment.GetEnvironmentVariable("ATHERIZ_ROOT");
+        var previousDirectory = Directory.GetCurrentDirectory();
+        try
+        {
+            Environment.SetEnvironmentVariable("ATHERIZ_ROOT", root);
+            Directory.SetCurrentDirectory(gameDir);
+            var settings = new AtherizSettings { SavePath = Path.Combine(gameDir, "save") };
+            var draw = Path.Combine(gameDir, "web", "static", "atheriz_draw", "index.html");
+            Directory.CreateDirectory(Path.GetDirectoryName(draw)!);
+            File.WriteAllText(draw, "<html>old draw</html>");
+
+            Assert.Equal(ReloadBuildDisposition.Reloaded, (await PluginReloader.ReloadLiveAsync(settings)).Disposition);
+            Assert.Equal("<html></html>", File.ReadAllText(draw));
+            Assert.Equal(ReloadBuildDisposition.UpToDate, (await PluginReloader.ReloadLiveAsync(settings)).Disposition);
+        }
+        finally
+        {
+            Directory.SetCurrentDirectory(previousDirectory);
+            Environment.SetEnvironmentVariable("ATHERIZ_ROOT", previousRoot);
+            Directory.Delete(root, true);
+            Directory.Delete(gameDir, true);
+        }
+    }
+
+    [Fact]
     public async Task EnsureWebclientDeployed_FreshBuildUpdatesStaleGameWithoutRebuilding()
     {
         var root = StageWebclientRoot("wcb_nonpm_", withDist: true);

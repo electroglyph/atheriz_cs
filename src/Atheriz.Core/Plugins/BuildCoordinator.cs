@@ -71,7 +71,7 @@ public static class BuildCoordinator
         WebclientBuilder.WebclientBuildResult web;
         try
         {
-            web = await (webclientBuild ?? DefaultWebclientBuildAsync)(settings, webRoot, cancellationToken).ConfigureAwait(false);
+            web = await (webclientBuild ?? EnsureGameWebclientBuiltAsync)(settings, webRoot, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -87,7 +87,7 @@ public static class BuildCoordinator
             $"{summary} Webclient: {web.Message.ToLowerInvariant()}.");
     }
 
-    private static Task<WebclientBuilder.WebclientBuildResult> DefaultWebclientBuildAsync(
+    internal static Task<WebclientBuilder.WebclientBuildResult> EnsureGameWebclientBuiltAsync(
         AtherizSettings settings, string? webRoot, CancellationToken cancellationToken)
     {
         var gameWeb = WebclientBuilder.DeriveGameWebRoot(settings);

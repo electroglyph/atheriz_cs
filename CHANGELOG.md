@@ -4,6 +4,12 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.54.0.6] - 2026-12-02
+
+### Server
+
+- In-game and CLI reload rebuild stale webclient assets and deploy them to the running game without a server restart.
+
 ## [0.54.0.5] - 2026-12-02
 
 ### Engine
