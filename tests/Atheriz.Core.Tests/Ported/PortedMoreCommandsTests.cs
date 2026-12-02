@@ -214,23 +214,43 @@ public class PortedMoreCommandsTests
         Assert.True(new ReloadCommand().Access(c));
     }
 
-    [Fact]
-    public async Task Reload_RunNoChannel()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Reload_ReportsUpToDateWithOrWithoutServerChannel(bool withChannel)
     {
-        using var env = GlobalTestEnv.Enter();
-        var c = GameObject.Create("Admin");
-        c.PrivilegeLevel = Privilege.Admin;
-        ObjectRegistry.AddObject(c);
-        c.ClearMessages();
-        new ReloadCommand().Run(c, null);
-        // reload no longer blocks; the result arrives via continuation.
-        var end = DateTime.UtcNow + TimeSpan.FromSeconds(15);
-        while (DateTime.UtcNow < end)
+        await using var env = await GlobalTestEnv.EnterAsync();
+        var previousRoot = Environment.GetEnvironmentVariable("ATHERIZ_ROOT");
+        Environment.SetEnvironmentVariable("ATHERIZ_ROOT", env.TempPath);
+        try
         {
-            if (c.PeekMessages().Any(m => m.ToLowerInvariant().Contains("reload"))) break;
-            await Task.Delay(50);
+            var caller = GameObject.Create("Admin");
+            caller.PrivilegeLevel = Privilege.Admin;
+            ObjectRegistry.AddObject(caller);
+
+            Channel? channel = null;
+            if (withChannel)
+            {
+                channel = new() { Name = "server", Id = IdGenerator.GetUniqueId() };
+                ObjectRegistry.AddObject(channel);
+            }
+
+            caller.ClearMessages();
+            new ReloadCommand().Run(caller, null);
+
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+            while (caller.PeekMessages().Count == 0 && DateTime.UtcNow < deadline)
+                await Task.Delay(10);
+
+            var result = Assert.Single(caller.PeekMessages());
+            Assert.Contains("up to date", result, StringComparison.OrdinalIgnoreCase);
+            if (channel is not null)
+                Assert.Contains(result, channel.History);
         }
-        Assert.Contains(c.PeekMessages(), m => m.ToLowerInvariant().Contains("reload"));
+        finally
+        {
+            Environment.SetEnvironmentVariable("ATHERIZ_ROOT", previousRoot);
+        }
     }
 
     // ----- Shutdown -----
@@ -407,24 +427,6 @@ public class PortedMoreCommandsTests
         new GiveCommand().Run(c, pa);
         Assert.Contains(c.PeekMessages(), m=>m=="You don't have that.");
     }
-    [Fact]
-    public async Task Reload_RunWithChannel()
-    {
-        using var env=GlobalTestEnv.Enter();
-        var c=GameObject.Create("Admin"); c.PrivilegeLevel=Privilege.Admin; ObjectRegistry.AddObject(c); c.ClearMessages();
-        var chan=new Channel(); chan.Name="server"; chan.Id=IdGenerator.GetUniqueId(); ObjectRegistry.AddObject(chan);
-        // Our ReloadCommand checks ObjectRegistry.FilterBy IsChannel first, will find server channel and send msg to it
-        new ReloadCommand().Run(c, null);
-        // reload no longer blocks; the result arrives via continuation.
-        var end = DateTime.UtcNow + TimeSpan.FromSeconds(15);
-        while (DateTime.UtcNow < end)
-        {
-            if (c.PeekMessages().Any(m=>m.Contains("Reload"))) break;
-            await Task.Delay(50);
-        }
-        Assert.Contains(c.PeekMessages(), m=>m.Contains("Reload"));
-    }
-
     private sealed class SayHookRecorder
     {
         public int Fired;

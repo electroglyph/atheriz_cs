@@ -468,7 +468,7 @@ canvas {
   background: #1e1e1e;
   border-radius: 4px;
   padding: 4px 8px;
-  font-family: var(--main-font);
+  font-family: var(--char-map-font, var(--main-font));
   font-size: 18px;
   color: #fff;
   display: flex;
@@ -521,13 +521,16 @@ canvas {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-family: var(--main-font);
+  font-family: var(--char-map-font, var(--main-font));
   font-size: 18px;
   color: #ccc;
   border-right: 1px solid #222;
   border-bottom: 1px solid #222;
   cursor: pointer;
   user-select: none;
+}
+.char-map-kreative-square :is(.char-map-cell, .selected-char-badge) {
+  font-variant-emoji: text;
 }
 .char-map-cell:hover {
   background: #333;

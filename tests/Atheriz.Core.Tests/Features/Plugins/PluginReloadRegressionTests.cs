@@ -281,24 +281,35 @@ public class PluginReloadRegressionTests
     }
 
     [Fact]
-    public async Task ReloadCheck_ExcludedProject_NeverBuildsOrReports()
+    public async Task ReloadWithBuild_SkipsExcludedProjects()
     {
-        using var env = GlobalTestEnv.Enter();
+        await using var env = await GlobalTestEnv.EnterAsync();
         var root = NewGameRoot(out var game);
+        var previousRoot = Environment.GetEnvironmentVariable("ATHERIZ_ROOT");
+        Environment.SetEnvironmentVariable("ATHERIZ_ROOT", root);
         try
         {
             // An excluded assembly name (System.*) is skipped by the build
             // set exactly like the load set was, so it never triggers work.
             File.WriteAllText(Path.Combine(game, "System.Fake.csproj"), "<Project />");
             var settings = SettingsFor(game);
-            Task<bool> mustNotBuild(string csproj, CancellationToken ct) =>
-                throw new InvalidOperationException("excluded project must not build");
+            var requestedBuilds = new List<string>();
+            Task<bool> RecordBuild(string project, CancellationToken cancellationToken)
+            {
+                requestedBuilds.Add(project);
+                return Task.FromResult(false);
+            }
             var ticker = GlobalServices.GetAsyncTicker();
             var pool = GlobalServices.GetAsyncThreadPool();
 
-            var result = await PluginReloader.ReloadGameLogicWithBuildAsync(ticker, pool, settings, mustNotBuild, CancellationToken.None);
-            Assert.Equal("Reload not needed; already up to date.", result);
+            var result = await PluginReloader.ReloadGameLogicWithBuildAsync(ticker, pool, settings, RecordBuild, CancellationToken.None);
+            Assert.Empty(requestedBuilds);
+            Assert.Contains("up to date", result, StringComparison.OrdinalIgnoreCase);
         }
-        finally { try { Directory.Delete(root, true); } catch { } }
+        finally
+        {
+            Environment.SetEnvironmentVariable("ATHERIZ_ROOT", previousRoot);
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
     }
 }

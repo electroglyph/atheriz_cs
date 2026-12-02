@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { GlyphScanner } from '../src/utils/GlyphScanner';
 
@@ -36,6 +38,19 @@ afterEach(() => {
 });
 
 describe('GlyphScanner awaits the real webfont and caches honestly', () => {
+  it('lists Kreative Square glyphs from the bundled font without counting browser fallback', async () => {
+    const font = readFileSync(resolve(import.meta.dirname, '../fonts/KreativeSquare.ttf'));
+    vi.stubGlobal('fetch', async () => new Response(Uint8Array.from(font)));
+
+    const glyphs = await GlyphScanner.scanFont('KreativeSquare', () => {});
+
+    expect(glyphs).toContain(0x1f600);
+    expect(glyphs).toContain(0xff000);
+    expect(glyphs).not.toContain(0x1f601);
+    expect(glyphs).not.toContain(0xe0020);
+    expect(HTMLCanvasElement.prototype.getContext).not.toHaveBeenCalled();
+  });
+
   it('waits for document.fonts.load and caches the result', async () => {
     const load = vi.fn().mockResolvedValue([]);
     stubFontLoad(load);

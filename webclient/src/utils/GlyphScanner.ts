@@ -1,3 +1,5 @@
+import { isKreativeSquare, loadKreativeSquareGlyphs } from './kreativeSquare';
+
 export class GlyphScanner {
     private static cache: Map<string, number[]> = new Map();
     /** Max cached fonts; oldest entries are evicted first (insertion order). */
@@ -53,6 +55,14 @@ export class GlyphScanner {
     static async scanFont(fontFamily: string, onProgress: (pct: number) => void): Promise<number[]> {
         if (this.cache.has(fontFamily)) {
             return this.cache.get(fontFamily)!;
+        }
+
+        // Canvas measures fallback emoji too. Use the bundled font's actual
+        // character map so the picker only offers glyphs the font can draw.
+        if (isKreativeSquare(fontFamily)) {
+            const glyphs = await loadKreativeSquareGlyphs();
+            this.storeInCache(fontFamily, glyphs);
+            return glyphs;
         }
 
         // Wait for the real webfont before measuring. Without this, the scan

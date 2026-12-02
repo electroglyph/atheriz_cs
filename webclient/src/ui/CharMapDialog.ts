@@ -1,4 +1,6 @@
 import { GlyphScanner } from '../utils/GlyphScanner';
+import { toCssFontFamily } from '../utils/cssFont';
+import { isKreativeSquare } from '../utils/kreativeSquare';
 import { closeOtherModals } from './modalHelper';
 
 export function escapeCss(value: string): string {
@@ -116,6 +118,8 @@ export class CharMapDialog {
         // non-string family; scanning with '' would measure the default font
         // and mislabel the results.
         const family = normalizeCharMapFont(fontFamily);
+        this.modal.style.setProperty('--char-map-font', toCssFontFamily(family));
+        this.modal.classList.toggle('char-map-kreative-square', isKreativeSquare(family));
 
         // Show scanning UI
         const scanStatus = document.getElementById('char-scan-status');
@@ -131,6 +135,7 @@ export class CharMapDialog {
         this.activeRows.clear();
 
         const generation = ++this.scanGeneration;
+        let scanFailed = false;
         try {
             const glyphs = await GlyphScanner.scanFont(family, (pct) => {
                 if (generation !== this.scanGeneration) return;
@@ -142,8 +147,13 @@ export class CharMapDialog {
             this.totalRows = Math.ceil(this.validGlyphs.length / this.COLS);
             this.innerContainer.style.height = `${this.totalRows * this.ROW_HEIGHT}px`;
             this.handleScroll(); // Trigger initial render
+        } catch {
+            scanFailed = true;
+            if (generation === this.scanGeneration && scanStatus) {
+                scanStatus.textContent = 'Unable to load characters.';
+            }
         } finally {
-            if (generation === this.scanGeneration && scanStatus) scanStatus.style.display = 'none';
+            if (generation === this.scanGeneration && scanStatus && !scanFailed) scanStatus.style.display = 'none';
         }
     }
 

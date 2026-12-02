@@ -3,8 +3,9 @@
 Webclient (`webclient/`) release notes, split out from the engine `CHANGELOG.md`
 2026-09-25. Versioning follows `webclient/package.json`.
 
-## Unreleased
+## [1.12.5] - 2026-12-02
 
+- The map editor's custom character picker shows Kreative Square's own glyphs, including its private-use symbols, and previews them in text presentation.
 - Maps can draw colored terrain overlays that stay aligned when the map is cropped.
 
 ## [1.12.4] - 2026-12-02

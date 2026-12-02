@@ -4,6 +4,12 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.54.0.7] - 2026-12-02
+
+### Webclient
+
+- Bundled webclient 1.12.5 fixes fallback emoji in the map editor's Kreative Square glyph picker.
+
 ## [0.54.0.6] - 2026-12-02
 
 ### Server
