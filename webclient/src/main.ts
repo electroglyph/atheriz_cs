@@ -297,7 +297,16 @@ async function initApp() {
     const toolManager = new ToolManager(context);
     toolManager.addTool('rect', new RectangleTool());
     toolManager.addTool('oval', new OvalTool());
-    toolManager.addTool('line', new LineTool());
+    const lineTool = new LineTool();
+    toolManager.addTool('line', lineTool);
+    const finishLine = () => lineTool.destroy(context);
+    // A new drawing style starts a fresh gesture; earlier segments keep their ink.
+    document.getElementById('line-mode-select')?.addEventListener('change', finishLine);
+    document.getElementById('line-diagonal-checkbox')?.addEventListener('change', finishLine);
+    document.getElementById('drawing-tools')?.addEventListener('click', event => {
+        const button = event.target instanceof Element ? event.target.closest('button') : null;
+        if (button && button.id !== 'tool-line') finishLine();
+    });
     toolManager.addTool('type', new TypeTool());
     toolManager.addTool('text', new TextTool(() => textToolDialog.open()));
     toolManager.addTool('gradient', new GradientTool());

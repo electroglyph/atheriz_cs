@@ -56,19 +56,11 @@ export class RectangleTool implements Tool {
         this.currentTarget = null;
         
         // Fall back to hover
-        this.onHover(ctx, cell);
+
     }
 
     onHover(ctx: ToolContext, cell: Point): void {
-        previewPaint(ctx, [{
-            col: cell.x,
-            row: cell.y,
-            cell: {
-                char: ctx.appState.selectedChar,
-                fg: ctx.appState.fgColor,
-                bg: ctx.appState.bgColor
-            }
-        }]);
+        previewPaint(ctx, this.getRectCells(ctx, cell, cell));
     }
 
     onMouseLeave(ctx: ToolContext): void {

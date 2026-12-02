@@ -3,11 +3,15 @@
 Webclient (`webclient/`) release notes, split out from the engine `CHANGELOG.md`
 2026-09-25. Versioning follows `webclient/package.json`.
 
-## [1.12.5] - 2026-12-02
+## [1.12.6] - 2026-12-02
 
+- Rounded, double, and heavy lines use matching corners and strokes throughout. Sloped strokes use connected steps to preserve the selected style.
+- Lines preserve turns when retracing and keep nearby parallel segments separate. Line, rectangle, and oval previews use the selected style.
 - The map editor labels its expandable color controls Foreground history and Background history.
 - The map editor’s font selector fits the selected name in its display font.
 - The map editor groups file commands, shows options for the selected tool, and previews the current glyph and colors beside the palette. Drawing controls use monochrome icons.
+
+## [1.12.5] - 2026-12-02
 
 - xterm.js builds keep their temporary dependency tree on the webclient filesystem so a full system temp directory does not block the build.
 

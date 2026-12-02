@@ -67,6 +67,8 @@ Choose a drawing tool in the top toolbar. Its options appear directly below it. 
 | Stamp labels such as `Town Square` | Text (renders a font to cells) |
 | Rearrange finished art | Select (rectangle, lasso, magic, color-match, color-fuzzy, single) |
 
+Rounded, double, and heavy lines follow slopes with connected steps in the selected style. Light and custom lines also support **Diagonal** for direct diagonal steps.
+
 Turn on **Overlay** in the tool options row to paint over existing tiles. Overlay glyphs use the selected font and stay within the underlying cell. They survive map saves and cropped exports. ANSI export shows the composite and retains editable layers for reimport. The character picker can show Kreative Square's glyphs, including its private-use symbols.
 
 Undo and Redo sit beside the drawing tools (`Ctrl+Z` / `Ctrl+Shift+Z`). Use the bottom bar for zoom and display font. The left sidebar previews your selected glyph and colors above the palette. Click a swatch to change its color. The gradient stops appear when using Gradient or a gradient fill. Layers (right

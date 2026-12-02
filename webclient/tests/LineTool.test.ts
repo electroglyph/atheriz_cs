@@ -594,3 +594,64 @@ function getCharFromGrid(grid: string[][], x: number, y: number, minX: number, m
   });
 
 });
+
+describe("Styled line gestures", () => {
+  it.each([
+    ["rounded", "─│╭╮╰╯", "╮"],
+    ["double", "═║╔╗╚╝", "╗"],
+    ["heavy", "━┃┏┓┗┛", "┓"],
+  ])("keeps every tile of a bent and sloping %s line in style", (lineMode, glyphs, corner) => {
+    for (const lineDiagonal of [false, true]) {
+      const ctx = mockCtx({ lineMode, lineDiagonal });
+      const tool = new LineTool();
+      const points = [{ x: 1, y: 1 }, { x: 5, y: 1 }, { x: 5, y: 4 }, { x: 9, y: 8 }];
+      for (const point of points) {
+        tool.onMouseDown(ctx, point);
+        tool.onMouseUp(ctx, point);
+      }
+      expect(ctx.state.getCell(5, 1).char).toBe(corner);
+      for (let y = 1; y <= 8; y++) {
+        const chars = ctx.state.getActiveLayer().cells[y].map(cell => cell.char).filter(Boolean);
+        expect(chars.length).toBeGreaterThan(0);
+        for (const char of chars) expect(glyphs).toContain(char);
+      }
+      tool.destroy();
+    }
+  });
+
+  it("keeps adjacent runs of a rounded hairpin separate", () => {
+    const ctx = mockCtx({ lineMode: "rounded", lineDiagonal: false });
+    const tool = new LineTool();
+    for (const point of [{ x: 1, y: 2 }, { x: 6, y: 2 }, { x: 6, y: 3 }, { x: 1, y: 3 }]) {
+      tool.onMouseDown(ctx, point);
+    }
+    expect(ctx.state.getCell(4, 2).char).toBe("─");
+    expect(ctx.state.getCell(6, 2).char).toBe("╮");
+    expect(ctx.state.getCell(6, 3).char).toBe("╯");
+    tool.destroy();
+  });
+
+  it("turns where a light diagonal-mode stroke finishes retracing", () => {
+    const ctx = mockCtx();
+    const tool = new LineTool();
+    for (const point of [{ x: 1, y: 1 }, { x: 5, y: 1 }, { x: 3, y: 1 }, { x: 3, y: 4 }]) {
+      tool.onMouseDown(ctx, point);
+    }
+    expect(ctx.state.getCell(3, 1).char).toBe("┌");
+    tool.destroy();
+  });
+
+  it("previews the committed vertical endpoint after releasing a heavy stroke", () => {
+    const ctx = mockCtx({ lineMode: "heavy" });
+    let preview = [];
+    ctx.renderer.setPreview = cells => { preview = cells; };
+    const tool = new LineTool();
+    const start = { x: 2, y: 1 }, end = { x: 2, y: 4 };
+    tool.onMouseDown(ctx, start);
+    tool.onDrag(ctx, start, end);
+    tool.onMouseUp(ctx, end);
+    expect(preview[0].cell.char).toBe(ctx.state.getCell(end.x, end.y).char);
+    expect(preview[0].cell.char).toBe("┃");
+    tool.destroy();
+  });
+});

@@ -29,6 +29,10 @@ function connectedLine(x0: number, y0: number, x1: number, y1: number, useDiagon
     return result;
 }
 
+export function supportsDiagonalLine(mode: string): boolean {
+    return mode === 'light' || mode === 'custom';
+}
+
 export class LineTool implements Tool {
     private anchor: Point | null = null;
     private currentEnd: Point | null = null;
@@ -91,12 +95,11 @@ export class LineTool implements Tool {
             return;
         }
 
+        this.currentEnd = cell;
         if (this.anchor && (cell.x !== this.anchor.x || cell.y !== this.anchor.y)) {
-            this.currentEnd = cell;
             this.commitPending(ctx);
         }
-        this.anchor = cell;
-        this.currentEnd = cell;
+        this.anchor = this.currentEnd;
         this.renderPreview(ctx);
     }
 
@@ -121,15 +124,7 @@ export class LineTool implements Tool {
 
     onHover(ctx: ToolContext, cell: Point): void {
         if (this.isFirstClick) {
-            previewPaint(ctx, [{
-                col: cell.x,
-                row: cell.y,
-                cell: {
-                    char: ctx.appState.selectedChar,
-                    fg: ctx.appState.fgColor,
-                    bg: ctx.appState.bgColor
-                }
-            }]);
+            previewPaint(ctx, this.buildCells(ctx, [cell]));
             return;
         }
         this.currentEnd = cell;
@@ -178,7 +173,7 @@ export class LineTool implements Tool {
     }
 
     private commitSegment(ctx: ToolContext, from: Point, to: Point): void {
-        const useDiagonal = ctx.appState.lineDiagonal;
+        const useDiagonal = ctx.appState.lineDiagonal && supportsDiagonalLine(ctx.appState.lineMode);
         const newPoints = connectedLine(from.x, from.y, to.x, to.y, useDiagonal);
         const allPoints = [...this.committedPoints, ...newPoints];
         // Grow here (not in buildCells, which stays pure for preview and
@@ -208,27 +203,11 @@ export class LineTool implements Tool {
     private renderPreview(ctx: ToolContext) {
         if (!this.anchor || !this.currentEnd) return;
         if (this.anchor.x === this.currentEnd.x && this.anchor.y === this.currentEnd.y) {
-            const mode = ctx.appState.lineMode;
-            if (mode === 'custom') {
-                previewPaint(ctx, [{
-                    col: this.anchor.x,
-                    row: this.anchor.y,
-                    cell: { char: ctx.appState.selectedChar, fg: ctx.appState.fgColor, bg: ctx.appState.bgColor }
-                }]);
-            } else {
-                // Isolated-point choice: draw 'h' (horizontal), matching both
-                // the commit path (buildCells falls through to charMap.h when
-                // a point has no neighbors) and RectangleTool's single-point
-                // behavior, so preview === commit for a lone click.
-                previewPaint(ctx, [{
-                    col: this.anchor.x,
-                    row: this.anchor.y,
-                    cell: { char: this.getCharMap(mode).h, fg: ctx.appState.fgColor, bg: ctx.appState.bgColor }
-                }]);
-            }
+            const cells = this.buildCells(ctx, this.committedPoints.length ? this.committedPoints : [this.anchor]);
+            previewPaint(ctx, cells.filter(cell => cell.col === this.anchor!.x && cell.row === this.anchor!.y));
             return;
         }
-        const useDiagonal = ctx.appState.lineDiagonal;
+        const useDiagonal = ctx.appState.lineDiagonal && supportsDiagonalLine(ctx.appState.lineMode);
         const newPoints = connectedLine(this.anchor.x, this.anchor.y, this.currentEnd.x, this.currentEnd.y, useDiagonal);
         const allPoints = [...this.committedPoints, ...newPoints];
         const cells = this.buildCells(ctx, allPoints);
@@ -266,15 +245,19 @@ export class LineTool implements Tool {
 
         const charMap = this.getCharMap(mode);
 
-        // --- NON-DIAGONAL MODE: adjacency-based character selection ---
-        // We look at the immediate 4-way neighbors (N, S, E, W) in the drawn points set 
-        // to determine if the current cell should be a straight line, a corner, or an intersection piece.
-        if (!ctx.appState.lineDiagonal) {
-            const pSet = new Set<string>();
-            // Only in-bounds points vote for corners/tees: an out-of-bounds
-            // neighbor must not flip a visible endpoint into a corner piece.
-            for (const p of points) {
-                if (this.isInBounds(ctx, p.x, p.y)) pSet.add(`${p.x},${p.y}`);
+        // Only traversed edges join. Adjacent parallel runs stay separate.
+        if (!ctx.appState.lineDiagonal || !supportsDiagonalLine(mode)) {
+            const connections = new Map<string, Set<string>>();
+            for (let i = 1; i < points.length; i++) {
+                const a = points[i - 1], b = points[i];
+                if (Math.abs(a.x - b.x) + Math.abs(a.y - b.y) !== 1) continue;
+                for (const [point, neighbor] of [[a, b], [b, a]]) {
+                    if (!this.isInBounds(ctx, neighbor.x, neighbor.y)) continue;
+                    const key = `${point.x},${point.y}`;
+                    const neighbors = connections.get(key) ?? new Set<string>();
+                    neighbors.add(`${neighbor.x},${neighbor.y}`);
+                    connections.set(key, neighbors);
+                }
             }
             const seen = new Set<string>();
             const updates: { col: number; row: number; cell: Cell }[] = [];
@@ -282,10 +265,11 @@ export class LineTool implements Tool {
                 const key = `${p.x},${p.y}`;
                 if (seen.has(key)) continue;
                 seen.add(key);
-                const n = pSet.has(`${p.x},${p.y - 1}`);
-                const s = pSet.has(`${p.x},${p.y + 1}`);
-                const e = pSet.has(`${p.x + 1},${p.y}`);
-                const w = pSet.has(`${p.x - 1},${p.y}`);
+                const neighbors = connections.get(key);
+                const n = neighbors?.has(`${p.x},${p.y - 1}`);
+                const s = neighbors?.has(`${p.x},${p.y + 1}`);
+                const e = neighbors?.has(`${p.x + 1},${p.y}`);
+                const w = neighbors?.has(`${p.x - 1},${p.y}`);
                 let charToDraw: string;
                 if (n && e && s && w) charToDraw = charMap.c;
                 else if (n && s && e) charToDraw = charMap.l;
@@ -307,13 +291,10 @@ export class LineTool implements Tool {
         // Each cell character is chosen based on the DIRECTION VECTORS from the previous and
         // next point in the sequence, not a neighbor-set lookup. This ensures contiguous lines.
 
-        // Deduplicate while preserving traversal order
-        const seenKeys = new Set<string>();
-        const seq: Point[] = [];
-        for (const p of points) {
-            const k = `${p.x},${p.y}`;
-            if (!seenKeys.has(k)) { seenKeys.add(k); seq.push(p); }
-        }
+        // Shared segment endpoints occur twice. Keep later visits on retraced
+        // paths so the next turn uses the direction actually traveled.
+        const seq = points.filter((point, i) => i === 0 ||
+            point.x !== points[i - 1].x || point.y !== points[i - 1].y);
 
         // Cell boundary connection points:
         //   ML=middle-left  MR=middle-right  MT=middle-top  MB=middle-bottom
@@ -354,7 +335,7 @@ export class LineTool implements Tool {
 
         // Map a pair of connection points → Unicode character (order-independent)
         function connChar(a: CP | null, b: CP | null): string {
-            const key = (a && b) ? [a, b].sort().join('-') : (a ?? b ?? '');
+            const key = (a && b && a !== b) ? [a, b].sort().join('-') : (a ?? b ?? '');
             switch (key) {
                 // Orthogonal straights (Middle-to-Middle)
                 case 'ML-MR': return charMap.h;

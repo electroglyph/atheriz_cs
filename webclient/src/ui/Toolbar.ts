@@ -1,4 +1,5 @@
 import { AppState, RectMode, OvalMode, LineMode, GradientTarget, TypeStyle, SelectMode, RotateMode, FillMode, EyedropperTarget } from '../types';
+import { supportsDiagonalLine } from '../tools/LineTool';
 import { UndoStack } from '../state/UndoStack';
 import { CanvasState } from '../state/CanvasState';
 import { sanitizeFontList } from '../utils/cssFont';
@@ -315,6 +316,11 @@ export class Toolbar {
         for (const control of Array.from(document.querySelectorAll<HTMLElement>('[data-options]'))) {
             control.hidden = control.dataset.options !== tool ||
                 (control.id === 'apply-transform' && this.appState.rotateMode === 'free');
+        }
+        const diagonal = document.querySelector<HTMLInputElement>('#line-diagonal-checkbox');
+        if (diagonal) {
+            diagonal.disabled = !supportsDiagonalLine(this.appState.lineMode);
+            diagonal.checked = !diagonal.disabled && this.appState.lineDiagonal;
         }
         const gradient = document.getElementById('gradient-options');
         if (gradient) gradient.hidden = tool !== 'gradient' && !(tool === 'fill' && this.appState.fillMode === 'gradient');

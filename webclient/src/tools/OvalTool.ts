@@ -56,19 +56,11 @@ export class OvalTool implements Tool {
         ctx.renderer.clearPreview();
         this.anchor = null;
         this.currentTarget = null;
-        this.onHover(ctx, cell);
+
     }
 
     onHover(ctx: ToolContext, cell: Point): void {
-        previewPaint(ctx, [{
-            col: cell.x,
-            row: cell.y,
-            cell: {
-                char: ctx.appState.selectedChar,
-                fg: ctx.appState.fgColor,
-                bg: ctx.appState.bgColor
-            }
-        }]);
+        previewPaint(ctx, this.getOvalCells(ctx, cell, cell));
     }
 
     onMouseLeave(ctx: ToolContext): void {

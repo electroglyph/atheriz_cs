@@ -4,13 +4,13 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
-## [0.54.0.8] - 2026-12-02
+## [0.54.0.9] - 2026-12-02
 
 ### Webclient
 
-- The map editor labels its expandable color controls Foreground history and Background history.
-- The map editor’s font selector fits the selected name in its display font.
-- The map editor groups file commands, shows options for the selected tool, and previews the current glyph and colors beside the palette. Drawing controls use monochrome icons.
+- Bundled webclient 1.12.6 updates the map editor layout and fixes stroke styles and joins.
+
+## [0.54.0.8] - 2026-12-02
 
 ### Engine
 
