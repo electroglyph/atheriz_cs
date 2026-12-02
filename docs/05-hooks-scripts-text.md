@@ -43,12 +43,15 @@ Game-defined custom hooks bypass install-time validation: name them with a plain
 
 ## 2. Example: a ticking object (torch that burns down)
 
-`Script` binds tick code to an object; lookup finds scripts by type. The torch from the tutorial burns one oil-hour per tick and gutters out at zero.
+`Script` binds tick code to an object; lookup finds scripts by type. This example creates a ticking torch that burns one oil-hour per tick and gutters out at zero.
 
 ```csharp
-public sealed class BurningTorch : Script
+using Atheriz.Core.Objects;
+
+public sealed partial class BurningTorch : Script
 {
-    public override void AtTick()
+    [After]
+    public void at_tick()
     {
         // Child is the object this script is installed on (the torch):
         // AddScript wires InstallHooks, which records it.
@@ -64,18 +67,27 @@ public sealed class BurningTorch : Script
         }
     }
 }
-
-torch.IsTickable = true;   // without this the ticker never calls AtTick
-torch.AddScript(new BurningTorch());
 ```
 
-`AtTick` here is a virtual-method override, so no hook marker is needed (markers apply to `[Before]`/`[After]`/`[Replace]` hook handlers installed via `HookBinding`). The `IsTickable` flag is what enrolls the torch with the ticker. Note for restart persistence: a custom `Script` subclass (or custom `GameObject`/`Node` subclass) only reloads as its own type if the game host registers it via `PersistedTypes.Register<T>()` at startup — otherwise it loads as its base kind (see [Saves and backups](10-persistence-saves.md)).
+In your setup method or builder command, create and place the torch. This snippet uses `Atheriz.Core.Globals` for the registry.
+
+```csharp
+var torch = GameObject.Create("sputtering torch", "The flame is low.",
+    isItem: true, isTickable: true, tickSeconds: 10);
+var burning = new BurningTorch();
+ObjectRegistry.AddObject(torch);
+ObjectRegistry.AddObject(burning);
+torch.AddScript(burning);
+torch.MoveTo(square);
+```
+
+`isTickable: true` makes `GameObject.Create` enroll the torch with the ticker. The partial script supplies a generated `[After]` binding for the torch’s `at_tick` hook. Note for restart persistence: a custom `Script` subclass (or custom `GameObject`/`Node` subclass) only reloads as its own type if the game host registers it via `PersistedTypes.Register<T>()` at startup — otherwise it loads as its base kind (see [Saves and backups](10-persistence-saves.md)).
 
 ```text
 > look torch
-A sputtering torch. The flame is low.
+sputtering torch: The flame is low.
 ... (ticks pass) ...
-torch gutters out.
+sputtering torch gutters out.
 ```
 
 Follow-script pointer: `FollowScript` is the specialized script that moves an object after its target (pets, guards, trailing NPCs). See [Commands](06-commands.md) for the player-facing follow verbs.
@@ -271,15 +283,16 @@ Do not invent a new lock name until you have read this table — the verbs check
 ### Menu validation and cancel transcript
 
 ```csharp
+bool confirmed = false;
 var confirm = new MenuEngine(character, ConfirmDeleteNode);
 
-static Task<(string, List<Choice>)> ConfirmDeleteNode(MenuContext ctx)
+Task<(string, List<Choice>)> ConfirmDeleteNode(MenuContext ctx)
 {
     var choices = new List<Choice>
     {
         new("yes", "Delete it", callback: c =>
         {
-            c.State["confirmed"] = true;
+            confirmed = true;
             return Task.CompletedTask;
         }),
         new("no", "Keep it"),
@@ -288,22 +301,23 @@ static Task<(string, List<Choice>)> ConfirmDeleteNode(MenuContext ctx)
 }
 
 await confirm.RunAsync(character);
-bool ok = confirm.Context.State.TryGetValue("confirmed", out _);
+if (confirmed)
+    character.Msg("Confirmed.");
 ```
 
 ```text
 Delete the torch?
   [yes] Delete it
   [no] Keep it
-> yes
-The torch is deleted.
 > bogus
 Delete the torch?
   [yes] Delete it
   [no] Keep it
+> yes
+Confirmed.
 ```
 
-`MenuContext.State` carries answers between steps; unknown input logs a warning and stays on the same node instead of aborting; closing the menu (or the session) ends it with no further side effects.
+`MenuContext.State` carries answers between steps and clears when the menu closes. Capture any result the caller needs after `RunAsync`, as in this example. Unknown input logs a warning and stays on the same node instead of aborting; closing the menu (or the session) ends it with no further side effects.
 
 ### FuncParser reserved names and arithmetic
 

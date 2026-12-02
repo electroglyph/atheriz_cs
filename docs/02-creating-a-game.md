@@ -4,7 +4,7 @@
 
 ## 1. Create the folder
 
-Game-folder commands need the current directory to be the game folder, so create it first, then `cd` into it. All of `start` / `new` / `reset` / `restart` default to background; pass `--foreground` (or `-f`) to stay in-process.
+If you already created `/tmp/MyGame` in [Getting started](01-getting-started.md), continue from that game folder. Otherwise create it from the repository root. Game-folder commands run from inside the game folder. All of `start` / `new` / `reset` / `restart` default to background; pass `--foreground` (or `-f`) to stay in-process.
 
 ```bash
 ./atheriz.sh new /tmp/MyGame
@@ -48,7 +48,7 @@ public static class GameSettings
 }
 ```
 
-`ServerName` is the scaffold's conventional display name for game code; the banner and `/health` read the server's own `ServerName` setting (`AtheriZ` by default — set `Atheriz:ServerName` in the game folder's `appsettings.json` to brand them, see [Hosting and configuration](08-hosting-configuration.md)). `WebclientSyncCheck=true` warns at startup when the game `web/` copy drifts from the engine webclient. `MyGame.csproj` plus `GameSettings.cs` are what make a directory a game folder — running a game-folder command elsewhere fails with `Cannot determine save path ...`.
+`ServerName` is the scaffold's conventional display name for game code; the banner and `/health` read the server's own `ServerName` setting (`AtheriZ` by default — set `Atheriz:ServerName` in the game folder's `appsettings.json` to brand them, see [Hosting and configuration](08-hosting-configuration.md)). Set `Atheriz:WebclientSyncCheck` in `appsettings.json` to control the startup comparison of the game’s `web/` copy and the engine baseline. `MyGame.csproj` plus `GameSettings.cs` are what make a directory a game folder — running a game-folder command elsewhere fails with `Cannot determine save path ...`.
 
 ## 3. Create the rooms and place a torch
 

@@ -103,15 +103,16 @@ These commands assume the default `save/` and `secret/` paths, a POSIX shell, an
 cd mygame
 ./atheriz.sh stop
 umask 077
-backup=$(mktemp -d /tmp/atheriz-backup.XXXXXXXX)
-sqlite3 save/database.sqlite3 ".backup '$backup/database.sqlite3'"
-cp -p secret/salt.txt "$backup/salt.txt"
-(cd "$backup" && sha256sum database.sqlite3 salt.txt > SHA256SUMS)
+backup=$(mktemp -d /tmp/atheriz-backup.XXXXXXXX) &&
+test -f save/database.sqlite3 &&
+test -s secret/salt.txt &&
+sqlite3 save/database.sqlite3 ".backup '$backup/database.sqlite3'" &&
+cp -p secret/salt.txt "$backup/salt.txt" &&
+(cd "$backup" && sha256sum database.sqlite3 salt.txt > SHA256SUMS) &&
 printf '%s\n' "$backup"
-./atheriz.sh start
 ```
 
-Keep the printed backup directory. Preserve any configured TLS files and deployed game libraries, including DLLs in `save/plugins/`, with their permissions. SQLite's `.backup` command includes committed pages from the write-ahead log, even if the database still has a WAL file after the server stops. On macOS, use `shasum -a 256` in place of `sha256sum`.
+After the backup succeeds, start the game again. Keep the printed backup directory. Preserve any configured TLS files and deployed game libraries, including DLLs in `save/plugins/`, with their permissions. SQLite's `.backup` command includes committed pages from the write-ahead log, even if the database still has a WAL file after the server stops. On macOS, use `shasum -a 256` in place of `sha256sum`.
 
 Restore into a stopped game folder. Set `backup` to the directory printed above and verify it before replacing any files. This example moves the current database, possible SQLite sidecars, and salt into a new directory so you can put them back if needed.
 

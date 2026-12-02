@@ -67,12 +67,14 @@ ATHERIZ_SSL_CERTFILE=secret/cert.pem ATHERIZ_SSL_KEYFILE=secret/key.pem ./atheri
 
 | Route | What serves it | Notes |
 |---|---|---|
-| `/` | Game `web/templates/index.html` when present, else a fallback `<h1>ServerName</h1>` page with a Play link | Entry point for browsers. |
+| `/` | Landing template from the selected template directory, or a fallback with the server name and a Play link | Entry point for browsers. |
 | `/webclient` and `/webclient/index.html` | Compiled terminal client | See [Connecting: webclient and telnet](09-connecting.md). |
 | `/atheriz_draw` and `/atheriz_draw/index.html` | Compiled drawing / map editor | See [Map editor](13-map-editor.md). |
 | `/health` | Liveness, unconditional | `200` with `{status:"ok",server:...}` once the web host is up. `server` carries the configured `ServerName`. |
 | `/ready` | Readiness | `200` with ok only after `StartupSucceeded`; otherwise `503` with `starting`. Poll this one behind load balancers. |
-| `/_internal/*` | Admin only (`hot_reload`, `shutdown`, `create_account`) | `X-Admin-Token` required (§4). Used by the CLI verbs in [Running the server](07-server-lifecycle-cli.md). |
+| `/server-log` and `/server-log/stream` | Public server-channel snapshot and live stream | Set `Atheriz:ServerLogPublic` to `false` to disable both. |
+| `/api/*` | Account sign-in and object administration | See §3.2. |
+| `/_internal/*` | Admin only (`hot_reload`, `restart`, `shutdown`, `create_account`) | `X-Admin-Token` required (§4). Used by the CLI verbs in [Running the server](07-server-lifecycle-cli.md). |
 | `/static` | `PhysicalFileProvider` + `DefaultFiles` | Hashed bundles ship immutable `max-age=31536000`; `.wasm` files get 86400 seconds; entry HTML is never cached. |
 
 The health/ready mappings live in `src/Atheriz.Server/Hosting/StaticFileConfig.cs` (mapped after `DoStartup`, so neither answers mid-boot). The split is deliberate: `/health` answers "is the process alive", `/ready` answers "did the world finish loading". The background-start readiness poll (§2 in [Running the server](07-server-lifecycle-cli.md)) bridges the boot window with its pid-plus-port check.
@@ -109,9 +111,9 @@ Three pieces cooperate: `AdminAuth` (the gate), `AdminToken` (the secret on disk
 - A loopback peer check rejects admin calls arriving on non-loopback interfaces, even with a valid token. Admin is local-only by design — remote administration means SSH to the host first.
 - Failures return `401` with `{status:"error",message:...}` naming the cause (missing header, bad token, non-loopback peer).
 - Token format is 32 random bytes rendered as hex (`token_hex(32)`-equivalent). The `secret/` directory is `0700`, the token file `0600`. A zero-byte token file is treated as poisoned and regenerated at next boot rather than accepted as an empty secret.
-- The CLI client (`ShutdownClient` and the `reload`/`create` callers) uses a loopback-only `HttpClient` that tolerates self-signed certificates only on loopback, a 5-second request timeout, and one TLS-flip retry (try the configured scheme, then the other) so a cert/plain mismatch reads as a retry, not a dead server.
+- The CLI client (`ShutdownClient` and the `reload`/`create` callers) uses a loopback-only `HttpClient` that tolerates self-signed certificates only on loopback, a 65-second timeout for reload and 5 seconds for other requests, plus one TLS-flip retry (try the configured scheme, then the other) so a cert/plain mismatch reads as a retry, not a dead server.
 
-Lose the token and the CLI admin verbs stop working with `AuthRejected`. Fix: stop the server via the verified-kill path, start again. A clean shutdown deletes the token file, so the next boot mints fresh hex with `0600` mode; after an unclean crash the surviving token file is reused as-is (boot only regenerates when the file is missing or empty). Either way admin verbs work again after a start. Migrate the database and password salt together, along with any configured TLS files. See [Saves and backups](10-persistence-saves.md).
+If an admin request is rejected, use the recovery steps in §4.1. A clean shutdown deletes the token file, so the next boot mints fresh hex with `0600` mode; after an unclean crash the surviving token file is reused as-is (boot only regenerates when the file is missing or empty). Either way admin verbs work again after a start. Migrate the database and password salt together, along with any configured TLS files. See [Saves and backups](10-persistence-saves.md).
 
 ## 5. Settings: selected keys and precedence
 
@@ -169,7 +171,7 @@ Static content resolves per game, not per install. `Infrastructure/AssetPathReso
         4. appBase                                  ──▶ last resort
 ```
 
-Game-before-install is the rule: a file in the game folder's `web/` tree shadows the shipped default. `ResolveWwwRoot` prefers a game `wwwroot/` and falls back to `web/` + `static`; `ResolveTemplates` prefers game `web/templates/` and falls back to the engine `templates/`.
+The resolver selects the first existing directory for static files and for templates. In the game folder, `wwwroot/` takes precedence over `web/static/`, and `web/templates/` takes precedence over `templates/`. Keep a complete asset bundle in the selected static directory because the host uses it for all static requests.
 
 `WebclientSyncChecker.CheckSync` then compares the game folder's `web/` tree file-by-file (per-file SHA256 → missing/different/extra) against the shipped baseline. It honors `WebclientSyncCheck`: when true (default) a drift prints the sync warning at startup telling you to redeploy the client into the game folder. The `.webclient-hash` file under the engine tree is only a shell-build artifact for the launcher's staleness hint — the server never reads it. The warning is advisory — the server starts anyway. Redeploy with the per-game `./build.sh --web` (details in [Webclient: terminal client](12-webclient.md)).
 
@@ -256,6 +258,12 @@ curl --max-time 5 -H "X-Admin-Token: wrong" http://localhost:9999/_internal/shut
 ```
 
 Expected: `{"status":"ok",server:"AtheriZ"}`-shaped liveness (`server` carries the configured `ServerName` — `AtheriZ` unless the game folder brands it via `appsettings.json`); readiness ok (or `503 starting` mid-boot); `401 {"status":"error",...}` for the bad token. The third probe is safe — a wrong token changes nothing. The cache story is checkable the same way: hashed bundles under `/static` return `Cache-Control: max-age=31536000`, `.wasm` returns 86400 seconds, entry HTML returns no-cache directives. When players report stale clients after an upgrade, the entry-HTML headers are the first thing to verify before blaming the sync checker (§6).
+
+## 3.2 Landing-page sign-in and object administration
+
+The landing page signs in with the player's account and password through `POST /api/login`. The result includes account information and a game token that can open the terminal with the account already authenticated. `GET /api/me` returns the signed-in account, and `POST /api/logout` revokes the token.
+
+Builders and admins can list or inspect live objects with `GET /api/objects` and `GET /api/objects/{id}`. The list supports type, search, and pagination. `PATCH /api/objects/{id}` sets an attribute, and `DELETE /api/objects/{id}/extras/{key}` removes an extra field. Send the game token in the `Authorization: Bearer` header. Editing an object of equal or higher privilege is refused, and accepted edits persist at a save checkpoint.
 
 ## 4.1 Token loss recovery
 

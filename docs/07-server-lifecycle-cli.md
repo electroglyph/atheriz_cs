@@ -315,7 +315,7 @@ Expected: `Reload aborted: build failed (...)` naming the project. The live serv
 
 No changes (sources and dlls already match):
 
-Expected: `Reload not needed; already up to date.` Nothing loads, nothing restarts.
+Expected: `Game code is already up to date.` The result also reports the webclient check. A checkpoint runs when `AutosaveOnReload` is enabled.
 
 Watchdog timeout (a very large build that exceeds 60 seconds):
 
@@ -327,8 +327,6 @@ Happy path:
 
 ```bash
 ./atheriz.sh new /path/to/MyGame
-cd /path/to/MyGame
-./atheriz.sh start --foreground
 ```
 
 Expected: scaffold banner listing the written files, `save/` + `secret/` present with `0700` modes, then startup banners ending in `DoStartup completed`. Open the webclient, `look` → `limbo`.
@@ -370,7 +368,7 @@ Expected: live-server probe first (a verified live `server.pid` on the target ab
 ./build.sh --no-engine  # skip the engine rebuild (plugin + web only)
 ```
 
-Staleness warnings from `atheriz.sh` name the direction: webclient sources newer than the staged copy mean rebuild the client; a game plugin newer than the engine sources can trigger an engine rebuild first (per-game `--no-engine` skips that freshness check). Either warning clears with a successful build. (`new`/`create` don't warn — they rebuild first, since scaffolding would otherwise bake the stale stage into the new game.)
+Staleness warnings from `atheriz.sh` name the direction: webclient sources newer than the staged copy mean rebuild the client; a game plugin newer than the engine sources can trigger an engine rebuild first (per-game `--no-engine` skips that freshness check). Either warning clears with a successful build. `new` checks the web bundle while scaffolding. `create` adds an account and character.
 
 ## 12.1 Triage session transcript
 
@@ -386,7 +384,7 @@ cat save/server.pid
 
 Expected: the log tail shows `DoStartup completed`; the curl prints `{"status":"ok",...}`; `ss` shows a `LISTEN` row for the server pid; the pid file matches that pid. In the webclient, `look` describes `limbo`.
 
-A hung boot instead shows: log stuck at `Starting` with no `DoStartup completed`, `/health` answering (host up, world not loaded), `/ready` at `503 starting`. Read upward from the hang line — the subsystem named there is the one to investigate, and its settings are in [Hosting and configuration](08-hosting-configuration.md).
+A hung boot can leave the log stuck at `Starting` with no `DoStartup completed`. Both probes can refuse connections until the listener opens. Read upward from the hang line — the subsystem named there is the one to investigate, and its settings are in [Hosting and configuration](08-hosting-configuration.md).
 
 Under the hood: CLI parsing lives in `src/Atheriz.Server/Cli/AtherizCli.cs` with one handler file per command (`NewHandler`, `CreateHandler`, `ResetHandler`, `ReloadHandler`, `StopHandler`, `RestartHandler`, `TestHandler`, plus `DaemonSpawner`, `DaemonDetach`, `DaemonCrashLog`, `ShutdownClient`, `ProcessHelper`). Process identity checks (`IsServerProcess`), port-liveness probes (`IsProcessListeningOnPort`, `WaitForPortFreeAsync`), pid-claim management (`Infrastructure/PidFile.cs`), admin-token persistence (`Infrastructure/AdminToken.cs`), and the template scaffolder (`Infrastructure/GameTemplateGenerator.cs`, wired through `NewHandler`) back every behavior above. Boot and shutdown sequencing (`Infrastructure/ServerLifecycle.cs`: `DoStartup` / `DoShutdown` / `DoReload`) and the admin-route watchdogs (`Hosting/AdminRoutes.cs`) are detailed in [Hosting and configuration](08-hosting-configuration.md).
 

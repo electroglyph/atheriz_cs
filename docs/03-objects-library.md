@@ -325,6 +325,7 @@ var key = GameObject.Create("iron key", "A heavy iron key.", isItem: true);
 ObjectRegistry.AddObject(key);
 key.MoveTo(character);
 gate.KeyId = key.Id;
+GlobalServices.GetNodeHandler().AddDoor(gate);
 ```
 
 ```text

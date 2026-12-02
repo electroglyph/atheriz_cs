@@ -633,7 +633,7 @@ public static partial class GameTemplateGenerator
         ./build.sh
         # (build.cmd / build.ps1 on Windows; --no-web for code only, --web for web only,
         # --reload to ask a running server to check the build, --no-engine to trust the server dll)
-        # Game code changes take effect after rebuilding and restarting the host.
+        # Use reload for compatible game-library changes. Restart for host, engine, or settings changes.
         # Direct alternative:
         dotnet run --project {ns}.Host.csproj -- start
         ```

@@ -62,11 +62,11 @@ Every connection, web or telnet, walks the same pipeline:
     │
     ▼
   connect <account> <password>   — returning player
-  create <account> <password>     — new account, then `new <name>` for its first character (creation throttle may apply, §4)
+  create                        — prompts for a new account; type `new` at character select
   guest                          — look around without an account (if enabled)
     │
     ▼
-  character select (accounts with several characters pick one here)
+  character select (choose an existing character or create one if enabled)
     │
     ▼
   puppet: you ARE the character — look/map/move/say act in-world
@@ -155,26 +155,27 @@ Throttles need no admin: wait and retry succeeds.
 Webclient, first visit after `./atheriz.sh start`:
 
 ```text
-> (banner: ServerName + login hints)
-> connect
-usage: connect [-h] account_name password
-> create hero1 s3cretPass!
-Account hero1 created.
-> new HeroOne
-Character HeroOne created.
-> connect hero1 s3cretPass!
-Welcome hero1.
+> create
+Enter an account name:
+> hero1
+Enter a password:
+> [password entry]
 Please select a character to play:
-1. HeroOne
 
 or type 'new' to create a new character
 Enter your choice:
-> 1
+> new
+Enter a name for your character:
+> HeroOne
+Enter your character's gender:
+> neutral
+Enter a short description of your character:
+> A traveler.
+Character HeroOne created and puppeted.
 > look
-limbo
-...room description, exits, contents...
-> map
-...nearby rooms render in the map pane...
+(limbo,4,4,4)
+You are in a vast nothingness.
+Exits: North, South, East, West, Up, Down
 > quit
 Goodbye!
 (connection closes; session detached; character unpuppeted)

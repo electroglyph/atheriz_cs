@@ -9,9 +9,9 @@ Before login you get the unlogged-in set. Name rules: at least 3 characters, at 
 | Command | Who | Args | What happens |
 |---|---|---|---|
 | `connect` | anyone | `<account> <password>` | logs in, shows character select |
-| `create` | anyone | `<account> <password>` | creates the account, then starts character creation |
-| `guest` | anyone | `<name>` | creates a guest character (`Guest {name} created.`) |
-| `new` | logged-in account | `<name>` | adds a character (up to `MaxCharacters`) |
+| `create` | anyone | responds to prompts | asks for an account name and password, then opens character selection when creation is enabled |
+| `guest` | anyone | responds to prompts | asks for character details and creates a temporary guest |
+| `new` | logged-in account | responds to prompts | asks for a name, gender, and description, then enters play as the new character |
 | `quit` | anyone | — | `Goodbye!`, closes the connection |
 | `help` | anyone | `[topic]` | shows help text |
 | `info` | anyone | — | server info block (`## BEGIN INFO` … `## END INFO`) |
@@ -265,8 +265,8 @@ parser.AddArgument(ParsedArgKeys.Message).Help("What to say").Nargs("*");
 `AddArgument` returns a builder (`.Help(…)` / `.Nargs("?")` / `.Action(…)` chain). Commands declare theirs in `SetupParser`; dispatch parses the raw tokens and hands `RunPuppet` a filled `ParsedArgs` (dest derivation, nargs, keyword split via `SplitOnFirstKeyword` for `from`/`to`/`in` (`into`), remainder drain, typed option pairs like `--count 3`).
 
 ```text
-> wave --help
-<the Desc-based help for wave: description, aliases, usage>
+> help wavehello
+<the Desc-based help for wavehello>
 > get
 <usage for get>
 > help nosuchverb
@@ -277,21 +277,20 @@ Creation-cooldown outcomes (one line each): too-fast account creation is rejecte
 
 ## 9. Connection-screen transcript
 
+With guest access enabled, `guest` prompts for a name, gender, and description.
+
 ```text
-Welcome to MyGame!
-> create alice s3cretPass
-Account alice created.
-limbo
-You are in a vast nothingness.
-> quit
-Goodbye!
-> guest Gwen
+> guest
+Enter a name for your guest character:
+> Gwen
+Enter your character's gender:
+> neutral
+Enter a short description of your character:
+> A traveler.
 Guest Gwen created.
-limbo
-You are in a vast nothingness.
 ```
 
-`create` takes account + password only — the character is made in the flow that follows. `quit` always ends `Goodbye!`. The `limbo` room (name plus `LIMBO_DESC`) is the fresh-game start; the smoke-test oracle from [Getting started](01-getting-started.md).
+For account creation, see [Connecting](09-connecting.md#5-full-session-transcript-fresh-game).
 
 Name/password rules in one paragraph: account and character names need at least 3 characters and at most 20 by default (letters, digits, spaces, hyphens, underscores, apostrophes; `me` / `here` / `all` reserved); passwords need at least 8 by default; too-fast repeated creation attempts hit the cooldown and must wait before retrying (`CreationCooldownHelper`).
 

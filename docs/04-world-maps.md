@@ -49,15 +49,15 @@ Walk-through transcript:
 
 ```text
 > look
-Town Square
+(town,0,0,0)
 A cobbled square with a dry fountain at its center.
 Exits: north, east
 > north
-North Road
+(town,0,1,0)
 A dusty road leading north out of town.
 Exits: south
 > south
-Town Square
+(town,0,0,0)
 A cobbled square with a dry fountain at its center.
 Exits: north, east
 ```
@@ -293,14 +293,14 @@ Starter-walk transcript (the full tutorial loop in one place):
 
 ```text
 > look
-Town Square
+(town,0,0,0)
 A cobbled square with a dry fountain at its center.
 Exits: north, east, up
 You see: torch
 > get torch
 You picked up: torch
 > north
-North Road
+(town,0,1,0)
 A dusty road leading north out of town.
 Exits: south
 > south

@@ -73,11 +73,7 @@ next redeploy overwrites it, and your edit vanishes without a trace. For
 orientation, the installed tree holds the two entries plus their assets:
 `webclient/` (terminal client), `atheriz_draw/` (map editor,
 → [Map editor](13-map-editor.md)), `assets/`,
-`fonts/`, and the shared runtime files. Game overrides in `web/` shadow
-matching paths; everything else falls through to the install. So a custom
-banner or stylesheet belongs in the game `web/` folder, and a client bug
-fix belongs upstream in `webclient/src/` — location decides who survives
-the next deploy.
+`fonts/`, and the shared runtime files. The host selects one static directory. Game `wwwroot/` takes priority over `web/static/`, and either takes priority over the installed baseline. Keep the whole bundle in the selected directory. The landing template is selected separately. See [Hosting and configuration](08-hosting-configuration.md).
 
 The engine server's `deploy game` verb stages bundles into a game web
 root (`--web-root` required; `--no-clean` keeps files the stage would
@@ -93,8 +89,7 @@ dotnet src/Atheriz.Server/bin/Release/net11.0/Atheriz.Server.dll deploy game --w
 
 `WebclientSyncCheck` (engine default true,
 `src/Atheriz.Core/Settings/AtherizSettings.cs:69`): at
-startup the server compares the installed client hash against the engine
-`web/` source and logs a warning when they drift. A drift warning after a
+startup the server compares the game’s `web/` files against the engine’s shipped baseline and logs a warning when they drift. A drift warning after a
 client upgrade means exactly one thing — rebuild and redeploy the
 client. The switch the server reads is the live `Atheriz:WebclientSyncCheck`
 setting (the game folder's `appsettings.json` overrides it per game);

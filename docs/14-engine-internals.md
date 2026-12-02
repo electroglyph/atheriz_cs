@@ -47,8 +47,7 @@ is a bounded worker pool with relief threads and a watchdog:
   paths rely on that.
 - Scheduling extras: `Delay` overloads (`AsyncThreadPool.cs:509-532`)
   run an `Action` or `Func<Task>` after a `TimeSpan` or a number of
-  seconds; `Stop(wait, timeout)` (`:545`) drains or abandons the queue on
-  shutdown.
+  seconds; `Stop(wait, timeout)` (`:545`) stops accepting new work. With `wait: true` it waits for accepted work, bounded by the shared shutdown timeout for fixed and relief workers.
 
 One-shot game work belongs on `Delay`, repeating work on the ticker (§3).
 `Delay` with a short span replaces every hand-rolled "wait then act"
@@ -100,6 +99,7 @@ repeating scheduler: alarms, tick callbacks, and registered coroutines.
   leaves the other running. Always remove with the exact pair used at
   registration — a mismatched interval removes nothing and the callback
   keeps firing on its original slot.
+- Callbacks that accept a cancellation token receive the token for the current timer run. `Stop` and `Clear` cancel the old run. Queued work from a cleared registration is discarded, and a late completion from that run cannot clear a pending tick in the replacement registration.
 - Tickable-node interplay (which nodes tick, how often, what a tick may
   touch) is covered from the user's side in [World and maps](04-world-maps.md)
   and [Hooks, scripts, and text](05-hooks-scripts-text.md); this section
@@ -201,8 +201,7 @@ exit costs one hop, including links to distant coordinates and across areas.
   coordinate route (or null when none exists). `GetNeighbors(c, handler,
   caller)` (`:179`) lists walkable neighbors of a coordinate.
 - Snapshot: neighbors resolve from a copy of the node's links taken under
-  the node's read lock, so concurrent link edits never tear a search
-  mid-path. Door filtering stays on the caller path — the variants with a
+  the node's read lock. Each node has its own snapshot, so a search can see edits that happened before later nodes were visited. Door filtering stays on the caller path — the variants with a
   caller check `open` access on closed doors and `unlock` access when those
   doors are also locked. Caller-less searches ignore door state. Pick the
   caller-less overloads for map tooling and generation (walls are data),
