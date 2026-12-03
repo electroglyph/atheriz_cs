@@ -4,6 +4,14 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.58.0.1] - 2026-12-03
+
+### Webclient
+
+- Switching to Gradient keeps the current tile selection. The preview and final edit use the selection from the start of the drag.
+- New Canvas clears rooms and exits from the editor and ANSI exports. Undo and Redo restore each canvas with its own room definitions and map coordinates.
+- Moving artwork on a former room tile after New Canvas leaves the server room in place.
+
 ## [0.58.0.0] - 2026-12-03
 
 ### Webclient

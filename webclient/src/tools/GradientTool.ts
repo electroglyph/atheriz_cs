@@ -11,7 +11,10 @@ export class GradientTool implements Tool {
     private anchor: Point | null = null;
     private currentTarget: Point | null = null;
 
+    private strokeSelection?: ReadonlySet<string>;
+
     onMouseDown(ctx: ToolContext, cell: Point): void {
+        this.strokeSelection = ctx.renderer.getSelectedCells();
         this.anchor = cell;
         this.currentTarget = cell;
         this.renderPreview(ctx);
@@ -39,6 +42,7 @@ export class GradientTool implements Tool {
             ctx.state.applyBatch(updates);
         }
         
+        this.strokeSelection = undefined;
         this.anchor = null;
         this.currentTarget = null;
     }
@@ -73,6 +77,8 @@ export class GradientTool implements Tool {
         const minR = bounds.row;
         const maxC = bounds.col + bounds.w;
         const maxR = bounds.row + bounds.h;
+        const selected = this.strokeSelection ?? ctx.renderer.getSelectedCells();
+        const hasSelection = selected.size > 0;
         const target = ctx.appState.gradientTarget;
         // `|| default` misses an explicitly empty array (truthy), so check length.
         const stops: Color[] = ctx.appState.gradientStops.length > 0
@@ -86,9 +92,8 @@ export class GradientTool implements Tool {
                 const hasChar = existingCell.char && existingCell.char.trim() !== '';
                 const hasBg = existingCell.bg && existingCell.bg[0] !== -1;
                 
-                if (!hasChar && !hasBg && !existingCell.overlay) {
-                    continue;
-                }
+                if (!hasChar && !hasBg && !existingCell.overlay) continue;
+                if (hasSelection && !selected.has(`${c},${r}`)) continue;
                 
                 let t = 0;
                 if (lenSq !== 0) {

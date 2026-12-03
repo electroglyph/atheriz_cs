@@ -3,6 +3,12 @@
 Webclient (`webclient/`) release notes, split out from the engine `CHANGELOG.md`
 2026-09-25. Versioning follows `webclient/package.json`.
 
+## [1.13.2] - 2026-12-03
+
+- Switching to Gradient keeps the current tile selection. The preview and final edit use the selection from the start of the drag.
+- New Canvas clears rooms and exits from the editor and ANSI exports. Undo and Redo restore each canvas with its own room definitions and map coordinates.
+- Moving artwork on a former room tile after New Canvas leaves the server room in place.
+
 ## [1.13.1] - 2026-12-02
 
 - Cursor previews repaint only the affected map area, keeping the editor responsive while moving the pointer or using dialogs.

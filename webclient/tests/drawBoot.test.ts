@@ -130,11 +130,150 @@ async function bootDrawApp(): Promise<void> {
     });
 }
 
+function createCanvas() {
+    document.getElementById('btn-new')!.click();
+    document.querySelector<HTMLInputElement>('#new-width')!.value = '10';
+    document.querySelector<HTMLInputElement>('#new-height')!.value = '6';
+    document.getElementById('btn-new-confirm')!.click();
+}
+
+function drawGesture(tool: string, col: number, row: number, endCol = col, endRow = row) {
+    document.getElementById('tool-' + tool)!.click();
+    const canvas = document.querySelector<HTMLCanvasElement>('#main-canvas')!;
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({
+        x: 0, y: 0, left: 0, top: 0, right: canvas.width, bottom: canvas.height,
+        width: canvas.width, height: canvas.height, toJSON: () => ({}),
+    });
+    const point = (x: number, y: number) => ({
+        button: 0, clientX: (128 + x) * 11 + 2, clientY: (128 + y) * 22 + 2,
+    });
+    canvas.dispatchEvent(new MouseEvent('mousedown', point(col, row)));
+    if (endCol !== col || endRow !== row) window.dispatchEvent(new MouseEvent('mousemove', point(endCol, endRow)));
+    window.dispatchEvent(new MouseEvent('mouseup', point(endCol, endRow)));
+}
+
+async function bootWithRoom() {
+    // Fake draw socket: main constructs the session with `new
+    // WebSocket(url)`, so stub the global and drive the wire by hand.
+    const instances: Array<{
+        sent: string[];
+        open(): void;
+        receive(data: string): void;
+    }> = [];
+    vi.stubGlobal('WebSocket', class {
+        readyState = 0;
+        onopen: ((e: Event) => void) | null = null;
+        onclose: ((e: CloseEvent) => void) | null = null;
+        onerror: ((e: Event) => void) | null = null;
+        onmessage: ((e: MessageEvent) => void) | null = null;
+        sent: string[] = [];
+        constructor() { instances.push(this as never); }
+        send(data: string): void { this.sent.push(data); }
+        close(): void { this.readyState = 3; }
+        open(): void { this.readyState = 1; this.onopen?.(new Event('open')); }
+        receive(data: string): void {
+            this.onmessage?.(new MessageEvent('message', { data }));
+        }
+    });
+    // Seed the launch grant: one room with one glyph, no network.
+    localStorage.setItem('atheriz_draw_grant', JSON.stringify({
+        key: 'K0',
+        payload: {
+            area: 'T', z: 0,
+            grid: [[0, 0, 'A']],
+            rooms: [{ x: 0, y: 0, desc: 'R', exits: [] }],
+        },
+    }));
+    localStorage.setItem('atheriz_draw_grant_ts', String(Date.now()));
+    await bootDrawApp();
+    expect(instances).toHaveLength(1);
+    const socket = instances[0];
+    socket.open();
+    socket.receive('["map_ack",[0,"K1"],{}]');
+    return socket;
+}
+
+async function startNewCanvasAfterLoadingRooms() {
+    await bootDrawApp();
+    const { AnsiExporter } = await import('../src/export/AnsiExporter');
+    const { CanvasState } = await import('../src/state/CanvasState');
+    const rooms = [{ x: 0, y: 0, name: 'Gatehouse', desc: 'An old gate.',
+        exits: [{ name: 'bridge', aliases: [], coord: ['Town', 1, 0, 0] as [string, number, number, number] }] }];
+    const file = new File([AnsiExporter.export(new CanvasState(4, 4), {
+        map: { area: 'Town', z: 0, grid: [], rooms, legend: [], playerSymbol: 'X' },
+        originX: 0, originY: 0, drawOverlay: false, settings: undefined,
+    })], 'town.ans');
+    const input = document.querySelector<HTMLInputElement>('#ansi-upload')!;
+    Object.defineProperty(input, 'files', { value: [file] });
+    input.dispatchEvent(new Event('change'));
+    const download = vi.spyOn(AnsiExporter, 'download').mockImplementation(() => {});
+    const exportRooms = () => {
+        document.getElementById('btn-export')!.click();
+        return download.mock.lastCall?.[2]?.map?.rooms;
+    };
+    await vi.waitFor(() => expect(exportRooms()).toEqual(rooms));
+
+    createCanvas();
+    return { rooms, exportRooms, download };
+}
+
 describe('draw boot wiring', () => {
     beforeEach(() => {
         vi.restoreAllMocks();
         vi.resetModules();
         installStubs();
+    });
+
+    it('exports no room definitions after creating a new canvas', async () => {
+        const { exportRooms } = await startNewCanvasAfterLoadingRooms();
+        expect(exportRooms()).toEqual([]);
+    });
+
+    it('restores and clears room definitions with undo and redo of New Canvas', async () => {
+        const { rooms, exportRooms } = await startNewCanvasAfterLoadingRooms();
+        document.getElementById('btn-undo')!.click();
+        expect(exportRooms()).toEqual(rooms);
+        document.getElementById('btn-redo')!.click();
+        expect(exportRooms()).toEqual([]);
+    });
+
+    it('preserves room edits made between undo and redo of New Canvas', async () => {
+        const { exportRooms } = await startNewCanvasAfterLoadingRooms();
+        document.getElementById('btn-undo')!.click();
+        drawGesture('select', 0, 3, 1, 3);
+        const name = document.querySelector<HTMLInputElement>('.room-editor-name')!;
+        name.value = 'North gate';
+        name.dispatchEvent(new Event('input'));
+        document.querySelector<HTMLButtonElement>('.room-editor-save')!.click();
+        document.getElementById('btn-redo')!.click();
+        expect(exportRooms()).toEqual([]);
+        document.getElementById('btn-undo')!.click();
+        expect(exportRooms()?.[0].name).toContain('North gate');
+    });
+
+    it('restores the previous map origin after growing and undoing a new canvas', async () => {
+        const { exportRooms, download } = await startNewCanvasAfterLoadingRooms();
+        drawGesture('brush', -1, 0);
+        exportRooms();
+        expect(download.mock.lastCall?.[2]?.originX).toBeLessThan(0);
+        document.getElementById('btn-undo')!.click();
+        document.getElementById('btn-undo')!.click();
+        exportRooms();
+        expect(download.mock.lastCall?.[2]?.originX).toBe(0);
+    });
+
+    it('moves artwork on a former room tile without sending a room move after New', async () => {
+        const socket = await bootWithRoom();
+        const { AnsiExporter } = await import('../src/export/AnsiExporter');
+        const download = vi.spyOn(AnsiExporter, 'download').mockImplementation(() => {});
+        createCanvas();
+        document.getElementById('btn-export')!.click();
+        const row = download.mock.lastCall![0].height - 1;
+        drawGesture('brush', 0, row);
+        drawGesture('move', 0, row, 1, row);
+        document.getElementById('btn-export')!.click();
+        expect(download.mock.lastCall![0].getCell(1, row)?.char).toBe('█');
+        expect(socket.sent.map(frame => JSON.parse(frame)[0])).not.toContain('map_validate_moves');
     });
 
     it('loads a map file locally and exports the restored document through the toolbar', async () => {
@@ -261,43 +400,7 @@ describe('draw boot wiring', () => {
     });
 
     it('a denied room move restores its squares and keeps later strokes', async () => {
-        // Fake draw socket: main constructs the session with `new
-        // WebSocket(url)`, so stub the global and drive the wire by hand.
-        const instances: Array<{
-            sent: string[];
-            open(): void;
-            receive(data: string): void;
-        }> = [];
-        vi.stubGlobal('WebSocket', class {
-            readyState = 0;
-            onopen: ((e: Event) => void) | null = null;
-            onclose: ((e: CloseEvent) => void) | null = null;
-            onerror: ((e: Event) => void) | null = null;
-            onmessage: ((e: MessageEvent) => void) | null = null;
-            sent: string[] = [];
-            constructor() { instances.push(this as never); }
-            send(data: string): void { this.sent.push(data); }
-            close(): void { this.readyState = 3; }
-            open(): void { this.readyState = 1; this.onopen?.(new Event('open')); }
-            receive(data: string): void {
-                this.onmessage?.(new MessageEvent('message', { data }));
-            }
-        });
-        // Seed the launch grant: one room with one glyph, no network.
-        localStorage.setItem('atheriz_draw_grant', JSON.stringify({
-            key: 'K0',
-            payload: {
-                area: 'T', z: 0,
-                grid: [[0, 0, 'A']],
-                rooms: [{ x: 0, y: 0, desc: 'R', exits: [] }],
-            },
-        }));
-        localStorage.setItem('atheriz_draw_grant_ts', String(Date.now()));
-        await bootDrawApp();
-        expect(instances).toHaveLength(1);
-        const socket = instances[0];
-        socket.open();
-        socket.receive('["map_ack",[0,"K1"],{}]');
+        const socket = await bootWithRoom();
 
         const { CanvasState } = await import('../src/state/CanvasState');
         const applySpy = vi.spyOn(CanvasState.prototype, 'applyBatch');

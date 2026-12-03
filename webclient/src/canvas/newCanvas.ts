@@ -46,7 +46,7 @@ export function beginNewCanvas(
     w: number,
     h: number,
     layout?: NewCanvasLayout,
-): { state: CanvasState; roomCells: Set<string> } {
+): { state: CanvasState; roomCells: Set<string>; undoId: number } {
     if (!Number.isInteger(w) || !Number.isInteger(h) || w < 1 || h < 1 || w > 2048 || h > 2048) {
         throw new RangeError(`Invalid canvas size ${w}x${h}: width and height must be integers in 1..2048.`);
     }
@@ -55,7 +55,7 @@ export function beginNewCanvas(
     if (!Number.isInteger(vw) || !Number.isInteger(vh) || vw < 1 || vh < 1 || vw > 2048 || vh > 2048) {
         throw new RangeError(`Invalid canvas viewport ${vw}x${vh}: width and height must be integers in 1..2048.`);
     }
-    deps.undoStack.push(deps.tools.state);
+    const undoId = deps.undoStack.push(deps.tools.state);
     const state = new CanvasState(vw, vh);
     if (layout?.bounds) state.setServerBounds(layout.bounds);
 
@@ -69,5 +69,5 @@ export function beginNewCanvas(
     deps.undoStack.setCurrentState(state);
     deps.renderer.updateState(state);
     deps.layers.updateState(state);
-    return { state, roomCells };
+    return { state, roomCells, undoId };
 }

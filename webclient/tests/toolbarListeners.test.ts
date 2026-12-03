@@ -2,8 +2,13 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import editorHtml from '../index.html?raw';
+import { GridRenderer } from '../src/canvas/GridRenderer';
+import { CanvasState } from '../src/state/CanvasState';
 import { Toolbar } from '../src/ui/Toolbar';
 import { UndoStack } from '../src/state/UndoStack';
+import { GradientTool } from '../src/tools/GradientTool';
+import { SelectionTool } from '../src/tools/SelectionTool';
+import { ToolManager } from '../src/tools/ToolManager';
 import { AppState, RectMode, OvalMode, LineMode, GradientTarget, TypeStyle, SelectMode, RotateMode, FillMode, EyedropperTarget } from '../src/types';
 
 const TOOL_IDS = [
@@ -89,6 +94,88 @@ describe('Toolbar window keydown listener lifecycle', () => {
 
     const keydownRemovals = removeSpy.mock.calls.filter((call) => call[0] === 'keydown');
     expect(keydownRemovals.length).toBe(1);
+  });
+});
+
+describe('Map editor gradient selection', () => {
+  let toolbar: Toolbar;
+  let selection: SelectionTool;
+  let tools: ToolManager;
+  let renderer: GridRenderer;
+  let state: CanvasState;
+  const left = { x: 0, y: 0 };
+  const right = { x: 2, y: 0 };
+  const originalColor = [40, 50, 60];
+  const stops = [[240, 80, 40], [40, 90, 210]];
+
+  beforeEach(() => {
+    document.body.innerHTML = new DOMParser().parseFromString(editorHtml, 'text/html').body.innerHTML;
+    state = new CanvasState(3, 1, false);
+    for (let col = 0; col < state.width; col++) {
+      state.setCell(col, 0, { char: 'X', fg: originalColor, bg: [-1, -1, -1] });
+    }
+    const appState = { ...makeAppState(), selectMode: 'single', gradientTarget: 'foreground', gradientStops: stops };
+    const undoStack = new UndoStack();
+    renderer = new GridRenderer(document.createElement('canvas'), state, {
+      width: 8, height: 16, font: '16px monospace', advance: 8,
+    });
+    selection = new SelectionTool();
+    tools = new ToolManager({
+      state, renderer, undoStack, appState,
+      modifiers: { shiftKey: false, altKey: false, ctrlKey: false },
+    });
+    tools.addTool('select', selection);
+    tools.addTool('gradient', new GradientTool());
+    toolbar = new Toolbar(appState, undoStack, () => {}, () => {}, () => {});
+    toolbar.clearSelectionCallback = () => selection.clearSelection();
+    document.getElementById('tool-select').click();
+    tools.onMouseDown(left);
+    tools.onMouseUp(left);
+    tools.updateModifiers(false, false, true);
+    tools.onMouseDown(right);
+    tools.onMouseUp(right);
+    tools.updateModifiers(false, false, false);
+  });
+
+  afterEach(() => {
+    toolbar.destroy();
+    selection.destroy();
+    vi.restoreAllMocks();
+    document.body.replaceChildren();
+  });
+
+  it('keeps the selection outline when clicking Gradient', () => {
+    document.getElementById('tool-gradient').click();
+    expect(renderer.getSelectedCells()).toEqual(new Set(['0,0', '2,0']));
+  });
+
+  it('previews the gradient only on selected tiles', () => {
+    document.getElementById('tool-gradient').click();
+    const preview = vi.spyOn(renderer, 'setPreview');
+    tools.onMouseDown(left);
+    tools.onDrag(left, right);
+    const [cells] = preview.mock.lastCall!;
+    expect(cells.map(({ col, cell }) => [col, cell.fg])).toEqual([[0, stops[0]], [2, stops[1]]]);
+  });
+
+  it('keeps a gradient inside its original selection when Escape clears the outline mid-drag', () => {
+    document.getElementById('tool-gradient').click();
+    const preview = vi.spyOn(renderer, 'setPreview');
+    tools.onMouseDown(left);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(renderer.getSelectedCells().size).toBe(0);
+    tools.onDrag(left, right);
+    expect(preview.mock.lastCall![0].map(cell => cell.col)).toEqual([0, 2]);
+    tools.onMouseUp(right);
+    expect([0, 1, 2].map(col => state.getCell(col, 0)?.fg)).toEqual([stops[0], originalColor, stops[1]]);
+  });
+
+  it('applies the gradient only to selected tiles', () => {
+    document.getElementById('tool-gradient').click();
+    tools.onMouseDown(left);
+    tools.onDrag(left, right);
+    tools.onMouseUp(right);
+    expect([0, 1, 2].map(col => state.getCell(col, 0)?.fg)).toEqual([stops[0], originalColor, stops[1]]);
   });
 });
 

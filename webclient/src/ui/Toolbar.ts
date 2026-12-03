@@ -298,8 +298,10 @@ export class Toolbar {
 
     private updateToolButtons() {
         this.refreshToolDisplay();
-        if (this.appState.activeToolId !== 'select' && this.appState.activeToolId !== 'move' && this.appState.activeToolId !== 'rotate' && this.appState.activeToolId !== 'fill' && this.appState.activeToolId !== 'eyedropper' && this.clearSelectionCallback) {
-            this.clearSelectionCallback();
+        const tool = this.appState.activeToolId;
+        if (tool !== 'select' && tool !== 'move' && tool !== 'rotate' &&
+            tool !== 'fill' && tool !== 'gradient' && tool !== 'eyedropper') {
+            this.clearSelectionCallback?.();
         }
     }
 

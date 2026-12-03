@@ -225,17 +225,15 @@ async function initApp() {
     // accept is then a no-op.
     context.onCellsMoved = (moves) => {
         if (!mapEditSession || !mapEditOrigin) return;
-        // Snapshot first: the move tool reports pre-paint, so the live
-        // canvas is still the pre-move state a deny restores squares from.
-        // (Nothing below paints cells; bounds may expand, which is fine —
-        // the snapshot is only read for cell content.)
+        const roomCoords = new Set(rooms.map(room => `${room.x},${room.y}`));
+        const worldMoves = moves.map(move => {
+            const from = canvasToWorld(move.fromCol, move.fromRow);
+            const to = canvasToWorld(move.toCol, move.toRow);
+            return { fromX: from.x, fromY: from.y, toX: to.x, toY: to.y };
+        }).filter(move => roomCoords.has(`${move.fromX},${move.fromY}`));
+        if (worldMoves.length === 0) return;
+        // The move tool reports before painting, so a denial can restore the source tiles.
         const snapshot = canvasState.clone();
-        const worldMoves = moves.map((m) => ({
-            fromX: m.fromCol + mapEditOrigin!.originX,
-            fromY: canvasState.height - 1 - m.fromRow + mapEditOrigin!.originY,
-            toX: m.toCol + mapEditOrigin!.originX,
-            toY: canvasState.height - 1 - m.toRow + mapEditOrigin!.originY,
-        }));
         pendingMoveSnapshots.push({ moves: worldMoves, snapshot });
         applyAcceptedMoves(rooms, worldMoves);
         syncRoomCells();
@@ -415,11 +413,21 @@ async function initApp() {
     // before/after pairs (matched by coords at replay, like creates).
     const deleteUndo: DeleteJournalEntry[] = [];
     const deleteRedo: DeleteJournalEntry[] = [];
+    interface NewCanvasRooms {
+        undoId: number;
+        rooms: MapRoom[];
+        panelRooms: MapRoom[];
+        originX: number;
+        originY: number;
+    }
+    const newCanvasUndo: NewCanvasRooms[] = [];
+    const newCanvasRedo: NewCanvasRooms[] = [];
     undoStack.onPush((evictedId) => {
         exitRedo.length = 0;
         createRedo.length = 0;
         deleteRedo.length = 0;
-        for (const journal of [exitUndo, createUndo, deleteUndo])
+        newCanvasRedo.length = 0;
+        for (const journal of [exitUndo, createUndo, deleteUndo, newCanvasUndo])
             if (journal[0]?.undoId === evictedId) journal.shift();
     });
 
@@ -540,6 +548,7 @@ async function initApp() {
     function syncRoomCells(): void {
         if (roomCellSet && mapEditOrigin) {
             roomCellSet = buildRoomCellKeys(rooms, mapEditOrigin.originX, mapEditOrigin.originY, canvasState.height);
+            mapEditOrigin.roomCells = roomCellSet;
             renderer.setRoomCells(roomCellSet);
             // Rooms are server content: keep the violet grid covering them
             // so room glyphs stay inside the diff/export rect (e.g. rooms
@@ -556,6 +565,32 @@ async function initApp() {
                 mapEditOrigin.serverBounds = { ...canvasState.serverBounds };
             }
         }
+    }
+
+    function captureRoomDefinitions(undoId: number): NewCanvasRooms {
+        return { undoId, rooms: rooms.map(cloneRoom), panelRooms: roomEditor.snapshotRooms(),
+            originX: mapEditOrigin?.originX ?? 0, originY: mapEditOrigin?.originY ?? 0 };
+    }
+
+    function replaceRoomDefinitions(previous?: NewCanvasRooms): void {
+        rooms = previous?.rooms.map(cloneRoom) ?? [];
+        if (mapEditOrigin) {
+            mapEditOrigin.rooms = rooms;
+            mapEditOrigin.serverBounds = { ...canvasState.serverBounds };
+            if (previous) {
+                mapEditOrigin.originX = previous.originX;
+                mapEditOrigin.originY = previous.originY;
+                mapEditSession?.setOrigin(mapEditOrigin);
+            }
+        }
+        endLinkPick();
+        roomEditor.setStatus('');
+        roomEditor.setRooms([]);
+        if (previous) roomEditor.setRooms(previous.panelRooms);
+        syncRoomCells();
+        refreshRoomPanel();
+        updateCreateRoomsButton();
+        updateDeleteRoomsButton();
     }
 
     // Optimistic create: append the planned rooms and adopt the planned
@@ -884,9 +919,9 @@ async function initApp() {
     // match by batch content, since drops can resolve out of FIFO order.
     const revertOptimisticMoves = (moves: RoomMove[]): void => {
         const idx = pendingMoveSnapshots.findIndex((e) => movesEqual(e.moves, moves));
-        const entry = idx >= 0 ? pendingMoveSnapshots[idx] : undefined;
-        if (idx >= 0) pendingMoveSnapshots.splice(idx, 1);
-        if (entry && mapEditOrigin) {
+        if (idx < 0) return;
+        const [entry] = pendingMoveSnapshots.splice(idx, 1);
+        if (mapEditOrigin) {
             const batch = restoreDeniedSquares(
                 canvasState, entry.snapshot, moves,
                 mapEditOrigin.originX, mapEditOrigin.originY);
@@ -1021,7 +1056,8 @@ async function initApp() {
             // so a blind shift could discard the wrong snapshot. No match
             // means the entry already settled; nothing to drop then.
             const at = pendingMoveSnapshots.findIndex((e) => movesEqual(e.moves, event.moves));
-            if (at >= 0) pendingMoveSnapshots.splice(at, 1);
+            if (at < 0) return;
+            pendingMoveSnapshots.splice(at, 1);
             // The list already relocated when the move was sent, so the
             // accept is normally a no-op; it still runs (identity-based,
             // never positional) so a batch whose accept was preceded by a
@@ -1131,6 +1167,17 @@ async function initApp() {
         context.state = canvasState;
         renderer.updateState(canvasState);
         layerManager.updateState(canvasState);
+        const undoneNew = newCanvasUndo.at(-1);
+        const redoneNew = newCanvasRedo.at(-1);
+        if (undoneNew && undoneNew.undoId === undoStack.lastUndoId) {
+            newCanvasUndo.pop();
+            newCanvasRedo.push(captureRoomDefinitions(undoneNew.undoId));
+            replaceRoomDefinitions(undoneNew);
+        } else if (redoneNew && redoneNew.undoId === undoStack.lastRedoId) {
+            newCanvasRedo.pop();
+            newCanvasUndo.push(captureRoomDefinitions(redoneNew.undoId));
+            replaceRoomDefinitions(redoneNew);
+        }
         // Undo/redo swaps the canvas object: keep the session bound to it.
         mapEditSession?.rebindCanvas(canvasState, { keepBaseline: true });
     }, async (fontFamily: string) => {
@@ -1256,13 +1303,18 @@ async function initApp() {
         });
         canvasState = created.state;
         roomCellSet = created.roomCells;
-        if (mapEditOrigin) mapEditOrigin.serverBounds = { ...created.state.serverBounds };
+        newCanvasUndo.push(captureRoomDefinitions(created.undoId));
+        pendingMoveSnapshots.length = 0;
+        replaceRoomDefinitions();
         // New is a deliberate clear: keep the old baseline so the next
         // save expresses the wipe as deletions (a re-baseline here would
         // make the cleared map unsendable). The rebind adopts the new
         // bounds for the diff rect.
         mapEditSession?.rebindCanvas(created.state, { keepBaseline: true });
-        clearRoomEditHistory();
+        // Older room edits still belong to their undo entries when New is undone.
+        unackedExits.length = 0;
+        unackedCreates.length = 0;
+        unackedDeletes.length = 0;
         // Fresh storage and a fresh diff rect: re-cover the viewport and
         // put the new grid on screen (the view never shrinks on its own).
         fitCanvasToViewport();
@@ -1371,6 +1423,8 @@ async function initApp() {
                     clearRoomEditHistory();
                     pendingMoveSnapshots.length = 0;
                     undoStack.reset();
+                    newCanvasUndo.length = 0;
+                    newCanvasRedo.length = 0;
                     selectionTool.clearSelection(context);
                     roomEditor.setRooms([]);
                     roomEditor.setRooms(fileRooms);

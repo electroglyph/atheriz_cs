@@ -33,7 +33,9 @@ function makeAppState(overrides: Partial<AppState> = {}): AppState {
 }
 
 function makeCtx(state: CanvasState, overrides: Partial<AppState> = {}): ToolContext {
-  const renderer = { setPreview: () => {}, clearPreview: () => {} } as unknown as GridRenderer;
+  const renderer = {
+    setPreview: () => {}, clearPreview: () => {}, getSelectedCells: () => new Set<string>(),
+  } as unknown as GridRenderer;
   return {
     state,
     undoStack: new UndoStack(),
