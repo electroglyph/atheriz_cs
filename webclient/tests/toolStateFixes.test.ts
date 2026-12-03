@@ -15,6 +15,7 @@ import { UndoStack } from '../src/state/UndoStack';
 import { GridRenderer } from '../src/canvas/GridRenderer';
 import { CanvasController } from '../src/canvas/CanvasController';
 import { beginNewCanvas } from '../src/canvas/newCanvas';
+import { readDocument } from '../src/export/ansiDocument';
 import { AnsiExporter, LAYER_BOUNDARY_MARKER } from '../src/export/AnsiExporter';
 import { buildCompositeAnsiPreview } from '../src/export/AnsiPreview';
 import { LIGHT_BOX } from '../src/utils/characters';
@@ -437,11 +438,11 @@ describe('T7 eyedropper reads the active layer for transparency', () => {
 });
 
 describe('T8 exporter guards and newline convention', () => {
-  it('export of a layer-less canvas returns a reset instead of throwing', () => {
+  it('round-trips a layer-less canvas', () => {
     const state = new CanvasState(2, 2);
     state.layers = [];
     expect(() => AnsiExporter.export(state)).not.toThrow();
-    expect(AnsiExporter.export(state)).toBe('\x1b[0m');
+    expect(readDocument(AnsiExporter.export(state))?.state.layers).toEqual([]);
   });
 
   it('composite preview of a layer-less canvas returns a reset', () => {

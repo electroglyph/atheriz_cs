@@ -30,9 +30,7 @@ the server (§6).
 The canvas is an infinite black viewport with one rectangle drawn over
 it: the **violet outline**, also called the server grid. The rule is one
 sentence — **only cells inside the violet outline go to the server**.
-Everything the editor sends, exports, or previews is cropped to that
-rectangle: Save to server writes it, Export ANSI exports it, and the
-Preview window renders it. Cells outside the outline are scratch space:
+Save to server writes that rectangle. Preview and terminal playback display it. The embedded editor document also preserves the surrounding canvas. Cells outside the outline are scratch space:
 useful for staging artwork, invisible to the game.
 
 The outline moves itself so you rarely manage it by hand:
@@ -69,7 +67,7 @@ Choose a drawing tool in the top toolbar. Its options appear directly below it. 
 
 Rounded, double, and heavy lines follow slopes with connected steps in the selected style. Light and custom lines also support **Diagonal** for direct diagonal steps.
 
-Turn on **Overlay** in the tool options row to paint over existing tiles. Overlay glyphs use the selected font and stay within the underlying cell. They survive map saves and cropped exports. ANSI export shows the composite and retains editable layers for reimport. The character picker can show Kreative Square's glyphs, including its private-use symbols.
+Turn on **Overlay** in the tool options row to paint over existing tiles. Overlay glyphs use the selected font and stay within the underlying cell. They survive map saves and cropped exports. ANSI export shows the composite and retains the full editable document for reimport. The character picker can show Kreative Square's glyphs, including its private-use symbols.
 
 Undo and Redo sit beside the drawing tools (`Ctrl+Z` / `Ctrl+Shift+Z`). Use the bottom bar for zoom and display font. The left sidebar previews your selected glyph and colors above the palette. Click a swatch to change its color. The gradient stops appear when using Gradient or a gradient fill. Layers (right
 sidebar) keep terrain on one layer and labels/props on another so a
@@ -138,8 +136,8 @@ from the launch grant). Export/validation failures name the offending
 cells — unknown symbols, entries missing colors — and nothing partial
 writes: fix the flagged cells and save again.
 
-- **File → Export ANSI** downloads the violet-grid cells as an `.ans` file;
-  **File → Load ANSI** loads one back onto the canvas.
+- **File → Export ANSI** downloads one `.ans` file. A terminal displays the violet-grid artwork. The editor also stores the full canvas (including scratch cells and hidden layers), map coordinates, rooms, exits, legend, and saved editor settings in the file.
+- **File → Load ANSI** opens this snapshot locally, including when opened from a live map session. Export again to save local edits. Plain ANSI artwork and earlier layered exports also load.
 - **Preview** renders exactly what the server gets (violet grid
   only) in a terminal preview.
 

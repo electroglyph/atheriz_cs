@@ -35,6 +35,7 @@ import { ColorAdjustDialog } from './ui/ColorAdjustDialog';
 import { applyColorAdjustments, ColorAdjustOptions } from './utils/colors';
 import { convertImageToAnsi } from './utils/imageLoader';
 import { parseAnsiToCells, parseAnsiToState, detectAnsiDimensions } from './utils/ansiParser';
+import { readDocument, documentPicture } from './export/ansiDocument';
 import { AnsiExporter } from './export/AnsiExporter';
 import { CharMapDialog } from './ui/CharMapDialog';
 import { LayerManager } from './ui/LayerManager';
@@ -104,6 +105,7 @@ async function initApp() {
     let canvasState = new CanvasState(24, 24);
 
     const grant = readDrawGrant();
+    let localMap = false;
     let mapEditSession: MapEditSession | null = null;
     let mapEditOrigin: MapEditOrigin | null = null;
     let mapPayload: MapEditPayload | null = null;
@@ -470,7 +472,7 @@ async function initApp() {
     }
 
     function requireSession(): boolean {
-        if (mapEditSession) return true;
+        if (mapEditSession || localMap) return true;
         const msg = 'No map edit session — re-run mapedit in-game.';
         console.warn(msg);
         mapErrorDialog.show(msg);
@@ -652,6 +654,8 @@ async function initApp() {
 
     const roomEditor = new RoomEditor('room-editor-container', (room) => {
         if (!requireSession()) return;
+        const saved = rooms.find(r => r.x === room.x && r.y === room.y);
+        if (saved) Object.assign(saved, { name: room.name, desc: room.desc });
         mapEditSession?.saveRoom(room.x, room.y, room.name, room.desc);
     }, {
         onExitsChange: (change) => {
@@ -748,16 +752,16 @@ async function initApp() {
     const confirmDialog = new ConfirmDialog('confirm-modal');
     const legendEditor = new LegendEditorDialog((legend) => {
         legendEntries = legend.map((e) => ({ ...e }));
-        if (!mapEditSession) {
+        if (!mapEditSession && !localMap) {
             const msg = 'No map edit session — re-run mapedit in-game.';
             console.warn(msg);
             mapErrorDialog.show(msg);
             return;
         }
-        mapEditSession.saveLegend(legendEntries);
+        mapEditSession?.saveLegend(legendEntries);
     }, charMapDialog, () => appState.fontFamily);
     document.getElementById('btn-edit-legend')?.addEventListener('click', () => {
-        if (!mapEditSession) {
+        if (!mapEditSession && !localMap) {
             const msg = 'No map edit session — re-run mapedit in-game.';
             console.warn(msg);
             mapErrorDialog.show(msg);
@@ -900,6 +904,7 @@ async function initApp() {
         refreshRoomPanel();
     };
     mapEditSession?.onEvent((event) => {
+        if (!mapEditSession) return;
         if (event.type === 'reject') {
             console.warn(`Map edit rejected (${event.reason}). Re-run 'mapedit' in-game.`);
             mapErrorDialog.show(`Map edit rejected: ${event.reason}. Re-run 'mapedit' in-game.`);
@@ -1069,7 +1074,12 @@ async function initApp() {
     };
 
     const toolbarInst = new Toolbar(appState, undoStack, () => {
-        AnsiExporter.download(canvasState, 'art.ans');
+        AnsiExporter.download(canvasState, 'art.ans', {
+            map: mapPayload ? { area: mapPayload.area, z: mapPayload.z, grid: mapPayload.grid,
+                rooms: roomEditor.snapshotRooms(), legend: legendEntries, playerSymbol } : null,
+            originX: mapEditOrigin?.originX ?? 0, originY: mapEditOrigin?.originY ?? 0,
+            settings: currentSettings(), drawOverlay: !!appState.drawOverlay,
+        });
     }, (newState: CanvasState) => {
         // Each world edit follows its own canvas checkpoint through undo and redo.
         const undone = exitUndo.length > 0 ? exitUndo[exitUndo.length - 1] : undefined;
@@ -1176,8 +1186,8 @@ async function initApp() {
     // Settings saved by an earlier Save-to-server ride the launch_draw
     // grant: restore them now that every widget exists. Older servers send
     // no settings, which is a no-op here.
-    if (mapPayload?.editorSettings) {
-        await applyEditorSettings(mapPayload.editorSettings, {
+    async function restoreSettings(settings: MapEditPayload['editorSettings']) {
+        await applyEditorSettings(settings, {
             appState,
             fgPicker,
             bgPicker,
@@ -1198,6 +1208,7 @@ async function initApp() {
         });
     }
 
+    await restoreSettings(mapPayload?.editorSettings);
     updatePaintPreview();
     const fileMenu = document.querySelector<HTMLDetailsElement>('#file-menu');
     if (fileMenu) {
@@ -1299,6 +1310,18 @@ async function initApp() {
     const ansiUpload = document.getElementById('ansi-upload') as HTMLInputElement;
     btnLoadAnsi?.addEventListener('click', () => ansiUpload?.click());
 
+    function currentSettings() {
+        return buildEditorSettings({
+            appState,
+            fgSlots: fgPicker.getHistory(),
+            bgSlots: bgPicker.getHistory(),
+            customChars: charPalette.getCustomChars(),
+            fontSize: currentFontSize,
+            roomColor: [...roomColor] as Color,
+            roomVisible,
+        });
+    }
+
     const btnSaveServer = document.getElementById('btn-save-server');
     btnSaveServer?.addEventListener('click', () => {
         if (!mapEditSession) {
@@ -1307,15 +1330,7 @@ async function initApp() {
             mapErrorDialog.show(msg);
             return;
         }
-        mapEditSession.saveToServer(buildEditorSettings({
-            appState,
-            fgSlots: fgPicker.getHistory(),
-            bgSlots: bgPicker.getHistory(),
-            customChars: charPalette.getCustomChars(),
-            fontSize: currentFontSize,
-            roomColor: [...roomColor] as Color,
-            roomVisible,
-        }));
+        mapEditSession.saveToServer(currentSettings());
     });
 
     ansiUpload?.addEventListener('change', () => {
@@ -1327,14 +1342,70 @@ async function initApp() {
             if (!text) return;
             try {
                 // Detect the file's true dimensions so the canvas is never clipped
-                const { width, height } = detectAnsiDimensions(text);
-                const newState = await parseAnsiToState(text, width, height);
-                undoStack.push(canvasState);
+                let loaded;
+                let picture = text;
+                try {
+                    loaded = readDocument(text);
+                } catch (error) {
+                    if (!await confirmDialog.confirm(String(error) + ' Load the visible artwork only?')) return;
+                    picture = documentPicture(text);
+                }
+                const { width, height } = detectAnsiDimensions(picture);
+                const newState = loaded?.state ?? await parseAnsiToState(picture, width, height);
+                if (loaded) {
+                    const previousSession = mapEditSession;
+                    mapEditSession = null;
+                    previousSession?.dispose();
+                    const saved = loaded.context;
+                    mapPayload = saved?.map ?? null;
+                    localMap = !!mapPayload;
+                    // The room panel keeps unfinished exits alongside committed ones.
+                    // Seed the panel with both and keep its drafts out of the committed list.
+                    const fileRooms = mapPayload?.rooms ?? [];
+                    rooms = fileRooms.map(room => ({ ...room, exits: room.exits.filter(exit => exit.name && exit.coord[0]) }));
+                    legendEntries = mapPayload?.legend ?? [];
+                    playerSymbol = mapPayload?.playerSymbol ?? 'X';
+                    roomCellSet = new Set();
+                    mapEditOrigin = mapPayload && saved ? { originX: saved.originX, originY: saved.originY,
+                        roomCells: roomCellSet, rooms, serverBounds: newState.serverBounds } : null;
+                    clearRoomEditHistory();
+                    pendingMoveSnapshots.length = 0;
+                    undoStack.reset();
+                    selectionTool.clearSelection(context);
+                    roomEditor.setRooms([]);
+                    roomEditor.setRooms(fileRooms);
+                    roomEditor.setStatus('');
+                    endLinkPick();
+                    renderer.setRoomCells(roomCellSet);
+                    appState.drawOverlay = saved?.drawOverlay ?? false;
+                    const toggle = document.querySelector('#toggle-overlay');
+                    toggle?.setAttribute('aria-pressed', String(appState.drawOverlay));
+                    toggle?.classList.toggle('active', appState.drawOverlay);
+                } else {
+                    undoStack.push(canvasState);
+                }
                 canvasState = newState;
                 context.state = canvasState;
                 undoStack.setCurrentState(canvasState);
                 renderer.updateState(canvasState);
                 layerManager.updateState(canvasState);
+                if (loaded) {
+                    renderer.setServerBounds(canvasState.serverBounds);
+                    if (mapEditOrigin) {
+                        roomCellSet = buildRoomCellKeys(rooms, mapEditOrigin.originX, mapEditOrigin.originY, canvasState.height);
+                        mapEditOrigin.roomCells = roomCellSet;
+                        renderer.setRoomCells(roomCellSet);
+                    }
+                    refreshRoomPanel();
+                    updateCreateRoomsButton();
+                    updateDeleteRoomsButton();
+                    const settings = loaded.context?.settings;
+                    if (Array.isArray(settings?.customChars)) charPalette.replaceCustomChars(settings.customChars);
+                    await restoreSettings(settings);
+                    fitCanvasToViewport();
+                    scrollContentIntoView();
+                    updatePaintPreview();
+                }
                 // ANSI load replaces the canvas object: rebind the session.
                 mapEditSession?.rebindCanvas(canvasState, { keepBaseline: true });
             } catch (err) {

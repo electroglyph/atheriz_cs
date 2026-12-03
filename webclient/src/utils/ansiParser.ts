@@ -1,5 +1,6 @@
 import { Cell, CellOverlay, Color } from '../types';
 import { CanvasState } from '../state/CanvasState';
+import { readDocument } from '../export/ansiDocument';
 import { Terminal } from '@xterm/headless';
 import { COMPOSITE_PLAYBACK_MARKER, LAYER_BOUNDARY_MARKER } from '../export/AnsiExporter';
 import { CELL_OVERLAY, columnWidth, parseOverlay } from './cellOverlay';
@@ -437,6 +438,8 @@ export async function parseAnsiToCells(ansiString: string, canvasWidth: number, 
 }
 
 export async function parseAnsiToState(ansiString: string, width: number, height: number): Promise<CanvasState> {
+    const document = readDocument(ansiString);
+    if (document) return document.state;
     const safeWidth = clampAnsiDim(width);
     const safeHeight = clampAnsiDim(height);
     const state = new CanvasState(safeWidth, safeHeight, false);

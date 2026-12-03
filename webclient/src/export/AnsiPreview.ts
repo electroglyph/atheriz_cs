@@ -11,7 +11,7 @@ import { positionedOverlay } from '../utils/cellOverlay';
  * overflowCells are dropped, like the exporter); output ends with a bare
  * reset and NO trailing newline, matching AnsiExporter.
  */
-export function buildCompositeAnsiPreview(state: CanvasState): string {
+export function buildCompositeAnsiPreview(state: CanvasState, portableOverlay = false): string {
     const layers = state.layers;
     if (!layers || layers.length === 0) {
         return '\x1b[0m';
@@ -49,9 +49,10 @@ export function buildCompositeAnsiPreview(state: CanvasState): string {
             if (!cell) { out += ' '; continue; }
             if (cell.overlay) overlays.push(positionedOverlay(c, r, cell.overlay));
 
-            const char = cell.char && cell.char.trim() !== '' ? cell.char : ' ';
+            const fallback = portableOverlay && !cell.char.trim() ? cell.overlay : undefined;
+            const char = fallback?.char ?? (cell.char.trim() ? cell.char : ' ');
             const bg = cell.bg[0] === -1 ? [0, 0, 0] as Color : cell.bg;
-            const fg = cell.fg;
+            const fg = fallback?.fg ?? cell.fg;
 
             const bgChanged = !currentBg ||
                 currentBg[0] !== bg[0] || currentBg[1] !== bg[1] || currentBg[2] !== bg[2];
@@ -68,7 +69,7 @@ export function buildCompositeAnsiPreview(state: CanvasState): string {
             }
             currentStyle = emitStyle(cell, currentStyle);
 
-            out += char;
+            out += char.replace(/[\x00-\x1f\x7f-\x9f]/gu, ' ');
         }
     }
 

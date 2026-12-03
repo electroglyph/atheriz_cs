@@ -13,6 +13,7 @@ import { RotateTool } from '../src/tools/RotateTool';
 import { ToolContext } from '../src/tools/Tool';
 import { AppState, Cell } from '../src/types';
 import { GridRenderer } from '../src/canvas/GridRenderer';
+import { parseAnsiToCells } from '../src/utils/ansiParser';
 import { AnsiExporter } from '../src/export/AnsiExporter';
 import { transformCharacter } from '../src/utils/transformMappings';
 import { LayerManager } from '../src/ui/LayerManager';
@@ -193,16 +194,16 @@ describe('overlay drawing', () => {
 });
 
 describe('export skips hidden layers like the preview does', () => {
-  it('omits a hidden overlay glyph from the export', () => {
+  it('omits a hidden overlay glyph from the export', async () => {
     const state = new CanvasState(3, 1);
     state.addLayer();
     state.setCell(0, 0, { char: 'X', fg: [255, 255, 255], bg: [-1, -1, -1] });
     state.layers[1].visible = false;
 
-    expect(AnsiExporter.export(state)).not.toContain('X');
+    expect((await parseAnsiToCells(AnsiExporter.export(state), 3, 1)).map(c => c.char)).toEqual(['', '', '']);
   });
 
-  it('emits a black raster for a hidden background instead of its glyphs', () => {
+  it('emits a black raster for a hidden background instead of its glyphs', async () => {
     const state = new CanvasState(3, 1);
     state.setCell(0, 0, { char: 'Z', fg: [255, 255, 255], bg: [0, 0, 0] });
     state.addLayer();
@@ -210,8 +211,7 @@ describe('export skips hidden layers like the preview does', () => {
     state.layers[0].visible = false;
 
     const out = AnsiExporter.export(state);
-    expect(out).not.toContain('Z');
-    expect(out).toContain('Y');
+    expect((await parseAnsiToCells(out, 3, 1)).map(c => c.char)).toEqual(['', 'Y', '']);
   });
 });
 

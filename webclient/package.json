@@ -1,6 +1,6 @@
 {
   "name": "atheriz_draw",
-  "version": "1.12.6",
+  "version": "1.13.0",
   "description": "ANSI art drawing program",
   "scripts": {
     "dev": "vite",

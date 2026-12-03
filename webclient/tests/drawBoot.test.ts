@@ -6,6 +6,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const MAIN_IDS = [
+    'ansi-upload',
     'btn-create-rooms',
     'btn-delete-rooms',
     'btn-edit-legend',
@@ -134,6 +135,38 @@ describe('draw boot wiring', () => {
         vi.restoreAllMocks();
         vi.resetModules();
         installStubs();
+    });
+
+    it('loads a map file locally and exports the restored document through the toolbar', async () => {
+        await bootDrawApp();
+        const { AnsiExporter } = await import('../src/export/AnsiExporter');
+        const { CanvasState } = await import('../src/state/CanvasState');
+        const state = new CanvasState(6, 4);
+        state.setServerBounds({ col: 1, row: 1, w: 3, h: 2 });
+        state.addLayer();
+        state.setCell(-2, 5, { char: '雪', fg: [1, 2, 3], bg: [-1, -1, -1] });
+        state.layers[1].visible = false;
+        state.addLayer();
+        state.activeLayerIndex = 1;
+        const context = {
+            map: { area: 'Forest', z: -1, grid: [], playerSymbol: '@',
+                rooms: [{ x: -2, y: 8, name: '泉', desc: 'long description '.repeat(200),
+                    exits: [{ name: 'stairs', aliases: ['up'], coord: ['Tower', 4, 5, 2] as [string, number, number, number] }] }],
+                legend: [{ symbol: '~', desc: 'water', coord: null, show: true }] },
+            originX: -3, originY: 6, drawOverlay: true, settings: undefined,
+        };
+        const file = new File([AnsiExporter.export(state, context)], 'forest.ans');
+        const input = document.querySelector<HTMLInputElement>('#ansi-upload')!;
+        Object.defineProperty(input, 'files', { value: [file] });
+        input.dispatchEvent(new Event('change'));
+        await vi.waitFor(() => expect(document.querySelector('#toggle-overlay')?.getAttribute('aria-pressed')).toBe('true'));
+        const download = vi.spyOn(AnsiExporter, 'download').mockImplementation(() => {});
+        document.getElementById('btn-export')!.click();
+        const [restored, , saved] = download.mock.calls[0];
+        expect(saved).toMatchObject({ ...context, settings: expect.any(Object) });
+        expect(restored.layers).toEqual(state.layers);
+        expect(restored.activeLayerIndex).toBe(1);
+        expect(restored.serverBounds).toEqual(state.serverBounds);
     });
 
     it('grows the view past storage and scrolls the grid into view', async () => {

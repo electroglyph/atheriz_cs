@@ -42,6 +42,13 @@ export class CharPalette {
         this.render();
     }
 
+    public replaceCustomChars(chars: string[]): void {
+        const custom = this.groups.find(group => group.name === 'Custom');
+        if (!custom) return;
+        custom.chars = [...new Set(chars.filter(char => typeof char === 'string' && char.length > 0))].slice(0, MAX_CUSTOM_CHARS);
+        this.reRender();
+    }
+
     public addCustomChars(chars: string[]): void {
         const customGroup = this.groups.find((group) => group.name === 'Custom');
         if (!customGroup) return;

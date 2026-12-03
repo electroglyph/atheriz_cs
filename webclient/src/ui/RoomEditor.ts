@@ -78,6 +78,10 @@ export class RoomEditor {
         this.openPicker = openPicker ?? ((initial) => ColorPickerModal.getInstance().open(initial));
     }
 
+    public snapshotRooms(): MapRoom[] {
+        return structuredClone(this.rooms);
+    }
+
     public setRooms(rooms: MapRoom[]): void {
         // Blank drafts (added via Add, never committed) are panel-local:
         // stash them per room so a host replace (e.g. after a commit)
@@ -106,6 +110,7 @@ export class RoomEditor {
         }
         if (this.selectedKey !== null && !this.rooms.some((r) => RoomEditor.keyOf(r) === this.selectedKey)) {
             this.selectedKey = null;
+            this.colorKey = null;
         }
         this.render();
     }
@@ -215,7 +220,7 @@ export class RoomEditor {
             // present so normal typing never jumps the cursor.
             const clean = stripAnsi(nameInput.value);
             if (clean !== nameInput.value) nameInput.value = clean;
-            room.name = clean;
+            room.name = wrapLegendSymbol(clean, this.nameFg, this.nameBg);
             this.updateFieldPreview('name');
         });
         this.container.appendChild(nameInput);
@@ -236,7 +241,7 @@ export class RoomEditor {
         descInput.addEventListener('input', () => {
             const clean = stripAnsi(descInput.value);
             if (clean !== descInput.value) descInput.value = clean;
-            room.desc = clean;
+            room.desc = wrapLegendSymbol(clean, this.descFg, this.descBg);
             this.updateFieldPreview('desc');
         });
         this.container.appendChild(descInput);
@@ -336,6 +341,8 @@ export class RoomEditor {
             this.descFg = fg;
             this.descBg = bg;
         }
+        const room = this.selected;
+        if (room) room[field] = wrapLegendSymbol(stripAnsi(room[field] ?? ''), fg, bg);
     }
 
     private renderFieldTools(field: 'name' | 'desc'): HTMLElement {

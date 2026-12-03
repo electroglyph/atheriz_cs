@@ -175,13 +175,13 @@ describe('ansi export background handling for sparse layers', () => {
         expect(out).toContain('X');
     });
 
-    it('preserves cursor jumps for sparse overlay', () => {
+    it('places a sparse overlay at its canvas coordinates', async () => {
         const state = new CanvasState(5, 5);
         state.addLayer('Overlay', false);
         state.activeLayerIndex = 1;
         state.setCell(4, 4, { char: 'Z', fg: [10, 20, 30], bg: [-1, -1, -1] });
         const out = AnsiExporter.export(state);
-        expect(out).toContain('\x1b[5;5H');
+        expect((await parseAnsiToCells(out, 5, 5))[24].char).toBe('Z');
         expect(out).toContain('Z');
     });
 });

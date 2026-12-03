@@ -3,6 +3,11 @@
 Webclient (`webclient/`) release notes, split out from the engine `CHANGELOG.md`
 2026-09-25. Versioning follows `webclient/package.json`.
 
+## [1.13.0] - 2026-12-02
+
+- ANSI map files preserve editable layers, rooms, exits, the legend, and off-grid artwork while displaying the visible map in a terminal.
+- Load ANSI reopens the map locally with its coordinates and editor settings. Earlier layered exports and plain ANSI artwork still load.
+
 ## [1.12.6] - 2026-12-02
 
 - Rounded, double, and heavy lines use matching corners and strokes throughout. Sloped strokes use connected steps to preserve the selected style.

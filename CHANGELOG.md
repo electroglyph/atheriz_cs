@@ -4,6 +4,12 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.55.0.0] - 2026-12-02
+
+### Webclient
+
+- Bundled webclient 1.13.0 adds full map editor round-tripping to ANSI files. Terminals display the visible map.
+
 ## [0.54.0.9] - 2026-12-02
 
 ### Webclient

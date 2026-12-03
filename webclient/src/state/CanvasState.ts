@@ -1,7 +1,7 @@
 import { Cell, CellOverlay, Layer, ServerBounds, ViewportGrowth } from '../types';
 import { parseCellKey } from '../utils/cellKeys';
 
-function cloneCell(cell: Cell): Cell {
+export function cloneCell(cell: Cell): Cell {
     return {
         char: cell.char,
         fg: [...cell.fg] as [number, number, number],
