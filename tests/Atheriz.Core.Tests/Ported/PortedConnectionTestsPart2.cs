@@ -353,42 +353,34 @@ public class PortedConnectionTestsPart2
         Assert.Single(c2.Sent); Assert.Contains("hello", c2.Sent[0].Args[0]?.ToString());
         mgr.Atp.Stop(wait:false);
     }
-    [Fact] public void HandleCommandMalformedLongRawThrottled()
+    [Fact]
+    public void HandleCommandMalformedLongRawThrottled()
     {
         using var env = GlobalTestEnv.Enter();
-        var mgr = MakeMgr();
-        var c = new TestConnection(); c.ClientHost="1.2.3.4";
-        var longRaw = new string('x', 200) + "{ bad json";
-        // Clear malformed state via reflection (the per-manager holder owns the host map now)
-        var logField = typeof(ConnectionManager).GetField("_malformedLog", System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!;
-        var log = logField.GetValue(mgr)!;
-        var lastField = typeof(ThrottledLog).GetField("_last", System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!;
-        var lastDict = (System.Collections.IDictionary)lastField.GetValue(log)!;
-        lastDict.Clear();
-        using var cap = new CaptureAtherizLog();
-        mgr.HandleCommand(c, longRaw);
-        Thread.Sleep(100);
-        var log1 = cap.Read();
-        // Original: assert mock_log.warning.called and len(str(mock_log.warning.call_args)) < 500
-        Assert.True(log1.Length > 0, "expected warning for malformed long raw");
-        Assert.True(log1.Length < 500, $"call_msg length {log1.Length} >=500, log={log1}");
-        var summarizeMethod = typeof(ConnectionManager).GetMethod("SummarizeRaw", System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static)!;
-        var summarized = (string)summarizeMethod.Invoke(null, new object[]{longRaw, 80})!;
-        Assert.True(summarized.Length <= 85, $"summarized length {summarized.Length} >85, val={summarized}");
-        // Second call throttled: mock_log.warning.assert_not_called and summarized2 == summarized and _should_log_malformed false
-        var lenBefore = log1.Length;
-        mgr.HandleCommand(c, longRaw);
-        Thread.Sleep(100);
-        var log2 = cap.Read();
-        // No new warning should have been added (throttled)
-        Assert.Equal(lenBefore, log2.Length);
-        var summarized2 = (string)summarizeMethod.Invoke(null, new object[]{longRaw, 80})!;
-        Assert.Equal(summarized, summarized2);
-        var shouldLogMethod = typeof(ConnectionManager).GetMethod("ShouldLogMalformed", System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!;
-        var should = (bool)shouldLogMethod.Invoke(mgr, new object[]{"1.2.3.4"})!;
-        Assert.False(should);
-        mgr.Atp.Stop(wait:false);
+        var manager = MakeMgr();
+        using var pool = manager.Atp;
+        var connection = new TestConnection { ClientHost = "192.0.2.10" };
+        string prefix = new('x', 80);
+        const string omitted = " omitted suffix";
+        string raw = prefix + new string('y', 120) + omitted;
+        using var capture = new CaptureAtherizLog(includeUnrelatedThreads: false);
+
+        manager.HandleCommand(connection, raw);
+
+        string firstWarning = Assert.Single(DecodeWarnings());
+        Assert.Contains(JsonSerializer.Serialize(prefix), firstWarning);
+        Assert.DoesNotContain(omitted, firstWarning);
+        Assert.True(firstWarning.Length < 500, firstWarning);
+
+        manager.HandleCommand(connection, raw);
+
+        Assert.Single(DecodeWarnings());
+
+        IEnumerable<string> DecodeWarnings() => capture.Read().Split(Environment.NewLine)
+            .Where(line => line.StartsWith("WARNING:", StringComparison.Ordinal)
+                && line.Contains($"JSON from {connection.ClientHost} (", StringComparison.Ordinal));
     }
+
     [Fact] public void ManagerDisconnectHasReverseMap()
     {
         using var env = GlobalTestEnv.Enter();

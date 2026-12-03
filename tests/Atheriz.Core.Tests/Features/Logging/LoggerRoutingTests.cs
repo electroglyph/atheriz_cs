@@ -13,6 +13,24 @@ namespace Atheriz.Core.Tests.Features.Logging;
 public class LoggerRoutingTests
 {
     [Fact]
+    public async Task ScopedCaptureExcludesLogsFromOutsideTheTestFlow()
+    {
+        using var capture = new CaptureAtherizLog(includeUnrelatedThreads: false);
+        string capturedMessage = Guid.NewGuid().ToString();
+        string unrelatedMessage = Guid.NewGuid().ToString();
+        Task unrelatedLog;
+        using (ExecutionContext.SuppressFlow())
+            unrelatedLog = Task.Run(() => AtherizLogger.LogWarning(unrelatedMessage));
+
+        await Task.Run(() => AtherizLogger.LogWarning(capturedMessage));
+        await unrelatedLog.WaitAsync(TimeSpan.FromSeconds(5));
+
+        string log = capture.Read();
+        Assert.Contains(capturedMessage, log);
+        Assert.DoesNotContain(unrelatedMessage, log);
+    }
+
+    [Fact]
     public void SubmitAfterStop_RoutesThroughLogger()
     {
         using var cap = new CaptureAtherizLog();

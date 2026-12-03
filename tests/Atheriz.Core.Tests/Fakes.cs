@@ -46,7 +46,6 @@ public class TestConnection : BaseConnection
 }
 
 // Port of atheriz/tests/conftest.py:515 capture_atheriz_log + helper
-// Fixed to use lock + AsyncLocal routing to avoid process-global race.
 public sealed class CaptureAtherizLog : IDisposable
 {
     // Semaphore (not Monitor): capture is used across awaits, and Monitor is
@@ -62,19 +61,19 @@ public sealed class CaptureAtherizLog : IDisposable
         public override System.Text.Encoding Encoding => _fallback.Encoding;
         public override void Write(string? value)
         {
-            var w = _asyncWriter.Value ?? _globalWriter;
+            var w = _asyncWriter.Value ?? Volatile.Read(ref _globalWriter);
             if (w is not null) { lock (w) w.Write(value); return; }
             _fallback.Write(value);
         }
         public override void WriteLine(string? value)
         {
-            var w = _asyncWriter.Value ?? _globalWriter;
+            var w = _asyncWriter.Value ?? Volatile.Read(ref _globalWriter);
             if (w is not null) { lock (w) w.WriteLine(value); return; }
             _fallback.WriteLine(value);
         }
         public override void Write(char value)
         {
-            var w = _asyncWriter.Value ?? _globalWriter;
+            var w = _asyncWriter.Value ?? Volatile.Read(ref _globalWriter);
             if (w is not null) { lock (w) w.Write(value); return; }
             _fallback.Write(value);
         }
@@ -87,23 +86,20 @@ public sealed class CaptureAtherizLog : IDisposable
     private readonly StringWriter _writer;
     private bool _locked;
 
-    public CaptureAtherizLog()
+    public CaptureAtherizLog(bool includeUnrelatedThreads = true)
     {
         _captureLock.Wait();
         _locked = true;
         _writer = new StringWriter();
         _asyncWriter.Value = _writer;
-        _globalWriter = _writer;
+        // Some integration tests capture server workers created outside their
+        // execution context. Synchronous callers can isolate their own output.
+        Volatile.Write(ref _globalWriter, includeUnrelatedThreads ? _writer : null);
         if (_routingInstalled is null)
         {
             _origError = Console.Error;
             _routingInstalled = new RoutingWriter(_origError);
             Console.SetError(_routingInstalled);
-        }
-        else
-        {
-            // Ensure routing installed still points to our writer via _globalWriter
-            // No need to reinstall; RoutingWriter already checks _globalWriter
         }
     }
 
@@ -116,7 +112,7 @@ public sealed class CaptureAtherizLog : IDisposable
     public void Dispose()
     {
         _asyncWriter.Value = null;
-        if (_globalWriter == _writer) _globalWriter = null;
+        if (Volatile.Read(ref _globalWriter) == _writer) Volatile.Write(ref _globalWriter, null);
         if (_locked) { _locked = false; try { _captureLock.Release(); } catch { } }
         // Do not dispose immediately if other thread may still write; keep for read but dispose on next capture
         // Keep writer alive for a moment; dispose after lock released
