@@ -3,6 +3,10 @@
 Webclient (`webclient/`) release notes, split out from the engine `CHANGELOG.md`
 2026-09-25. Versioning follows `webclient/package.json`.
 
+## [1.13.3] - 2026-12-03
+
+- Clear the map terminal when the server connection opens.
+
 ## [1.13.2] - 2026-12-03
 
 - Switching to Gradient keeps the current tile selection. The preview and final edit use the selection from the start of the drag.

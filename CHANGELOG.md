@@ -4,6 +4,12 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.58.0.2] - 2026-12-03
+
+### Webclient
+
+- Clear the map terminal when the server connection opens.
+
 ## [0.58.0.1] - 2026-12-03
 
 ### Webclient

@@ -138,6 +138,8 @@ const connection = new WebSocketConnection({
             if (autosaveSetting) saveTerminalHistory();
         }
         if (state === 'open') {
+            disconnectedMap = null;
+            clearMapTerminal();
             write('\n======== Connected.\n');
             fitAndReportSize();
             connection.send('screenreader', [screenReaderEnabled]);
@@ -197,7 +199,7 @@ function resetSessionState(): void {
     censorInput = true;
     prompt = '';
     promptPrinted = false;
-    // Keep the last frame available for resize until the new session sends its map.
+    // Keep the last frame available for resize while disconnected.
     disconnectedMap = mapPayload ?? disconnectedMap;
     mapPayload = null;
     pendingBackground = undefined;
@@ -797,12 +799,16 @@ function safeSet(key: string, value: string): void {
     }
 }
 
-function renderMap(): void {
-    const frame = mapPayload ?? disconnectedMap;
-    if (!mapEnabled || !frame) return;
+function clearMapTerminal(): void {
     right.scrollToBottom();
     right.write(MAP_CLEAR_SEQUENCE);
     recorder.output('r', MAP_CLEAR_SEQUENCE);
+}
+
+function renderMap(): void {
+    const frame = mapPayload ?? disconnectedMap;
+    if (!mapEnabled || !frame) return;
+    clearMapTerminal();
     const output = renderMapText(frame, right.cols, right.rows);
     right.write(output);
     recorder.output('r', output);

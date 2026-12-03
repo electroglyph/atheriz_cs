@@ -164,16 +164,22 @@ describe('webclient/main.ts regression wiring (source pins)', () => {
   const resetStart = main.indexOf('function resetSessionState');
   const resetFn = main.slice(resetStart, main.indexOf('\n}', resetStart));
 
-  it('resetSessionState keeps the last map visible across reconnects', () => {
+  it('resetSessionState keeps the last map visible while disconnected', () => {
     expect(resetStart).toBeGreaterThan(-1);
     expect(resetFn).toContain('writer.clear();');
     expect(resetFn).toContain('audio?.pause();');
     expect(resetFn).toContain('recorder');
-    expect(resetFn).not.toContain('right.write(MAP_CLEAR_SEQUENCE);');
+    expect(resetFn).not.toContain('clearMapTerminal');
     expect(resetFn).toContain('disconnectedMap = mapPayload ?? disconnectedMap;');
     expect(resetFn).toContain('pendingBackground = undefined;');
     expect(resetFn).not.toContain('mapWanted = false;');
     expect(resetFn).not.toContain('setMapVisibility(false);');
+  });
+
+  it('clears the disconnected map before the new connection can redraw the terminal', () => {
+    const openStart = main.indexOf("if (state === 'open') {");
+    const open = main.slice(openStart, main.indexOf('\n        }', openStart));
+    expect(open).toMatch(/disconnectedMap = null;\s+clearMapTerminal\(\);[\s\S]*fitAndReportSize\(\)/);
   });
 
   it('screenreader handler ignores non-boolean args', () => {
