@@ -18,6 +18,10 @@ Pass `--no-clean` to keep files the stage would otherwise remove. See the [termi
 
 Install Git and use `npm ci` to set up the webclient. Installation and the webclient build, dev, and test commands check the latest commit on the [xterm.js overlay branch](https://github.com/electroglyph/xterm.js/tree/overlay). The browser terminal, headless terminal, and four add-ons are built together from that commit and reused until the branch changes. These commands need network access to check the branch.
 
+## Chafa
+
+The image and text tools use the prebuilt npm archive in `vendor/`. It was packed from the `chafa-wasm` update branch with Chafa 1.18.3. To update it, build WebAssembly and the TypeScript declarations in `chafa-wasm`, run `npm pack`, and install the new archive from `vendor/` to refresh the dependency and lockfile.
+
 ## Changelog
 
 See [CHANGELOG.md](CHANGELOG.md) for release notes.

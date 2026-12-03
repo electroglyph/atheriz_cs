@@ -12,6 +12,15 @@ function webclientVersion(): string {
 }
 
 export default defineConfig({
+  plugins: [{
+    name: 'chafa-wasm',
+    apply: 'build',
+    buildStart() {
+      // Deployment also serves an unversioned WASM URL alongside Vite's hashed asset.
+      const wasm = new URL('chafa.wasm', import.meta.resolve('chafa-wasm'));
+      this.emitFile({ type: 'asset', fileName: 'chafa.wasm', source: fs.readFileSync(wasm) });
+    },
+  }],
   // Both pages are mounted below the AtheriZ static root. Shared absolute
   // assets keep /webclient/ and /atheriz_draw/ compatible with one build.
   // Assets are served via FastAPI's /static mount, so base must be /static/.

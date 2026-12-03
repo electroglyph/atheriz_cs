@@ -39,6 +39,6 @@
     "vitest": "^4.1.10"
   },
   "dependencies": {
-    "chafa-wasm": "^0.3.3"
+    "chafa-wasm": "file:vendor/chafa-wasm-0.3.3-chafa-1.18.3.tgz"
   }
 }

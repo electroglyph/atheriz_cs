@@ -5,6 +5,7 @@ Webclient (`webclient/`) release notes, split out from the engine `CHANGELOG.md`
 
 ## [1.13.0] - 2026-12-02
 
+- Image and text import use a prebuilt WebAssembly package with Chafa 1.18.3.
 - ANSI map files preserve editable layers, rooms, exits, the legend, and off-grid artwork while displaying the visible map in a terminal.
 - Load ANSI reopens the map locally with its coordinates and editor settings. Earlier layered exports and plain ANSI artwork still load.
 

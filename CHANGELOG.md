@@ -4,6 +4,12 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.56.0.0] - 2026-12-02
+
+### Webclient
+
+- Image and text import use a prebuilt WebAssembly package with Chafa 1.18.3.
+
 ## [0.55.0.0] - 2026-12-02
 
 ### Webclient

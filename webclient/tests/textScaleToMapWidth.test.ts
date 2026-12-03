@@ -70,3 +70,13 @@ describe('rendered text honors the requested character size (real font + real ch
     expect(nonBlankFraction(result!.cells)).toBeGreaterThan(0.1);
   }, 60000);
 });
+
+it('rejects an invalid symbol selector during text import', async () => {
+  await expect(renderTextToAnsiLayer(
+    'hello',
+    { cols: 60, rows: 18 },
+    { ...DEFAULT_CHAFA_OPTIONS, symbols: 'invalid-selector' },
+    helloCanvas(),
+    CELL,
+  )).rejects.toThrow('Invalid symbol selector');
+});
