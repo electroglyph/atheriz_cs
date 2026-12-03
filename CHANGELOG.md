@@ -4,6 +4,12 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.57.0.1] - 2026-12-03
+
+### Webclient
+
+- Automatic webclient deployment removes obsolete bundles from the game's generated assets directory.
+
 ## [0.57.0.0] - 2026-12-02
 
 ### Scripts and movement

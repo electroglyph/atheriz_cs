@@ -36,6 +36,46 @@ public class WebclientBuilderTests
         return gameDir;
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EnsureWebclientDeployed_PreviousBundle_RemovesObsoleteAssets(bool entriesMatch)
+    {
+        var root = StageWebclientRoot("wcb_prune_", withDist: true);
+        var gameDir = StageGameWeb("wcb_prune_game_");
+        var gameWeb = Path.Combine(gameDir, "web");
+        var staticRoot = Path.Combine(gameWeb, "static");
+        var dist = Path.Combine(root, "webclient", "dist");
+        var gameAssets = Path.Combine(staticRoot, "assets");
+        var obsolete = Path.Combine(gameAssets, "draw-previous.js");
+        var current = Path.Combine(gameAssets, "webclient-abc123.js");
+        var custom = Path.Combine(staticRoot, "custom.css");
+        try
+        {
+            File.WriteAllText(Path.Combine(dist, "assets", "serverlog-abc123.js"), "export {};");
+            Assert.True((await WebclientBuilder.EnsureWebclientDeployedAsync(root, gameWeb)).Ok);
+            File.WriteAllText(obsolete, "export {};");
+            File.WriteAllText(custom, "body {}");
+            if (!entriesMatch)
+                File.WriteAllText(Path.Combine(staticRoot, "atheriz_draw", "index.html"), "<script src='/static/assets/draw-previous.js'></script>");
+
+            var result = await WebclientBuilder.EnsureWebclientDeployedAsync(root, gameWeb);
+
+            Assert.True(result.Ok, result.Message);
+            Assert.True(result.WasDeployed);
+            Assert.False(File.Exists(obsolete));
+            Assert.True(File.Exists(current));
+            Assert.True(File.Exists(Path.Combine(gameAssets, "serverlog.js")));
+            Assert.True(File.Exists(custom));
+            Assert.False((await WebclientBuilder.EnsureWebclientDeployedAsync(root, gameWeb)).WasDeployed);
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+            Directory.Delete(gameDir, true);
+        }
+    }
+
     [Fact]
     public void DistIsStale_MissingBundle_IsStale()
     {

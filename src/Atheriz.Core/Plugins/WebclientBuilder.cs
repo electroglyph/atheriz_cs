@@ -229,6 +229,7 @@ public static class WebclientBuilder
         var distRoot = Path.Combine(webclientRoot, "dist");
         var assets = Path.Combine(distRoot, "assets");
         var staticRoot = Path.Combine(gameWebRoot, "static");
+        var gameAssets = Path.Combine(staticRoot, "assets");
         try
         {
             if (!Directory.Exists(assets) || DistEntries.Any(entry => !File.Exists(Path.Combine(distRoot, entry))))
@@ -240,7 +241,8 @@ public static class WebclientBuilder
             if (!built.WasBuilt && EntryMatches(distRoot, "index.html", staticRoot, Path.Combine("atheriz_draw", "index.html"))
                 && EntryMatches(distRoot, DistEntries[1], staticRoot, DistEntries[1])
                 && Directory.EnumerateFiles(assets, "*", SearchOption.AllDirectories).All(file =>
-                    File.Exists(Path.Combine(staticRoot, "assets", Path.GetRelativePath(assets, file)))))
+                    File.Exists(Path.Combine(gameAssets, Path.GetRelativePath(assets, file))))
+                && !ObsoleteAssets(assets, gameAssets).Any())
                 return built;
             StageBundles(distRoot, Path.Combine(webclientRoot, "fonts"), staticRoot);
         }
@@ -287,7 +289,9 @@ public static class WebclientBuilder
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(distRoot);
         ArgumentException.ThrowIfNullOrWhiteSpace(staticRoot);
-        CopyTree(Path.Combine(distRoot, "assets"), Path.Combine(staticRoot, "assets"));
+        var assets = Path.Combine(distRoot, "assets");
+        var gameAssets = Path.Combine(staticRoot, "assets");
+        CopyTree(assets, gameAssets);
         if (fontsDir is not null && Directory.Exists(fontsDir))
             CopyTree(fontsDir, Path.Combine(staticRoot, "fonts"));
         ReplaceEntry(
@@ -296,9 +300,9 @@ public static class WebclientBuilder
         ReplaceEntry(
             Path.Combine(distRoot, "index.html"),
             Path.Combine(staticRoot, "atheriz_draw", "index.html"));
-        var serverlog = Directory.GetFiles(Path.Combine(distRoot, "assets"), "serverlog-*.js").Order().ToArray();
+        var serverlog = Directory.GetFiles(assets, "serverlog-*.js").Order().ToArray();
         if (serverlog.Length > 0)
-            CopyFile(serverlog[0], Path.Combine(staticRoot, "assets", "serverlog.js"));
+            CopyFile(serverlog[0], Path.Combine(gameAssets, "serverlog.js"));
         var chafaSrc = Path.Combine(distRoot, "chafa.wasm");
         if (File.Exists(chafaSrc))
         {
@@ -306,13 +310,38 @@ public static class WebclientBuilder
         }
         else if (!File.Exists(Path.Combine(staticRoot, "chafa.wasm")))
         {
-            var candidates = Directory.GetFiles(Path.Combine(distRoot, "assets"), "chafa*.wasm").Order().ToArray();
+            var candidates = Directory.GetFiles(assets, "chafa*.wasm").Order().ToArray();
             if (candidates.Length > 0)
                 CopyFile(candidates[0], Path.Combine(staticRoot, "chafa.wasm"));
         }
         var gfontsSrc = Path.Combine(distRoot, "gfonts");
         if (Directory.Exists(gfontsSrc))
             CopyTree(gfontsSrc, Path.Combine(staticRoot, "gfonts"));
+
+        // Remove old bundles after publishing the entry pages that point to the new ones.
+        foreach (var file in ObsoleteAssets(assets, gameAssets))
+            File.Delete(file);
+    }
+
+    private static IEnumerable<string> ObsoleteAssets(string assets, string gameAssets)
+    {
+        var directory = new DirectoryInfo(gameAssets);
+        if (!directory.Exists || directory.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            return [];
+
+        var options = new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            AttributesToSkip = FileAttributes.ReparsePoint,
+            IgnoreInaccessible = false,
+        };
+        return Directory.EnumerateFiles(gameAssets, "*", options)
+            .Where(file =>
+            {
+                var relativePath = Path.GetRelativePath(gameAssets, file);
+                return !relativePath.Equals("serverlog.js", StringComparison.OrdinalIgnoreCase)
+                    && !File.Exists(Path.Combine(assets, relativePath));
+            });
     }
 
     private static void ReplaceEntry(string source, string destination)
