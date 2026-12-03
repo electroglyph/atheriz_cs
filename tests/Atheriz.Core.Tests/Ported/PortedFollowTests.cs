@@ -164,24 +164,14 @@ public class PortedFollowTests
     }
 
     [Fact]
-    public void FollowScript_EveryPostMove_PopsItsPartner()
+    public void MovingLeaderToNowhereLeavesFollowersInPlace()
     {
-        // Every pre-move pushes exactly one entry, so every post-move must pop
-        // exactly one — including failed moves (null destination) and
-        // follower-less moves (script teardown). Otherwise entries leak and
-        // later moves pop stale rooms.
         using var env = GlobalTestEnv.Enter();
-        var tup = SetupTestNodes("followstack");
-        var leader = MakePc("Leader", tup.n1);
-        var fs = new FollowScript();
-        fs.InstallHooks(leader);
-        // failed move: null destination still pops the pre-move push
-        fs.at_pre_move(null);
-        fs.at_post_move(null);
-        Assert.Null(fs.OldLoc);
-        // follower-less move: teardown path still pops the pre-move push
-        fs.at_pre_move(tup.n2);
-        fs.at_post_move(tup.n2);
-        Assert.Null(fs.OldLoc);
+        var (origin, _, _) = SetupTestNodes("followNowhere");
+        var leader = MakePc("Leader", origin);
+        var follower = MakePc("Follower", origin);
+        new FollowCommand().Run(follower, new FollowCommand().Parser!.ParseArgs(["Leader"]));
+        Assert.True(leader.MoveToNowhere());
+        Assert.Same(origin, follower.ResolveLocationObject());
     }
 }

@@ -17,10 +17,12 @@ public sealed partial class HookBinding
         object?[] defaults,
         Func<object?[], object?> invoker,
         string? displayName,
-        string? failureMessage)
+        string? failureMessage, Type[] parameters, Type returnType)
     {
         Name = name;
         Hook = hook;
+        Parameters = parameters;
+        ReturnType = returnType;
         Kind = kind;
         RequiredCount = requiredCount;
         ParameterCount = parameterCount;
@@ -32,6 +34,9 @@ public sealed partial class HookBinding
 
     private readonly object?[] _defaults;
 
+    internal Type[] Parameters { get; }
+    internal Type ReturnType { get; }
+    internal bool ReturnsVoid => ReturnType == typeof(void);
     internal string Name { get; }
     internal Delegate? Hook { get; }
     internal HookKind Kind { get; }
@@ -61,7 +66,7 @@ public sealed partial class HookBinding
         Delegate hook,
         HookKind kind,
         int requiredCount,
-        int parameterCount,
+        Type[] parameters, Type returnType,
         object?[]? defaults,
         Func<object?[], object?> invoker,
         string? displayName)
@@ -69,6 +74,7 @@ public sealed partial class HookBinding
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(hook);
         ArgumentNullException.ThrowIfNull(invoker);
+        int parameterCount = parameters.Length;
         ArgumentOutOfRangeException.ThrowIfNegative(requiredCount);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(requiredCount, parameterCount);
         var normalizedDefaults = new object?[parameterCount];
@@ -78,7 +84,7 @@ public sealed partial class HookBinding
             Array.Copy(defaults, 0, normalizedDefaults, parameterCount - defaults.Length, defaults.Length);
         }
         return new HookBinding(name, hook, kind, requiredCount, parameterCount,
-            normalizedDefaults, invoker, displayName, null);
+            normalizedDefaults, invoker, displayName, null, parameters, returnType);
     }
 
     /// <summary>
@@ -99,7 +105,7 @@ public sealed partial class HookBinding
         ArgumentOutOfRangeException.ThrowIfNegative(requiredCount);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(requiredCount, parameterCount);
         return new(name, null, kind, requiredCount, parameterCount, new object?[parameterCount],
-            static _ => null, displayName, failureMessage);
+            static _ => null, displayName, failureMessage, [], typeof(void));
     }
 
     internal static HookBinding FromDelegate(string name, Delegate hook)
@@ -107,9 +113,11 @@ public sealed partial class HookBinding
         ArgumentNullException.ThrowIfNull(hook);
         var method = hook.Method;
         var kind = HookKind.None;
-        if (method.IsDefined(typeof(BeforeAttribute), true)) kind |= HookKind.Before;
-        if (method.IsDefined(typeof(AfterAttribute), true)) kind |= HookKind.After;
-        if (method.IsDefined(typeof(ReplaceAttribute), true)) kind |= HookKind.Replace;
+        string key = HookNameExtensions.CanonicalName(name);
+        bool Matches(string? site) => site is null || HookNameExtensions.CanonicalName(site) == key;
+        if (method.GetCustomAttribute<BeforeAttribute>(true) is { } before && Matches(before.Site)) kind |= HookKind.Before;
+        if (method.GetCustomAttribute<AfterAttribute>(true) is { } after && Matches(after.Site)) kind |= HookKind.After;
+        if (method.GetCustomAttribute<ReplaceAttribute>(true) is { } replace && Matches(replace.Site)) kind |= HookKind.Replace;
 
         // Invoke the delegate itself to preserve bound receivers and multicast dispatch.
         var invoke = hook.GetType().GetMethod("Invoke")!;
@@ -127,6 +135,7 @@ public sealed partial class HookBinding
             required--;
         }
         return new(name, hook, kind, required, parameters.Length, defaults,
-            args => invoke.Invoke(hook, BindingFlags.DoNotWrapExceptions, null, args, null), method.ToString(), null);
+            args => invoke.Invoke(hook, BindingFlags.DoNotWrapExceptions, null, args, null), method.ToString(), null,
+            [.. parameters.Select(p => p.ParameterType)], invoke.ReturnType);
     }
 }

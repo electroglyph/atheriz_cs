@@ -8,13 +8,12 @@ Hook sites fire at fixed points (move, look, delete, say). `AtObjectLeave` fires
 
 ```csharp
 // Greet anyone entering Town Square. Installed on the room: the site calls
-// back with (source, fromExit), so the room is implicit, not an argument.
+// back with the previous location and exit. The destination is square.
 square.InstallHook(HookName.AtObjectReceive, HookBinding.Before("at_object_receive", (Action<GameObject?, string?>)GreetOnEnter));
 
 void GreetOnEnter(GameObject? source, string? fromExit)
 {
-    square.MsgContents($"The fountain splashes as {source?.Name} arrives.");
-    source?.Msg("The fountain splashes a greeting.");
+    square.MsgContents("The fountain splashes a greeting.");
 }
 ```
 
@@ -179,7 +178,7 @@ bool had = square.HasHook(HookName.AtObjectReceive);
 Town Square
 ```
 
-A handler declaring the wrong number of arguments is refused at install (logged and skipped), not at fire time. Bool-returning sites honor replacement results where the site allows refusal (delete, pre-move); handlers are partitioned per object — one object's handlers never leak into another's. Game-defined custom hooks bypass install-time validation: name them with a plain string and define their own shapes.
+Give a marked script method a descriptive name and specify its site with a constant such as `[After(HookNames.AtPostMove)]`. Each built-in hook declares its argument and result types in `HookNames`. The build reports ATH001 on an incompatible marked script method. Direct delegate registration checks the same signatures at installation. A before-handler observes the arguments. The first replacement that accepts the call’s argument count supplies the operation’s result and skips the other phases. An after-handler may accept the current result as its final argument on value-returning sites. Returning void observes the result; returning a value transforms it for the next handler. Notification handlers receive the event arguments only. Bool-returning sites honor replacement results where the site allows refusal (delete, pre-move); handlers are partitioned per object — one object's handlers never leak into another's. Game-defined custom hooks bypass install-time validation: name them with a plain string and define their own shapes.
 
 An `At*` override must call `base` (or `Hookable`) or installed script hooks on that site never fire. `AtMsgReceive`/`AtMsgSend` are not virtual at all — message receive/send is customized with hooks, never overrides.
 
@@ -187,19 +186,19 @@ Script classes with marked hook methods, and any classes containing them, must b
 
 ## 7. Example: a follower (FollowScript)
 
-Following is leader-side state, not a pet object: `follow <target>` records your id in the leader's follower set and installs one parameterless `FollowScript` on the leader, which moves every follower along on post-move. `FollowScript` is sealed — custom trailing behavior is a separate `Script` subclass on the leader using the same `[After] at_post_move` hook shape, reading `Child` (the leader it is installed on):
+Following is leader-side state, not a pet object: `follow <target>` records your id in the leader's follower set and installs one parameterless `FollowScript` on the leader, which moves every follower along on post-move. `FollowScript` is sealed — custom trailing behavior is a separate `Script` subclass on the leader using the same post-move hook, reading `Child` (the leader it is installed on):
 
 ```csharp
 // Installed on the leader alongside FollowScript. Child is the leader;
 // FollowersSnapshot holds the follower ids that move along after it.
 public sealed partial class GuardDogAnnounce : Script
 {
-    [After]
-    public void at_post_move(GameObject? destination, string? toExit = null)
+    [After(HookNames.AtPostMove)]
+    private void AnnounceDog(MoveDetails move)
     {
         var leader = Child;
-        if (leader is not null)
-            leader.ResolveLocationObject()?.MsgContents($"{leader.Name}'s dog trots after them.");
+        if (!move.Forced && leader is not null)
+            move.Destination?.MsgContents($"{leader.Name}'s dog trots after them.");
     }
 }
 ```
@@ -219,6 +218,8 @@ North Road
 A dusty road leading north out of town.
 A scruffy dog trots after you.
 ```
+
+The post-move hook receives the committed origin and destination (either can be null), the exit and the forced flag. Following skips forced travel, moves to nowhere, and same-location calls. Recompile game libraries and update post-move overrides and script methods to take `MoveDetails`.
 
 ## 8. Deny-by-predicate and pronoun outcomes
 
@@ -378,7 +379,7 @@ Hook-site map (see §1 table for when each fires; the number is the handler argu
 
 | Area | Hooks |
 |---|---|
-| Move | `AtPreMove`(2), `AtPostMove`(2), `AtPreObjectReceive`(2), `AtObjectReceive`(2), `AtPreObjectLeave`(2), `AtObjectLeave`(2) |
+| Move | `AtPreMove`(2), `AtPostMove`(MoveDetails), `AtPreObjectReceive`(2), `AtObjectReceive`(2), `AtPreObjectLeave`(2), `AtObjectLeave`(2) |
 | Speech/hearing | `AtSay`(2, 8), `AtPreSay`(1), `AtHear`(5), `AtPreHear`(5), `AtEmitSound`(4), `AtPreEmitSound`(5), `AtMsgReceive`(3), `AtMsgSend`(3) |
 | Look/desc | `AtLook`(1), `AtDesc`(1), `ReturnAppearance`(1), `AtPreMapRender`(1) |
 | Carry | `AtPreGet`(1), `AtGet`(1), `AtPreDrop`(1), `AtDrop`(1), `AtPrePut`(2), `AtPut`(2), `AtPreGive`(2), `AtGive`(2) |
@@ -398,7 +399,7 @@ Small glossary: a hook *site* is where the engine fires; a *handler* is your fun
 
 `LockTable`/`LockEntry`/`LockPolicies`: named locks per object, declarative policies, deny-by-predicate (false — or a throw, which is swallowed — denies; player-facing text belongs in the verb), restore-on-load (locks persist via DTO and are rebuilt at load).
 
-`HookName`/`HookNames`/`HookMarkers`/`HookRegistry`/`DelegateInvoker`: dispatch fan-out to installed handlers, install-time refusal of wrong-argument-count handlers (a handler declaring the wrong number of arguments for a known site is logged and skipped at install, never mid-game), partition (hooks partitioned per object so one object's handlers never leak into another's); hook sites: receive/leave, move, look/desc, say, delete, tick as tabulated in §1.
+`HookName`/`HookNames`/`HookMarkers`/`HookRegistry`/`DelegateInvoker`: dispatch fan-out to installed handlers, install-time validation of handler arguments and return types, partition (hooks partitioned per object so one object's handlers never leak into another's); hook sites: receive/leave, move, look/desc, say, delete, tick as tabulated in §1.
 
 `GameObjectMessaging.Msg()` + `Hear`: delivery to one target, location-announce fan-out on enter/leave, `MsgContents` unification (single code path for "tell everyone here"), broadcast mapping (channel/world sends reuse the same delivery with a mapping function).
 

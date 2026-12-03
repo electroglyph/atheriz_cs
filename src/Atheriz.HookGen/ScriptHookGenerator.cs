@@ -1,3 +1,4 @@
+using Atheriz.Hooks;
 using System.Linq;
 using System.Text;
 using Microsoft.CodeAnalysis;
@@ -21,6 +22,10 @@ public sealed class ScriptHookGenerator : IIncrementalGenerator
             | SymbolDisplayMiscellaneousOptions.EscapeKeywordIdentifiers
             | SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
 
+    private static readonly DiagnosticDescriptor InvalidSignature = new(
+        "ATH001", "Invalid script hook signature", "Handler '{0}' cannot handle '{1}' ({2}), expected {3}",
+        "Atheriz", DiagnosticSeverity.Warning, isEnabledByDefault: true);
+
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
         var scripts = context.SyntaxProvider.CreateSyntaxProvider(
@@ -35,25 +40,52 @@ public sealed class ScriptHookGenerator : IIncrementalGenerator
             // HookNames is visible in the input compilation. HookName is generated
             // in Core and cannot be read by another incremental generator in the same run.
             var hookNamesType = pair.Right.GetTypeByMetadataName("Atheriz.Core.Objects.HookNames");
-            var known = new HashSet<string>(
-                hookNamesType?.GetMembers().OfType<IFieldSymbol>()
-                    .Where(static field => field.IsConst && field.Type.SpecialType == SpecialType.System_String)
-                    .Select(static field => field.Name) ?? [],
-                StringComparer.Ordinal);
+            var fields = hookNamesType?.GetMembers().OfType<IFieldSymbol>()
+                .Where(static field => field.IsConst && field.ConstantValue is string).ToArray() ?? [];
+            var contracts = fields.SelectMany(field => new[] { field.Name, (string)field.ConstantValue! }
+                .Distinct().Select(name => (name, field))).ToDictionary(pair => pair.name, pair => pair.field);
             foreach (var script in pair.Left.OrderBy(static entry => entry.Order))
             {
-                string source = BuildScript(script, known);
+                var methods = CollectMethods(script.Type, contracts).ToArray();
+                foreach (var hook in methods)
+                    if (hook.Field is { } field)
+                        CheckSignature(spc, (CSharpCompilation)pair.Right, hook, field);
+                string source = BuildScript(script.Type, methods);
                 if (source.Length > 0) spc.AddSource(ScriptSourceHint(script.Type), source);
             }
         });
+    }
+
+    private static void CheckSignature(SourceProductionContext context, CSharpCompilation compilation, HookMethod hook, IFieldSymbol field)
+    {
+        var attribute = field.GetAttributes().Single(a => a.AttributeClass?.Name == "HookArgsAttribute");
+        var delegates = attribute.ConstructorArguments[0].Values.Select(value => (INamedTypeSymbol)value.Value!).ToArray();
+        var shapes = delegates.Select(type =>
+        {
+            var invoke = type.DelegateInvokeMethod!;
+            return new HookSignature<ITypeSymbol>([.. invoke.Parameters.Select(p => p.Type)], invoke.ReturnType, !invoke.ReturnsVoid);
+        });
+        var method = hook.Method;
+        bool valid = CanBind(method) && HookSignature<ITypeSymbol>.Accepts(shapes,
+            [.. method.Parameters.Select(p => p.Type)], RequiredCount(method), method.ReturnType, method.ReturnsVoid,
+            hook.Kind.HasFlag(HookKindValue.Before), hook.Kind.HasFlag(HookKindValue.After),
+            hook.Kind.HasFlag(HookKindValue.Replace), (source, target) =>
+            {
+                var conversion = compilation.ClassifyConversion(source, target);
+                return conversion.IsIdentity || conversion.IsBoxing || conversion.IsImplicit && conversion.IsReference
+                    || target is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable
+                        && SymbolEqualityComparer.Default.Equals(source, nullable.TypeArguments[0]);
+            });
+        if (!valid)
+            context.ReportDiagnostic(Diagnostic.Create(InvalidSignature, method.Locations.FirstOrDefault(),
+                method.ToDisplayString(), field.ConstantValue, hook.Kind, string.Join(" or ", delegates.Select(type => type.ToDisplayString()))));
     }
 
     private static ScriptEntry? ToScript(GeneratorSyntaxContext context)
     {
         if (context.SemanticModel.GetDeclaredSymbol(context.Node) is not INamedTypeSymbol type) return null;
         if (!DerivesFromScript(type)) return null;
-        var methods = CollectMethods(type).ToArray();
-        return methods.Length == 0 ? null : new ScriptEntry(type, methods, context.Node.SpanStart);
+        return new ScriptEntry(type, context.Node.SpanStart);
     }
 
     private static bool DerivesFromScript(INamedTypeSymbol type)
@@ -63,7 +95,7 @@ public sealed class ScriptHookGenerator : IIncrementalGenerator
         return false;
     }
 
-    private static IEnumerable<HookMethod> CollectMethods(INamedTypeSymbol type)
+    private static IEnumerable<HookMethod> CollectMethods(INamedTypeSymbol type, IReadOnlyDictionary<string, IFieldSymbol> contracts)
     {
         var overridden = new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
         for (INamedTypeSymbol? current = type; current is not null; current = current.BaseType)
@@ -79,62 +111,65 @@ public sealed class ScriptHookGenerator : IIncrementalGenerator
             {
                 if (method.MethodKind != MethodKind.Ordinary || method.IsStatic || overridden.Contains(method)) continue;
                 if (!ReferenceEquals(current, type) && method.DeclaredAccessibility == Accessibility.Private) continue;
-                var kind = KindOf(method);
-                if (kind == HookKindValue.None) continue;
-                yield return new HookMethod(method, kind);
+                var sites = new Dictionary<string, HookKindValue>(StringComparer.Ordinal);
+                foreach (var attribute in method.GetAttributes())
+                {
+                    var kind = MarkerKind(attribute);
+                    if (kind == HookKindValue.None) continue;
+                    var explicitSite = attribute.ConstructorArguments.FirstOrDefault().Value as string;
+                    string site = explicitSite ?? method.Name;
+                    if (contracts.TryGetValue(site, out var field)) site = (string)field.ConstantValue!;
+                    else if (explicitSite is null && !site.StartsWith("at_", StringComparison.OrdinalIgnoreCase)) continue;
+                    sites.TryGetValue(site, out var prior);
+                    sites[site] = prior | kind;
+                }
+                foreach (var site in sites)
+                {
+                    contracts.TryGetValue(site.Key, out var field);
+                    yield return new HookMethod(method, site.Value, site.Key, field);
+                }
             }
         }
     }
 
-    private static HookKindValue KindOf(IMethodSymbol method)
+    private static HookKindValue MarkerKind(AttributeData attribute) => attribute.AttributeClass?.ToDisplayString() switch
     {
-        var kind = HookKindValue.None;
-        foreach (var attribute in method.GetAttributes())
-        {
-            kind |= attribute.AttributeClass?.ToDisplayString() switch
-            {
-                "Atheriz.Core.Objects.BeforeAttribute" => HookKindValue.Before,
-                "Atheriz.Core.Objects.AfterAttribute" => HookKindValue.After,
-                "Atheriz.Core.Objects.ReplaceAttribute" => HookKindValue.Replace,
-                _ => HookKindValue.None,
-            };
-        }
-        return kind;
-    }
+        "Atheriz.Core.Objects.BeforeAttribute" => HookKindValue.Before,
+        "Atheriz.Core.Objects.AfterAttribute" => HookKindValue.After,
+        "Atheriz.Core.Objects.ReplaceAttribute" => HookKindValue.Replace,
+        _ => HookKindValue.None,
+    };
 
-    private static string BuildScript(ScriptEntry script, HashSet<string> knownNames)
+    private static string BuildScript(INamedTypeSymbol type, HookMethod[] methods)
     {
-        var methods = script.Methods.Where(hook =>
-            hook.Method.Name.StartsWith("at_", StringComparison.OrdinalIgnoreCase)
-            || knownNames.Contains(hook.Method.Name)).ToArray();
         if (methods.Length == 0) return string.Empty;
         var sb = new StringBuilder();
         sb.AppendLine("// <auto-generated/>");
         sb.AppendLine("#nullable enable");
         var lines = new List<string> { "    protected override global::System.Collections.Generic.IReadOnlyList<global::Atheriz.Core.Objects.HookBinding> GetHookBindings()", "    {", "        return [" };
         foreach (var method in methods)
-            lines.Add("            " + BuildBinding(method, knownNames) + ",");
+            lines.Add("            " + BuildBinding(method) + ",");
         lines.Add("        ];");
         lines.Add("    }");
-        string declaration = BuildDeclaration(script.Type, string.Join("\n", lines));
-        INamedTypeSymbol? containing = script.Type.ContainingType;
+        string declaration = BuildDeclaration(type, string.Join("\n", lines));
+        INamedTypeSymbol? containing = type.ContainingType;
         while (containing is not null)
         {
             declaration = BuildDeclaration(containing, declaration);
             containing = containing.ContainingType;
         }
-        if (!script.Type.ContainingNamespace.IsGlobalNamespace)
-            declaration = $"namespace {script.Type.ContainingNamespace.ToDisplayString()}\n{{\n{declaration}\n}}";
+        if (!type.ContainingNamespace.IsGlobalNamespace)
+            declaration = $"namespace {type.ContainingNamespace.ToDisplayString()}\n{{\n{declaration}\n}}";
         sb.AppendLine(declaration);
         return sb.ToString();
     }
 
-    private static string BuildBinding(HookMethod hook, HashSet<string> knownNames)
+    private static string BuildBinding(HookMethod hook)
     {
         IMethodSymbol method = hook.Method;
-        string name = method.Name.StartsWith("at_", StringComparison.OrdinalIgnoreCase)
-            ? FormatStringLiteral(method.Name)
-            : knownNames.Contains(method.Name) ? $"global::Atheriz.Core.Objects.HookNames.{method.Name}" : FormatStringLiteral(method.Name);
+        string name = hook.Field is { } field
+            ? $"global::Atheriz.Core.Objects.HookNames.{field.Name}"
+            : FormatStringLiteral(hook.Site);
         string display = $"$\"{{GetType().Name}}.{method.Name}\"";
         int required = RequiredCount(method);
         int count = method.Parameters.Length;
@@ -303,16 +338,17 @@ public sealed class ScriptHookGenerator : IIncrementalGenerator
         Replace = 4,
     }
 
-    private sealed class ScriptEntry(INamedTypeSymbol type, IReadOnlyList<HookMethod> methods, int order)
+    private sealed class ScriptEntry(INamedTypeSymbol type, int order)
     {
         public INamedTypeSymbol Type { get; } = type;
-        public IReadOnlyList<HookMethod> Methods { get; } = methods;
         public int Order { get; } = order;
     }
 
-    private sealed class HookMethod(IMethodSymbol method, HookKindValue kind)
+    private sealed class HookMethod(IMethodSymbol method, HookKindValue kind, string site, IFieldSymbol? field)
     {
         public IMethodSymbol Method { get; } = method;
         public HookKindValue Kind { get; } = kind;
+        public string Site { get; } = site;
+        public IFieldSymbol? Field { get; } = field;
     }
 }

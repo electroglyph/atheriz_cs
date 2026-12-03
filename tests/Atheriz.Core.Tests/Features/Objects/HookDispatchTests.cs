@@ -105,6 +105,56 @@ public class HookDispatchTests
         Assert.Equal(17, obj.Hookable<int>("score", () => throw new InvalidOperationException()));
     }
 
+    [Fact]
+    public void DirectRegistrationRejectsIncompatibleArgumentAndReturnTypes()
+    {
+        var obj = GameObject.Create("speaker");
+        obj.InstallHook(HookName.AtPreSay, HookBinding.Before(HookNames.AtPreSay, (Action<int>)(_ => { })));
+        Assert.False(obj.HasHook(HookName.AtPreSay));
+        [Replace] int WrongResult(string text) => text.Length;
+        obj.InstallHook(HookName.AtPreSay, (Func<string, int>)WrongResult);
+        Assert.False(obj.HasHook(HookName.AtPreSay));
+    }
+
+    [Fact]
+    public void AfterObserverSeesTransformedSpeechAndPreservesIt()
+    {
+        var obj = GameObject.Create("speaker");
+        string? observed = null;
+        obj.InstallHook(HookName.AtPreSay, HookBinding.After(HookNames.AtPreSay,
+            (Func<string, string>)(text => text.ToUpperInvariant())));
+        obj.InstallHook(HookName.AtPreSay, HookBinding.After(HookNames.AtPreSay,
+            (Action<string, string>)((_, result) => observed = result)));
+        string message = obj.AtPreSay("hello");
+        Assert.Equal("HELLO", observed);
+        Assert.Equal(observed, message);
+    }
+
+    [Fact]
+    public void EachBuiltInContractMatchesItsPublicEngineMethod()
+    {
+        foreach (HookName name in Enum.GetValues<HookName>())
+        {
+            var site = typeof(HookNames).GetField(name.ToString())!;
+            var signatures = site.GetCustomAttributes(typeof(HookArgsAttribute), false).Cast<HookArgsAttribute>().Single();
+            foreach (var signature in signatures.Signatures)
+            {
+                var invoke = signature.GetMethod("Invoke")!;
+                var owner = name switch
+                {
+                    HookName.AtPrePuppet => typeof(Account),
+                    HookName.AtInstall => typeof(Script),
+                    HookName.AtServerStart or HookName.AtServerStop or HookName.AtServerReload => typeof(ServerEvents),
+                    _ => typeof(GameObject)
+                };
+                var parameters = invoke.GetParameters().Select(parameter => parameter.ParameterType).ToArray();
+                string method = name == HookName.AtSay && parameters.Length > 2 ? nameof(GameObject.AtSayFull) : name.ToString();
+                var operation = owner.GetMethod(method, parameters);
+                Assert.True(operation?.ReturnType == invoke.ReturnType, $"{owner.Name}.{method} must accept {signature}");
+            }
+        }
+    }
+
     private sealed class TickProbe
     {
         public bool Fired;
@@ -178,7 +228,7 @@ public class HookDispatchTests
     }
 
     [Fact]
-    public void Hookable_MismatchedFirstReplacement_SkipsLaterReplacement()
+    public void HookableRunsFirstReplacementAcceptingTheDispatchedArguments()
     {
         const string name = "at_custom_order";
         var child = new GameObject();
@@ -196,12 +246,8 @@ public class HookDispatchTests
             return "after";
         })));
 
-        Assert.Equal("after", child.Hookable(name, () =>
-        {
-            calls.Add("original");
-            return "result";
-        }));
-        Assert.Equal(["before", "original", "result"], calls);
+        Assert.Equal("later replacement", child.Hookable(name, () => "original"));
+        Assert.Empty(calls);
     }
 
     [Fact]
@@ -211,7 +257,7 @@ public class HookDispatchTests
         var child = new GameObject();
         int calls = 0;
         Func<string> hook = () => $"call {++calls}";
-        var binding = HookBinding.Create(name, hook, HookKind.Before | HookKind.After, 0, 0, null, _ => hook(), null);
+        var binding = HookBinding.Create(name, HookKind.Before | HookKind.After, hook);
         child.InstallHook(name, binding);
         child.InstallHook(name, binding);
 

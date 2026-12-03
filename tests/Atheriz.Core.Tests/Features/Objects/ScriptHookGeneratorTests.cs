@@ -8,12 +8,45 @@ namespace Atheriz.Core.Tests.Features.Objects;
 [Collection("Ported")]
 public sealed class ScriptHookGeneratorTests
 {
+    [Theory]
+    [InlineData("[Before] void at_pre_move(int destination, string exit) {}", true)]
+    [InlineData("[Before] void at_pre_move(object destination, string exit) {}", false)]
+    [InlineData("[Replace] string at_pre_move(GameObject destination, string exit) => exit;", true)]
+    [InlineData("[After] bool at_pre_move(GameObject destination, string exit, bool allowed) => allowed;", false)]
+    [InlineData("[After] void at_post_move(MoveDetails move) {}", false)]
+    [InlineData("[After] void at_post_move(GameObject destination, string exit) {}", true)]
+    [InlineData("[After] void at_say(string text, bool self) {}", false)]
+    [InlineData("[After(HookNames.AtPostMove)] void RecordMove(MoveDetails move) {}", false)]
+    [InlineData("[Before(HookNames.AtPreMove)] void Invalid(int destination, string exit) {}", true)]
+    [InlineData("[Before] void at_custom(int number) {}", false)]
+    public void GameCompilationChecksMarkedHandlersAgainstEngineSignatures(string handler, bool invalid)
+    {
+        string source = "using Atheriz.Core.Objects; public sealed partial class Probe : Script { " + handler + " }";
+        var paths = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
+            .Append(typeof(Atheriz.Core.Objects.Script).Assembly.Location).Distinct();
+        var compilation = CSharpCompilation.Create("Probe", [CSharpSyntaxTree.ParseText(source)],
+            paths.Select(path => MetadataReference.CreateFromFile(path)),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new ScriptHookGenerator());
+        driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics);
+        Assert.Empty(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+        if (invalid)
+        {
+            var diagnostic = Assert.Single(diagnostics);
+            Assert.Equal("ATH001", diagnostic.Id);
+            Assert.True(diagnostic.Location.IsInSource);
+        }
+        else Assert.Empty(diagnostics);
+    }
+
     [Fact]
     public void PascalCaseHook_EmitsBindingWhenHookMapIsGeneratedInSameCompilation()
     {
         const string source = """
             global using System;
             global using System.Collections.Generic;
+
+            namespace Atheriz.Hooks { internal class HookSignature<T>(T[] args, T result, bool hasResult); }
 
             namespace Atheriz.Core.Objects
             {
@@ -28,7 +61,7 @@ public sealed class ScriptHookGeneratorTests
                 [System.AttributeUsage(System.AttributeTargets.Field)]
                 public sealed class HookArgsAttribute : System.Attribute
                 {
-                    public HookArgsAttribute(params int[] counts) { }
+                    public HookArgsAttribute(params Type[] signatures) { }
                 }
 
                 public enum HookKind
@@ -53,7 +86,7 @@ public sealed class ScriptHookGeneratorTests
 
                 public static class HookNames
                 {
-                    [HookArgs(0)] public const string AtTick = "at_tick";
+                    [HookArgs(typeof(Action))] public const string AtTick = "at_tick";
                 }
             }
 

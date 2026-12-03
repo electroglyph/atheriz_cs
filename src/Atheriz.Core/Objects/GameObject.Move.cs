@@ -21,9 +21,9 @@ public partial class GameObject
     }
 
 // advisory hookable
-    public virtual void AtPostMove(GameObject? destination, string? toExit = null)
+    public virtual void AtPostMove(MoveDetails move)
     {
-        Hookable(HookName.AtPostMove, () => 0, destination, toExit);
+        Hookable(HookName.AtPostMove, () => 0, move);
     }
 
     public virtual bool AtPreObjectLeave(GameObject? destination, string? toExit = null)
@@ -194,7 +194,6 @@ public partial class GameObject
             else if (locRef is LocationRef.NullLocation) destObj = null;
         }
 
-        using var move = FollowScript.BeginMove(this, destObj);
         return MoveToResolved(destObj, caller, force, announce, toExit, ref changed);
     }
 
@@ -246,7 +245,7 @@ public partial class GameObject
                 }
                 finally { _lock.ExitWriteLock(); }
             }
-            AtPostMove(null, toExit);
+            AtPostMove(new(locObj, null, toExit, force));
             return true;
         }
 
@@ -509,7 +508,7 @@ public partial class GameObject
         if (destObj.IsNode)
             destObj.AtObjectReceive(oldLoc, null);
 
-        AtPostMove(destObj, toExit);
+        AtPostMove(new(oldLoc, destObj, toExit, force));
 
         if (announce && oldLoc is not null && oldLoc.IsNode && destObj.IsNode)
         {

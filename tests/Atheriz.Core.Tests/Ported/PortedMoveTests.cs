@@ -115,7 +115,7 @@ public class PortedMoveTests
         var item = GameObject.Create("Wand", isItem: true); ObjectRegistry.AddObject(item);
         var moveRec = new MoveRecorder();
         item.InstallHook("at_pre_move", HookBinding.Before("at_pre_move", (Func<GameObject?, string?, bool>)moveRec.RecordPre));
-        item.InstallHook("at_post_move", HookBinding.After("at_post_move", (Action<GameObject?, string?>)moveRec.RecordPost));
+        item.InstallHook("at_post_move", HookBinding.After("at_post_move", (Action<MoveDetails>)moveRec.RecordPost));
         var ok = item.MoveTo(container);
         Assert.True(ok);
         Assert.Equal(1, moveRec.PreCalls);
@@ -353,7 +353,7 @@ public class PortedMoveTests
         public (GameObject? d, string? e) LastPre = (null, null);
         public int PostCalls;
         [Before] public bool RecordPre(GameObject? d, string? e) { PreCalls++; LastPre = (d, e); return true; }
-        [After] public void RecordPost(GameObject? d, string? e) => PostCalls++;
+        [After] public void RecordPost(MoveDetails move) => PostCalls++;
     }
 
     // [Replace]-attributed veto hooks (replaces the removed At*Override seam;

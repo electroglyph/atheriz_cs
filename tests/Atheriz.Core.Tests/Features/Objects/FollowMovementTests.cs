@@ -4,10 +4,8 @@ using Atheriz.Core.Persistence.Dto;
 
 namespace Atheriz.Core.Tests.Features.Objects;
 
-// The follow pre-move push / post-move pop pairing must stay balanced across
-// vetoed and forced moves, so later moves pair correctly.
 [Collection("Ported")]
-public class FollowStackVetoTests
+public class FollowMovementTests
 {
     private static GameObject MakePc(string name, Node at)
     {
@@ -20,45 +18,32 @@ public class FollowStackVetoTests
         return o;
     }
 
-    private static FollowScript InstallFollowScript(GameObject follower, GameObject leader)
+    private static void InstallFollowScript(GameObject follower, GameObject leader)
     {
         follower.Following = leader.Id;
         leader.AddFollower(follower.Id);
-        if (!leader.GetScriptsByType("FollowScript").Any())
-        {
-            var s = new FollowScript
-            {
-                Id = IdGenerator.GetUniqueId(),
-                Name = $"FollowScript_for_{follower.Id}",
-                IsModified = true,
-            };
-            ObjectRegistry.AddObject(s);
-            leader.AddScript(s);
-        }
-        return (FollowScript)leader.GetScriptsByType("FollowScript").First();
+        var script = new FollowScript();
+        ObjectRegistry.AddObject(script);
+        leader.AddScript(script);
     }
 
     [Fact]
-    public void VetoedMove_DoesNotLeakFollowStack()
+    public void VetoedMoveLeavesFollowerAtOrigin()
     {
-        // A vetoed move pushed a pre-move entry with no post-move pop; the
-        // pairing must be cancelled so later moves pair correctly.
         using var env = GlobalTestEnv.Enter();
         var n1 = new Node(new Coord("FollowVeto", 0, 0, 0));
         ObjectRegistry.AddObject(n1);
         var leader = MakePc("Leader", n1);
         var follower = MakePc("Follower", n1);
-        var script = InstallFollowScript(follower, leader);
+        InstallFollowScript(follower, leader);
 
         Assert.False(leader.MoveTo(leader));
-        Assert.Null(script.OldLoc);
+        Assert.Same(n1, follower.ResolveLocationObject());
     }
 
     [Fact]
-    public void ForceMove_DoesNotConsumeFollowStack()
+    public void ForcedMoveLeavesFollowerAtOrigin()
     {
-        // A force move skips pre-move (no push), so its post-move must leave
-        // an empty stack alone instead of eating a partner entry.
         using var env = GlobalTestEnv.Enter();
         var n1 = new Node(new Coord("FollowForce", 0, 0, 0));
         var n2 = new Node(new Coord("FollowForce", 0, 1, 0));
@@ -66,15 +51,15 @@ public class FollowStackVetoTests
         ObjectRegistry.AddObject(n2);
         var leader = MakePc("Leader", n1);
         var follower = MakePc("Follower", n1);
-        var script = InstallFollowScript(follower, leader);
+        InstallFollowScript(follower, leader);
 
         Assert.True(leader.MoveTo(n2, force: true));
-        Assert.Null(script.OldLoc);
+        Assert.Same(n1, follower.ResolveLocationObject());
         Assert.Equal(leader.Id, follower.Following);
     }
 
     [Fact]
-    public void MoveTo_ThrowingReceiveGate_DiscardsPendingFollow()
+    public void ThrowingReceiveGateLeavesLeaderAndFollowerAtOrigin()
     {
         using var env = GlobalTestEnv.Enter();
         var source = new Node(new Coord("FollowThrow", 0, 0, 0));
@@ -83,7 +68,7 @@ public class FollowStackVetoTests
         ObjectRegistry.AddObject(dest);
         var leader = MakePc("Leader", source);
         var follower = MakePc("Follower", source);
-        var script = InstallFollowScript(follower, leader);
+        InstallFollowScript(follower, leader);
         var failure = new InvalidOperationException("receive gate");
         dest.InstallHook(HookName.AtPreObjectReceive, HookBinding.Replace("at_pre_object_receive",
             (Func<GameObject?, string?, bool>)((_, _) => throw failure)));
@@ -91,11 +76,10 @@ public class FollowStackVetoTests
         Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => leader.MoveTo(dest)));
         Assert.Same(source, leader.ResolveLocationObject());
         Assert.Same(source, follower.ResolveLocationObject());
-        Assert.Null(script.OldLoc);
     }
 
     [Fact]
-    public void MoveTo_ForcedNestedMoveToSameRoom_DoesNotTakeOuterFollow()
+    public void NestedForcedMoveDoesNotCollectFollowersOnSameRoomMove()
     {
         using var env = GlobalTestEnv.Enter();
         var source = new Node(new Coord("FollowNested", 0, 0, 0));
@@ -104,27 +88,46 @@ public class FollowStackVetoTests
         ObjectRegistry.AddObject(dest);
         var leader = MakePc("Leader", source);
         var follower = MakePc("Follower", source);
-        var script = InstallFollowScript(follower, leader);
+        InstallFollowScript(follower, leader);
         leader.InstallHook(HookName.AtPreMove, HookBinding.Before("at_pre_move",
             (Action<GameObject?, string?>)((_, _) =>
             {
                 Assert.True(leader.MoveTo(dest, force: true));
                 Assert.Same(source, follower.ResolveLocationObject());
-                Assert.Same(source, script.OldLoc);
             })));
 
         Assert.True(leader.MoveTo(dest));
         Assert.Same(dest, leader.ResolveLocationObject());
-        Assert.Same(dest, follower.ResolveLocationObject());
-        Assert.Null(script.OldLoc);
+        Assert.Same(source, follower.ResolveLocationObject());
+    }
+
+    [Fact]
+    public void NestedPostMovePreservesEachCommittedOrigin()
+    {
+        using var env = GlobalTestEnv.Enter();
+        var first = GameObject.Create("first room", isContainer: true);
+        var second = GameObject.Create("second room", isContainer: true);
+        var third = GameObject.Create("third room", isContainer: true);
+        var mover = GameObject.Create("traveler");
+        foreach (var obj in new[] { first, second, third, mover }) ObjectRegistry.AddObject(obj);
+        Assert.True(mover.MoveTo(first));
+        List<MoveDetails> observed = [];
+        void MoveAgain(MoveDetails move)
+        {
+            if (move.Destination == second) Assert.True(mover.MoveTo(third, toExit: "east"));
+            observed.Add(move);
+        }
+        mover.InstallHook(HookName.AtPostMove, HookBinding.After(HookNames.AtPostMove, (Action<MoveDetails>)MoveAgain));
+        Assert.True(mover.MoveTo(second, toExit: "north"));
+        Assert.Equal([new(second, third, "east", false), new(first, second, "north", false)], observed);
     }
 
     private sealed class ThrowingPostMove(bool runBase) : GameObject
     {
         public InvalidOperationException Failure { get; } = new("post-move failed");
-        public override void AtPostMove(GameObject? destination, string? toExit = null)
+        public override void AtPostMove(MoveDetails move)
         {
-            if (runBase) base.AtPostMove(destination, toExit);
+            if (runBase) base.AtPostMove(move);
             throw Failure;
         }
     }
@@ -132,7 +135,7 @@ public class FollowStackVetoTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void MoveTo_ThrowingPostMove_PreservesRelocationAndClearsPendingFollow(bool runBase)
+    public void ThrowingPostMoveKeepsCommittedLocation(bool runBase)
     {
         using var env = GlobalTestEnv.Enter();
         var source = new Node(new Coord("FollowPost", 0, 0, 0));
@@ -143,12 +146,11 @@ public class FollowStackVetoTests
         ObjectRegistry.AddObject(leader);
         source.AddObject(leader);
         var follower = MakePc("Follower", source);
-        var script = InstallFollowScript(follower, leader);
+        InstallFollowScript(follower, leader);
 
         Assert.Same(leader.Failure, Assert.Throws<InvalidOperationException>(() => leader.MoveTo(dest)));
         Assert.Same(dest, leader.ResolveLocationObject());
         Assert.Same(runBase ? dest : source, follower.ResolveLocationObject());
-        Assert.Null(script.OldLoc);
     }
 
     private sealed class VetoingLeader(ManualResetEventSlim pushed, ManualResetEventSlim release) : GameObject
@@ -164,7 +166,7 @@ public class FollowStackVetoTests
     }
 
     [Fact]
-    public async Task MoveTo_ConcurrentVetoBeforePush_LeavesPendingFollowForSuccessfulMove()
+    public async Task ConcurrentVetoAllowsFollowerToTakeSuccessfulMove()
     {
         using var env = GlobalTestEnv.Enter();
         using var pushed = new ManualResetEventSlim();
@@ -177,14 +179,13 @@ public class FollowStackVetoTests
         ObjectRegistry.AddObject(leader);
         source.AddObject(leader);
         var follower = MakePc("Follower", source);
-        var script = InstallFollowScript(follower, leader);
+        InstallFollowScript(follower, leader);
 
         var moving = Task.Run(() => leader.MoveTo(dest, announce: false));
         try
         {
             Assert.True(pushed.Wait(TimeSpan.FromSeconds(5)));
             Assert.False(leader.MoveTo(dest, announce: false, toExit: "veto"));
-            Assert.Same(source, script.OldLoc);
         }
         finally
         {
@@ -194,6 +195,5 @@ public class FollowStackVetoTests
 
         Assert.Same(dest, leader.ResolveLocationObject());
         Assert.Same(dest, follower.ResolveLocationObject());
-        Assert.Null(script.OldLoc);
     }
 }

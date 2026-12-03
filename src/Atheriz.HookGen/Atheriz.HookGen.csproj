@@ -12,6 +12,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <AdditionalFiles Include="AnalyzerReleases.*.md" />
+    <Compile Include="../Atheriz.Core/Objects/HookSignature.cs" Link="HookSignature.cs" />
     <!-- Roslyn for the compile-time hook map and typed-registration generators
          (version pinned in Directory.Packages.props). Consumers reference this
          with ReferenceOutputAssembly=false, so it never ships as a runtime dep. -->

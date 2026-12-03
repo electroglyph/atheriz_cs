@@ -23,9 +23,8 @@ public sealed class ThreadSafetyRegression7Tests
         public double Now() => 1.0;
     }
 
-    // A veto for another destination never steals this move's entry.
     [Fact]
-    public void FollowScript_VetoOtherDest_KeepsEntry()
+    public void FollowScript_VetoOtherDestinationAllowsNextMove()
     {
         using var env = GlobalTestEnv.Enter();
         var nh = new NodeHandler(autoLoad: false);
@@ -49,13 +48,10 @@ public sealed class ThreadSafetyRegression7Tests
             var script = new FollowScript { Name = "FollowScript_for_a6" };
             try { ObjectRegistry.AddObject(script); } catch { }
             leader.AddScript(script);
-            script.at_pre_move(n2);
-            Assert.Same(n1, script.OldLoc);
-            // A veto aimed at a different destination removes nothing.
-            FollowScript.CancelPendingPush(leader, n3);
-            Assert.Same(n1, script.OldLoc);
-            script.at_post_move(n2);
-            Assert.Null(script.OldLoc);
+            n3.InstallHook(HookName.AtPreObjectReceive, HookBinding.Replace(HookNames.AtPreObjectReceive,
+                (Func<GameObject?, string?, bool>)((_, _) => false)));
+            Assert.False(leader.MoveTo(n3));
+            Assert.True(leader.MoveTo(n2));
             Assert.Equal(n2.Coord, ((LocationRef.CoordLocation)follower.Location).Coord);
         }
         finally { NodeHandler.SetCurrent(null); }
@@ -88,25 +84,20 @@ public sealed class ThreadSafetyRegression7Tests
             try { ObjectRegistry.AddObject(script); } catch { }
             leader.AddScript(script);
             Assert.True(leader.MoveTo(r2, force: true, announce: false));
-            Assert.True(leader.HasHook("at_pre_move"));
             Assert.True(leader.HasHook("at_post_move"));
-            Assert.Null(script.OldLoc);
-            // NOTE: force moves skip AtPreMove by design (no capture, so no
-            // follow). Routing runs on non-force moves below.
+            Assert.Same(r1, follower.ResolveLocationObject());
             Assert.True(leader.MoveTo(r1, announce: false));
             Assert.Equal(r1.Coord, ((LocationRef.CoordLocation)follower.Location).Coord);
             Assert.True(leader.MoveTo(r2, announce: false));
             Assert.Equal(r2.Coord, ((LocationRef.CoordLocation)follower.Location).Coord);
             Assert.True(leader.MoveTo(r3, announce: false));
             Assert.Equal(r3.Coord, ((LocationRef.CoordLocation)follower.Location).Coord);
-            Assert.Null(script.OldLoc);
         }
         finally { NodeHandler.SetCurrent(null); }
     }
 
-    // Concurrent opposite leader moves never throw and drain the stack.
     [Fact]
-    public async Task FollowScript_ConcurrentLeaderMoves_DrainsStack()
+    public async Task FollowScript_ConcurrentLeaderMovesKeepFollowersInReachableRooms()
     {
         using var env = GlobalTestEnv.Enter();
         var nh = new NodeHandler(autoLoad: false);
@@ -137,11 +128,9 @@ public sealed class ThreadSafetyRegression7Tests
                 try { ObjectRegistry.AddObject(script); } catch { }
                 leader.AddScript(script);
                 using var barrier = new Barrier(2);
-                // Non-force: force moves skip AtPreMove by design (no capture).
                 var t1 = Task.Run(() => { barrier.SignalAndWait(); leader.MoveTo(r2, announce: false); });
                 var t2 = Task.Run(() => { barrier.SignalAndWait(); leader.MoveTo(r3, announce: false); });
                 await Task.WhenAll([t1, t2]).WaitAsync(TimeSpan.FromSeconds(30));
-                Assert.Null(script.OldLoc);
                 var leaderLoc = leader.ResolveLocationObject();
                 var followerLoc = follower.ResolveLocationObject();
                 Assert.NotNull(leaderLoc);

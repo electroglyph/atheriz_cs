@@ -11,7 +11,7 @@ public class NodeDeleteHookFailureTests
 {
     private sealed class ThrowOnPostMove : GameObject
     {
-        public override void AtPostMove(GameObject? destination, string? toExit = null)
+        public override void AtPostMove(MoveDetails move)
             => throw new InvalidOperationException("boom in AtPostMove");
     }
 

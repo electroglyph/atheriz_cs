@@ -734,9 +734,9 @@ public class ObjectRegressionTests
         var child = new GameObject();
         var follow = new FollowScript();
         follow.InstallHooks(child);
-        Assert.True(child.HasHook(HookName.AtPreMove));
+        Assert.True(child.HasHook(HookName.AtPostMove));
         follow.RemoveHooks(child);
-        Assert.False(child.HasHook(HookName.AtPreMove));
+        Assert.False(child.HasHook(HookName.AtPostMove));
     }
 
     // NodeLink equality is name+coord only (nodes.py:63-66 __eq__).

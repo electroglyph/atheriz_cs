@@ -1,3 +1,4 @@
+using Atheriz.Core.Globals;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
@@ -9,6 +10,74 @@ namespace Atheriz.Core.Tests.Features.Objects;
 [Collection("Ported")]
 public sealed partial class TypedHookRegistrationTests
 {
+    private sealed partial class TravelLog : Script
+    {
+        [After(HookNames.AtPostMove)]
+        private void RememberDeparture(MoveDetails move) => Name = move.Origin?.Name ?? "nowhere";
+    }
+
+    [Fact]
+    public void RestoredScriptReceivesCommittedOriginAfterCheckpoint()
+    {
+        using var env = GlobalTestEnv.Enter();
+        Atheriz.Core.Persistence.PersistedTypes.Register(() => new TravelLog());
+        var origin = GameObject.Create("west room", isContainer: true);
+        var destination = GameObject.Create("east room", isContainer: true);
+        var traveler = GameObject.Create("traveler");
+        var script = new TravelLog();
+        foreach (var obj in new GameObject[] { origin, destination, traveler, script })
+            ObjectRegistry.AddObject(obj);
+        Assert.True(traveler.MoveTo(origin));
+        traveler.AddScript(script);
+        Assert.Empty(Atheriz.Core.Persistence.CheckpointWriter.WriteCheckpoint(Settings.AtherizSettings.Global, "travel", includeTime: false));
+
+        ObjectRegistry.ClearAll();
+        ObjectRegistry.LoadObjects(env.TempPath);
+        var restoredTraveler = Assert.IsType<GameObject>(ObjectRegistry.GetSingle(traveler.Id));
+        var restoredDestination = Assert.IsType<GameObject>(ObjectRegistry.GetSingle(destination.Id));
+        var restoredScript = Assert.Single(restoredTraveler.GetScriptsByType<TravelLog>());
+        Assert.NotSame(script, restoredScript);
+        Assert.True(restoredTraveler.MoveTo(restoredDestination));
+        Assert.Equal(origin.Name, restoredScript.Name);
+    }
+
+    private sealed partial class BothTickPhases : Script
+    {
+        public int Calls { get; private set; }
+
+        [Before, After(HookNames.AtTick)]
+        private void at_tick() => Calls++;
+    }
+
+    [Fact]
+    public void ExplicitAndInferredMarkersForOneSiteRunInBothPhases()
+    {
+        var child = GameObject.Create("clock");
+        var script = new BothTickPhases();
+        child.AddScript(script);
+        child.AtTick();
+        Assert.Equal(2, script.Calls);
+        child.RemoveScript(script);
+        child.AtTick();
+        Assert.Equal(2, script.Calls);
+    }
+
+    [Fact]
+    public void ManualRegistrationUsesThePhaseDeclaredForEachNamedSite()
+    {
+        var child = GameObject.Create("clock");
+        List<string> calls = [];
+        [Before(HookNames.AtTick), After(HookNames.AtInit)]
+        void Record() => calls.Add("handler");
+
+        child.InstallHook(HookName.AtTick, (Action)Record);
+        child.InstallHook(HookName.AtInit, (Action)Record);
+        int Original() { calls.Add("original"); return 0; }
+        child.Hookable(HookName.AtTick, Original);
+        child.Hookable(HookName.AtInit, Original);
+        Assert.Equal(["handler", "original", "original", "handler"], calls);
+    }
+
     [Theory]
     [InlineData("HookMarkers.cs")]
     [InlineData("Script.cs")]

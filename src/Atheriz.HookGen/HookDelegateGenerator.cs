@@ -88,9 +88,10 @@ public sealed class HookDelegateGenerator : IIncrementalGenerator
         string signature = $"string name, HookKind kind, {delegateType} hook, string? displayName = null, int? requiredCount = null, object?[]? defaults = null";
         string bindingSignature = $"string name, {delegateType} hook, string? displayName = null, int? requiredCount = null, object?[]? defaults = null";
         string methodTypeArgs = typeArgs.Length == 0 ? string.Empty : $"<{typeArgs}>";
+        string parameters = string.Join(", ", Enumerable.Range(1, count).Select(i => $"typeof(T{i})"));
+        string result = returnsValue ? "typeof(TResult)" : "typeof(void)";
         sb.Append("    public static HookBinding Create").Append(methodTypeArgs).Append('(').Append(signature).AppendLine(")");
-        sb.AppendLine("        => Create(name, hook, kind, requiredCount ?? ").Append(count)
-            .Append(", ").Append(count).AppendLine(", defaults, args => DelegateInvoker.Invoke(hook, args), displayName);");
+        sb.AppendLine($"        => Create(name, hook, kind, requiredCount ?? {count}, [{parameters}], {result}, defaults, args => DelegateInvoker.Invoke(hook, args), displayName);");
         sb.AppendLine();
         foreach (var kind in new[] { "Before", "After", "Replace" })
         {

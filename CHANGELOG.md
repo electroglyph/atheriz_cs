@@ -4,6 +4,15 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.57.0.0] - 2026-12-02
+
+### Scripts and movement
+
+- Script handlers can name their hook site explicitly and receive build diagnostics for incompatible signatures. Direct registration checks the same contracts. After-handlers returning void can observe a result without changing it.
+- Hooks with multiple call shapes use the first replacement that accepts the dispatched arguments.
+- Post-move handlers receive one `MoveDetails` argument containing the origin, destination, exit, and forced flag. Following uses the completed move to find colocated followers.
+- Game libraries with post-move handlers or overrides must update those signatures to accept `MoveDetails` and rebuild.
+
 ## [0.56.0.1] - 2026-12-02
 
 ### Webclient

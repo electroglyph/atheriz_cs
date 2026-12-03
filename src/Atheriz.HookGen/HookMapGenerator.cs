@@ -5,11 +5,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Atheriz.HookGen;
 
-// Compile-time hook map: reads the [HookArgs] constants on HookNames (the
-// single source of truth for runtime hook strings + dispatch arg counts) and
-// generates the HookName enum with its Name/TryParseName/DispatchArgCounts
-// map, so the three spellings cannot drift. Members emit in HookNames
-// declaration order, keeping existing enum values stable.
+// Preserve declaration order so generated enum values stay stable.
 [Generator]
 public sealed class HookMapGenerator : IIncrementalGenerator
 {
@@ -33,17 +29,17 @@ public sealed class HookMapGenerator : IIncrementalGenerator
 
     private sealed class HookEntry
     {
-        public HookEntry(string member, string value, int[] counts, int order)
+        public HookEntry(string member, string value, string[] signatures, int order)
         {
             Member = member;
             Value = value;
-            Counts = counts;
+            Signatures = signatures;
             Order = order;
         }
 
         public string Member { get; }
         public string Value { get; }
-        public int[] Counts { get; }
+        public string[] Signatures { get; }
         public int Order { get; }
     }
 
@@ -62,10 +58,16 @@ public sealed class HookMapGenerator : IIncrementalGenerator
             a.AttributeClass?.ToDisplayString() == "Atheriz.Core.Objects.HookArgsAttribute");
         if (attr is null)
             return null;
-        int[] counts = attr.ConstructorArguments.Length == 0
-            ? []
-            : attr.ConstructorArguments[0].Values.Select(static v => (int)v.Value!).ToArray();
-        return new HookEntry(field.Name, value, counts, declaration.SpanStart);
+        var signatures = attr.ConstructorArguments[0].Values
+            .Select(static value =>
+            {
+                var invoke = ((INamedTypeSymbol)value.Value!).DelegateInvokeMethod!;
+                static string TypeOf(ITypeSymbol type) => $"typeof({type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)})";
+                string parameters = string.Join(", ", invoke.Parameters.Select(p => TypeOf(p.Type)));
+                return $"new([{parameters}], {TypeOf(invoke.ReturnType)}, {(invoke.ReturnsVoid ? "false" : "true")})";
+            })
+            .ToArray();
+        return new HookEntry(field.Name, value, signatures, declaration.SpanStart);
     }
 
     private static string Build(HookEntry[] entries)
@@ -106,14 +108,13 @@ public sealed class HookMapGenerator : IIncrementalGenerator
         sb.AppendLine("        _ => null,");
         sb.AppendLine("    };");
         sb.AppendLine();
-        sb.AppendLine("    // Exact dispatch argument counts per hook, read off the Hookable call");
-        sb.AppendLine("    // sites. AtSay has two shapes (AtSay 2, AtSayFull 8); server lifecycle");
-        sb.AppendLine("    // hooks fire with sender-or-nothing (0, 1).");
-        sb.AppendLine("    internal static IReadOnlyList<int> DispatchArgCounts(this HookName name) => name switch");
+        sb.AppendLine("    internal static global::Atheriz.Hooks.HookSignature<Type>[] Signatures(this HookName name) => name switch");
         sb.AppendLine("    {");
-        foreach (var e in entries)
-            sb.Append("        HookName.").Append(e.Member).Append(" => [").Append(string.Join(", ", e.Counts)).AppendLine("],");
-        sb.AppendLine("        _ => [],");
+        foreach (var entry in entries)
+        {
+            sb.AppendLine($"        HookName.{entry.Member} => [{string.Join(", ", entry.Signatures)}],");
+        }
+        sb.AppendLine("        _ => throw new ArgumentOutOfRangeException(nameof(name)),");
         sb.AppendLine("    };");
         sb.AppendLine("}");
         return sb.ToString();

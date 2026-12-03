@@ -95,13 +95,7 @@ public class Script : GameObject
                 AtherizLogger.LogError($"Script {Id}: cannot bind hook {binding.DisplayName} ({binding.FailureMessage}); hook skipped.");
                 continue;
             }
-            // Parse to the typed name when this is a known engine hook so the
-            // attach-time arg-count check applies; custom names ride the
-            // string overload unvalidated.
-            if (HookNameExtensions.TryParseName(binding.Name) is { } hookName)
-                child.InstallHook(hookName, binding);
-            else
-                child.InstallHook(binding.Name, binding);
+            child.InstallHook(binding.Name, binding);
         }
 
         // Here we ensure child's Scripts set includes this script's Id (mirrors Python child.scripts.add(script.id))

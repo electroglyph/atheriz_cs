@@ -343,7 +343,7 @@ public partial class GameObject
                 }
                 // (return value ignored upstream too; map_enable below is
                 // unconditional). MoveTo runs force:true so hooks fire
-                // exactly once (cf. FollowScript stack).
+                // exactly once.
                 Suppress("AtPostPuppet", () =>
                 {
                     var destObj = ResolveLocationObject();

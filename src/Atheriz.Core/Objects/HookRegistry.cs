@@ -9,9 +9,10 @@ internal sealed class HookRegistry
     // Same-delegate installs dedupe by Delegate equality (target + method).
     private readonly Dictionary<string, List<HookBinding>> _entries = [];
 
-    internal sealed class Dispatch(HookBinding? replacement, HookBinding[] before, HookBinding[] after)
+    internal sealed class Dispatch(bool hasResult, HookBinding[] replacements, HookBinding[] before, HookBinding[] after)
     {
-        public HookBinding? FirstReplacement => replacement;
+        public bool HasResult => hasResult;
+        public ReadOnlySpan<HookBinding> Replacements => replacements;
         public ReadOnlySpan<HookBinding> Before => before;
         public ReadOnlySpan<HookBinding> After => after;
     }
@@ -50,17 +51,17 @@ internal sealed class HookRegistry
 
     private void UpdateDispatch(string funcName, List<HookBinding> list)
     {
-        HookBinding? replacement = null;
+        List<HookBinding> replacements = [];
         List<HookBinding> before = [];
         List<HookBinding> after = [];
         foreach (var binding in list)
         {
             var kind = binding.Kind;
-            if ((kind & HookKind.Replace) != 0) replacement ??= binding;
+            if ((kind & HookKind.Replace) != 0) replacements.Add(binding);
             if ((kind & HookKind.Before) != 0) before.Add(binding);
             if ((kind & HookKind.After) != 0) after.Add(binding);
         }
-        _dispatch[funcName] = new(replacement, before.ToArray(), after.ToArray());
+        _dispatch[funcName] = new(HookNameExtensions.TryParseName(funcName)?.HasResult() ?? true, replacements.ToArray(), before.ToArray(), after.ToArray());
     }
 
     public void Clear()

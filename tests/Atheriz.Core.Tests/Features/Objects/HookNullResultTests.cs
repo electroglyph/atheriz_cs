@@ -9,7 +9,7 @@ namespace Atheriz.Core.Tests.Features.Objects;
 public class HookNullResultTests
 {
     [Atheriz.Core.Objects.After]
-    public string? NullOut(string text, bool msgSelf, string prev) => null;
+    public string? NullOut(string text, string prev) => null;
 
     [Fact]
     public void AfterHook_NullResult_Replaces()
@@ -19,8 +19,8 @@ public class HookNullResultTests
         {
             var o = GameObject.Create("hooked");
             ObjectRegistry.AddObject(o);
-            o.InstallHook("at_say", HookBinding.After("at_say", (Func<string, bool, string, string?>)NullOut));
-            var res = o.Hookable<string>("at_say", () => "orig", "hi", true);
+            o.InstallHook("at_pre_say", HookBinding.After("at_pre_say", (Func<string, string, string?>)NullOut));
+            var res = o.AtPreSay("hi");
             Assert.Null(res);
         }
         finally { ObjectRegistry.ClearAll(); }
