@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 const repository = 'https://github.com/electroglyph/xterm.js.git';
@@ -55,8 +56,8 @@ if (existsSync(revisionFile) && readFileSync(revisionFile, 'utf8').trim() === la
     process.exit(0);
 }
 
-// esbuild treats source under node_modules as dependencies and ignores its tsconfig.
-const scratch = mkdtempSync(path.join(webclient, '.xterm-overlay-build-'));
+// Isolate TypeScript resolution from the webclient's installed @xterm declarations.
+const scratch = mkdtempSync(path.join(tmpdir(), 'xterm-overlay-build-'));
 try {
     const source = path.join(scratch, 'source');
     run('git', ['clone', '--quiet', '--depth', '1', '--branch', branch, '--single-branch', repository, source]);
