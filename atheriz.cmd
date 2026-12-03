@@ -57,11 +57,16 @@ set "DO_WEB_CHECK="
 if /i "%~1"=="start" set "DO_WEB_CHECK=game"
 if /i "%~1"=="create" set "DO_WEB_CHECK=src"
 if not defined DO_WEB_CHECK goto :run_dll
-REM L1: same hash inputs and enumeration as build.cmd (config files are
-REM exact Get-Item reads, so node_modules copies never leak in)
+if not exist "%WEBCLIENT_DIR%\src\" goto :web_l1_done
+if not exist "%WWWROOT%\atheriz_draw\index.html" goto :web_l1_stale
+where node >nul 2>nul
+if errorlevel 1 goto :web_l1_done
+pushd "%WEBCLIENT_DIR%"
+if errorlevel 1 goto :web_l1_stale
 set "SRC_HASH="
-for /f "delims=" %%h in ('powershell -NoProfile -Command "$hash=''; $files=@(Get-Item -LiteralPath '%WEBCLIENT_DIR%\vite.config.ts', '%WEBCLIENT_DIR%\package.json', '%WEBCLIENT_DIR%\index.html', '%WEBCLIENT_DIR%\webclient\index.html' -ErrorAction SilentlyContinue; Get-ChildItem -LiteralPath '%WEBCLIENT_DIR%\src', '%WEBCLIENT_DIR%\fonts', '%WEBCLIENT_DIR%\public' -Recurse -File -ErrorAction SilentlyContinue | Sort-Object FullName); $sha=[System.Security.Cryptography.SHA256]::Create(); foreach($f in $files){ $bytes=[System.IO.File]::ReadAllBytes($f.FullName); $null=$sha.TransformBlock($bytes,0,$bytes.Length,$null,$null)}; $sha.TransformFinalBlock([byte[]]::new(0),0,0) | Out-Null; [System.BitConverter]::ToString($sha.Hash).Replace('-','').ToLower()"') do set "SRC_HASH=%%h"
-if "%SRC_HASH%"=="" goto :web_l1_done
+for /f "delims=" %%h in ('node hash-build-inputs.mjs .') do set "SRC_HASH=%%h"
+popd
+if "%SRC_HASH%"=="" goto :web_l1_stale
 set "STORED_HASH="
 if exist "%SRC_HASH_FILE%" set /p STORED_HASH=<"%SRC_HASH_FILE%"
 if "%STORED_HASH%"=="" goto :web_l1_stale

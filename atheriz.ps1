@@ -58,95 +58,13 @@ function Fail-Run {
     $script:AtherizExitCode = $Code
 }
 
-function Get-WebclientSrcHash {
-    <#
-    .SYNOPSIS
-        Current-sources hash, byte-identical to build.ps1/build.cmd.
-    .DESCRIPTION
-        Same inputs and snippet as build.ps1's Get-WebclientHash, so
-        the L1 staleness comparison agrees with the hash file the
-        Windows build scripts record. Whenever Windows PowerShell 5.1
-        is available the hash is computed by that exact snippet in a
-        `powershell -NoProfile` child (input dir via the
-        ATHERIZ_HASH_DIR env var); otherwise the same inputs are
-        hashed internally with an explicit ordinal sort. Returns ''
-        when webclient/src is missing or no hash is produced.
-    #>
-    param([Parameter(Mandatory = $true)][string] $WebclientDir)
-
-    if (-not (Test-Path (Join-Path $WebclientDir 'src') -PathType Container)) {
-        return ''
-    }
-    $ps51 = Get-Command powershell -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($null -ne $ps51) {
-        $env:ATHERIZ_HASH_DIR = $WebclientDir
-        try {
-            $out = @( & powershell -NoProfile -Command "`$files=@(Get-Item -LiteralPath (`$env:ATHERIZ_HASH_DIR + '\vite.config.ts'), (`$env:ATHERIZ_HASH_DIR + '\package.json'), (`$env:ATHERIZ_HASH_DIR + '\index.html'), (`$env:ATHERIZ_HASH_DIR + '\webclient\index.html') -ErrorAction SilentlyContinue; Get-ChildItem -LiteralPath (`$env:ATHERIZ_HASH_DIR + '\src'), (`$env:ATHERIZ_HASH_DIR + '\fonts'), (`$env:ATHERIZ_HASH_DIR + '\public') -Recurse -File -ErrorAction SilentlyContinue | Sort-Object FullName); `$sha=[System.Security.Cryptography.SHA256]::Create(); foreach(`$f in `$files){ `$bytes=[System.IO.File]::ReadAllBytes(`$f.FullName); `$null=`$sha.TransformBlock(`$bytes,0,`$bytes.Length,`$null,`$null)}; `$sha.TransformFinalBlock([byte[]]::new(0),0,0) | Out-Null; [System.BitConverter]::ToString(`$sha.Hash).Replace('-','').ToLower()" 2>$null )
-            $childOk = ($LASTEXITCODE -eq 0)
-        }
-        finally {
-            Remove-Item Env:\ATHERIZ_HASH_DIR -ErrorAction SilentlyContinue
-        }
-        if ($childOk) {
-            $h = @($out | ForEach-Object { "$_".Trim() } | Where-Object { $_ -ne '' }) | Select-Object -Last 1
-            if ($h -match '^[0-9a-f]{64}$') {
-                return $h
-            }
-        }
-        Write-Stderr 'error: failed to compute webclient/src hash (powershell subprocess produced no hash)'
-        return ''
-    }
-    $inputs = @(
-        (Join-Path $WebclientDir 'src'),
-        (Join-Path $WebclientDir 'fonts'),
-        (Join-Path $WebclientDir 'public'),
-        (Join-Path $WebclientDir 'index.html'),
-        (Join-Path $WebclientDir 'webclient/index.html'),
-        (Join-Path $WebclientDir 'vite.config.ts'),
-        (Join-Path $WebclientDir 'package.json')
-    )
-    $paths = @()
-    foreach ($p in $inputs) {
-        $item = Get-Item -LiteralPath $p -ErrorAction SilentlyContinue
-        if ($null -eq $item) { continue }
-        if ($item -is [System.IO.DirectoryInfo]) {
-            foreach ($f in (Get-ChildItem -LiteralPath $p -Recurse -File -ErrorAction SilentlyContinue)) {
-                $paths += $f.FullName
-            }
-        }
-        else {
-            $paths += $item.FullName
-        }
-    }
-    [Array]::Sort($paths, [System.StringComparer]::Ordinal)
-    if ($paths.Count -eq 0) {
-        return ''
-    }
-    $sha = [System.Security.Cryptography.SHA256]::Create()
-    try {
-        foreach ($fullName in $paths) {
-            $bytes = [System.IO.File]::ReadAllBytes($fullName)
-            if ($bytes.Length -gt 0) {
-                [void]$sha.TransformBlock($bytes, 0, $bytes.Length, $null, $null)
-            }
-        }
-        [void]$sha.TransformFinalBlock([byte[]]::new(0), 0, 0)
-        return ([System.BitConverter]::ToString($sha.Hash).Replace('-', '').ToLowerInvariant())
-    }
-    finally {
-        $sha.Dispose()
-    }
-}
-
 function Test-WebSrcStale {
     <#
     .SYNOPSIS
         $true when webclient sources differ from the last staged build.
     .DESCRIPTION
-        Compares the content hash build.ps1 records (not mtimes, which
-        copies and checkouts can fake). Missing/empty inputs count as
-        fresh (nothing to compare); an unreadable hash file counts as
-        stale (rebuild, the safe direction).
+        Compares the same content hash the build scripts record. Node.js
+        is optional when starting the server with prebuilt assets.
     #>
     param(
         [Parameter(Mandatory = $true)][string] $WebclientDir,
@@ -163,9 +81,12 @@ function Test-WebSrcStale {
     if (-not (Test-Path (Join-Path $Wwwroot 'atheriz_draw/index.html') -PathType Leaf)) {
         return $true
     }
-    $current = Get-WebclientSrcHash -WebclientDir $WebclientDir
-    if ([string]::IsNullOrEmpty($current)) {
+    if ($null -eq (Get-Command node -ErrorAction SilentlyContinue)) {
         return $false
+    }
+    $current = & node (Join-Path $WebclientDir 'hash-build-inputs.mjs') $WebclientDir
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrEmpty($current)) {
+        return $true
     }
     try {
         $stored = [System.IO.File]::ReadAllText($SrcHashFile)

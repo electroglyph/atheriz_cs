@@ -158,19 +158,15 @@ WWWROOT="$PROJECT_ROOT/src/Atheriz.Server/wwwroot"
 SRC_HASH_FILE="$WWWROOT/.webclient-hash"
 
 web_src_stale() {
-  # 0 (stale) when sources differ from the last staged build. Compares
-  # the same content hash build.sh records (not mtimes, which copies and
-  # checkouts can fake), so the two can never disagree about staleness.
   [ -d "$WEBCLIENT_DIR/src" ] || return 1
   [ -f "$SRC_HASH_FILE" ] || return 0
   [ -f "$WWWROOT/atheriz_draw/index.html" ] || return 0
+  command -v node >/dev/null 2>&1 || return 1
   local current stored
-  current=$(find "$WEBCLIENT_DIR/src" "$WEBCLIENT_DIR/fonts" "$WEBCLIENT_DIR/public" "$WEBCLIENT_DIR/index.html" "$WEBCLIENT_DIR/webclient/index.html" "$WEBCLIENT_DIR/vite.config.ts" "$WEBCLIENT_DIR/package.json" \
-    "$WEBCLIENT_DIR/package-lock.json" "$WEBCLIENT_DIR/tsconfig.json" \
-    -type f -print0 2>/dev/null | sort -z | xargs -0 sha256sum 2>/dev/null | sha256sum | cut -d' ' -f1)
+  if ! current=$(node "$WEBCLIENT_DIR/hash-build-inputs.mjs" "$WEBCLIENT_DIR" 2>/dev/null); then
+    return 0
+  fi
   stored=$(tr -d '[:space:]' <"$SRC_HASH_FILE")
-  # An unreadable hash is stale (rebuild, the safe direction); the legacy
-  # trailing-space hash files compare clean after whitespace stripping.
   [ -z "$current" ] || [ "$current" != "$stored" ]
 }
 

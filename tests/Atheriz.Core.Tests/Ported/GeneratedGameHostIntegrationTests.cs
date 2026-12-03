@@ -13,8 +13,6 @@ public class GeneratedGameHostIntegrationTests
     [Fact]
     public async Task GeneratedHostNew_UsesChildHostForForegroundAndBackground()
     {
-        if (!OperatingSystem.IsLinux()) return;
-
         var root = Path.Combine(Path.GetTempPath(), "atheriz_generated_new_" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         var parent = Path.Combine(root, "parentgame");
@@ -55,7 +53,9 @@ public class GeneratedGameHostIntegrationTests
                 Assert.False(File.Exists(Path.Combine(child, "save", "parent-setup.txt")), "parent setup ran against the child world");
                 var pid = ReadPid(child);
                 serverPids.Add(pid);
-                Assert.Contains($"{childName}.Host.dll", File.ReadAllText($"/proc/{pid}/cmdline").Replace('\0', ' '), StringComparison.Ordinal);
+                Assert.True(PidFile.IsServerProcess(pid), $"Could not identify the generated host at PID {pid}");
+                if (OperatingSystem.IsLinux())
+                    Assert.Contains($"{childName}.Host.dll", File.ReadAllText($"/proc/{pid}/cmdline").Replace('\0', ' '), StringComparison.Ordinal);
                 if (foreground)
                 {
                     await StopServer(server, pid, port);
@@ -63,7 +63,9 @@ public class GeneratedGameHostIntegrationTests
                 else
                 {
                     File.AppendAllText(Path.Combine(child, "CustomTypes.cs"), "\nthis is not valid C#;\n");
-                    var stopOutput = await RunProcessAsync("bash", [Path.Combine(child, "atheriz.sh"), "stop", "--port", port.ToString()], child);
+                    var stopOutput = OperatingSystem.IsWindows()
+                        ? await RunProcessAsync("cmd.exe", ["/d", "/c", "atheriz.cmd", "stop", "--port", port.ToString()], child)
+                        : await RunProcessAsync("bash", [Path.Combine(child, "atheriz.sh"), "stop", "--port", port.ToString()], child);
                     Assert.True(stopOutput.ExitCode == 0, stopOutput.Text);
                     var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(15);
                     while (DateTime.UtcNow < deadline && await IsListening(port))
@@ -86,8 +88,6 @@ public class GeneratedGameHostIntegrationTests
     [Fact]
     public async Task GeneratedHostNew_FailedChildBuildDoesNotStartParentHost()
     {
-        if (!OperatingSystem.IsLinux()) return;
-
         var root = Path.Combine(Path.GetTempPath(), "atheriz_generated_failed_new_" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         var parent = Path.Combine(root, "parentgame");

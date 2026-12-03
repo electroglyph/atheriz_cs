@@ -45,26 +45,11 @@ if ! command -v dotnet >/dev/null 2>&1; then
   exit 1
 fi
 
-# --- hash webclient/src + fonts + config (yes to webclient/src per request) ---
-compute_src_hash() {
-  # Hash all files under webclient/src and webclient/fonts plus vite/package
-  # config — sorted by path. The fonts ship verbatim into the bundle
-  # (content-hashed asset names) and the static fonts/ copy, so a font-only
-  # change must invalidate the hash too.
-  # Excludes gfonts (output, not input) and dist/node_modules
-  find "$WEBCLIENT_DIR/src" "$WEBCLIENT_DIR/fonts" "$WEBCLIENT_DIR/public" "$WEBCLIENT_DIR/index.html" "$WEBCLIENT_DIR/webclient/index.html" "$WEBCLIENT_DIR/vite.config.ts" "$WEBCLIENT_DIR/package.json" "$WEBCLIENT_DIR/package-lock.json" "$WEBCLIENT_DIR/tsconfig.json" \
-    -type f -print0 2>/dev/null | sort -z | xargs -0 sha256sum 2>/dev/null | sha256sum | cut -d' ' -f1
-}
-
-SRC_HASH=""
-if [ -d "$WEBCLIENT_DIR/src" ]; then
-  SRC_HASH=$(compute_src_hash)
-else
+if [ ! -d "$WEBCLIENT_DIR/src" ]; then
   echo "error: $WEBCLIENT_DIR/src not found" >&2
   exit 1
 fi
-
-if [ -z "$SRC_HASH" ]; then
+if ! SRC_HASH=$(node "$WEBCLIENT_DIR/hash-build-inputs.mjs" "$WEBCLIENT_DIR") || [ -z "$SRC_HASH" ]; then
   echo "error: failed to compute webclient/src hash" >&2
   exit 1
 fi
@@ -72,12 +57,13 @@ fi
 XTERM_REVISION=$(node "$WEBCLIENT_DIR/scripts/sync-xterm-overlay.mjs" --revision)
 
 NEED_WEB_BUILD=1
-# Proper glob handling — [ -f "webclient-"*.js ] does not expand inside test; use nullglob
-shopt -s nullglob
-_www_assets=( "$DEST_WWWROOT"/assets/webclient-*.js )
 _has_assets=0
-if [ ${#_www_assets[@]} -gt 0 ]; then _has_assets=1; fi
-shopt -u nullglob
+for asset in "$DEST_WWWROOT"/assets/webclient-*.js; do
+  if [ -f "$asset" ]; then
+    _has_assets=1
+    break
+  fi
+done
 if [ "$FORCE" -eq 0 ] && [ -f "$SRC_HASH_FILE" ] && [ "$_has_assets" -eq 1 ] && [ -f "$DEST_WWWROOT/webclient/index.html" ] && [ -f "$DEST_WWWROOT/atheriz_draw/index.html" ]; then
   if [ "$(tr -d '[:space:]' <"$SRC_HASH_FILE" 2>/dev/null)" = "$SRC_HASH" ]; then
     NEED_WEB_BUILD=0

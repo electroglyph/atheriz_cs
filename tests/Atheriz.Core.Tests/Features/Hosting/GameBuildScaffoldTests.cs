@@ -157,13 +157,11 @@ public class GameBuildScaffoldTests
     {
         // The repository's own webclient build script must not corrupt a
         // checkout path containing `!` either: the stored-hash check moved
-        // into a subroutine so plain %VAR% expansion suffices, and the hash
-        // PowerShell command receives its paths from the environment.
+        // into a subroutine so plain %VAR% expansion suffices.
         var src = Tests.Features.Regression.SourceScan.Read("build.cmd");
         Assert.DoesNotContain("EnableDelayedExpansion", src);
         Assert.DoesNotContain("!errorlevel!", src);
         Assert.DoesNotContain("!STORED_HASH!", src);
-        Assert.Contains("$env:HASH_SRC_DIR", src);
         Assert.Contains("call :webclient_hash_matches", src);
     }
 

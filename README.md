@@ -41,7 +41,7 @@ For distro-packaged .NET, install the ASP.NET Core targeting pack matching the S
 
 ### macOS
 
-Install the .NET 11 SDK for Arm64 on Apple Silicon or x64 on Intel. For web builds, install Node.js, npm, and Git. The shell build also uses `sha256sum`, supplied by GNU coreutils. [Install .NET on macOS](https://learn.microsoft.com/en-us/dotnet/core/install/macos) · [Node.js downloads](https://nodejs.org/en/download)
+Install the .NET 11 SDK for Arm64 on Apple Silicon or x64 on Intel. For web builds, install Node.js, npm, and Git. [Install .NET on macOS](https://learn.microsoft.com/en-us/dotnet/core/install/macos) · [Node.js downloads](https://nodejs.org/en/download)
 
 ## Build
 

@@ -437,11 +437,8 @@ public class ServerRegressionTests
         Assert.DoesNotContain("var age = DateTimeOffset.UtcNow", src);
     }
 
-    // One shared /proc/net/tcp helper for the single-pid verifier.
-    // Per-OS listener discovery for the explicit force path lives in
-    // named FindPids* helpers — never inline in the verifier — and the
-    // verified kill references the scan exactly once (the force-only
-    // KillPortListenersAsync), never from its gates.
+    // Linux shares the TCP table parser between discovery and verification.
+    // The stop command only calls the full scan directly for a forced stop.
     [Fact]
     public void TcpParse_HasSharedHelper()
     {
@@ -449,7 +446,7 @@ public class ServerRegressionTests
         Assert.Contains("GetListeningInodes(", src);
         Assert.Contains("FindPidsLinux(", src);
         Assert.Contains("FindPidsLsof(", src);
-        Assert.Contains("FindPidsNetstat(", src);
+        Assert.Contains("FindPidsWindows(", src);
         var stop = SourceScan.Read("src", "Atheriz.Server", "Cli", "StopHandler.cs");
         Assert.Equal(1, SourceScan.Count(stop, "FindPidsListeningOnPort"));
     }

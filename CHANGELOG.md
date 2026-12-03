@@ -4,6 +4,18 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.58.0.0] - 2026-12-03
+
+### Webclient
+
+- Build and launch scripts share a webclient source hash across Windows, macOS, and Linux. Shell builds on macOS no longer require GNU hashing tools.
+- Windows batch builds clear the old webclient assets before staging their replacements.
+
+### Server
+
+- Server lifecycle commands recognize DLL-hosted servers and verify TCP listener ownership on Windows and macOS.
+- Background servers on macOS use the system library to detach from their launching terminal.
+
 ## [0.57.0.1] - 2026-12-03
 
 ### Webclient

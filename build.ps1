@@ -28,44 +28,15 @@
     Force a webclient rebuild, then build .NET.
 
 .NOTES
-    House rule for this script: only Get-WebclientHash and
-    Test-NeedsWebBuild return values via the output stream (callers
+    House rule for this script: only Test-NeedsWebBuild returns a value via the output stream (callers
     capture them with $x = ...). Every other function communicates
     its exit code via $script:BuildExitCode and is always called
     WITHOUT capturing, so Write-Output status lines and external
     program output flow to stdout instead of polluting a return value.
 
-    Intentional parity fixes vs build.cmd (matching build.sh):
-      * A missing atheriz_draw/index.html also forces a rebuild
-        (build.cmd only re-checked the webclient side in its second
-        gate, so a deleted draw entry would be missed).
-      * Cleans the staged webclient/ dir and nested staging artifacts
-        (wwwroot/assets/assets, wwwroot/webclient/webclient) like
-        build.sh; build.cmd left webclient/ contents stale.
-      * Builds .NET Release only, like build.sh and build.cmd (no Debug
-        configuration is produced any more).
-      * Unknown args are an error (like build.sh); build.cmd silently
-        ignored them. Hash-file comparison trims whitespace so legacy
-        hash files with a trailing space still match.
-    The content hash covers exactly the same inputs as build.cmd
-    (webclient/src + webclient/fonts + vite.config.ts + package.json),
-    computed by the same snippet, so the two agree byte-for-byte.
-    build.sh additionally folds in package-lock.json + tsconfig.json
-    and will disagree once those change without src/config changes.
-
-    Two Get-ChildItem quirks are load-bearing here, kept verbatim:
-      * Enumerating the package.json *file* path with -Recurse uses
-        wildcard-child semantics: it matches every file NAMED
-        package.json under webclient/ (root + node_modules), not just
-        the root one. Same in build.cmd. Do NOT "fix" the path list —
-        it would desync the skip decision.
-      * Sort-Object is culture-sensitive AND differs between runtimes
-        (.NET Framework/NLS on Windows PowerShell 5.1 vs ICU on
-        PowerShell 7+). Get-WebclientHash therefore delegates to the
-        exact build.cmd snippet in a `powershell -NoProfile` child
-        whenever powershell.exe exists, so all Windows scripts agree
-        byte-for-byte; the internal ordinal sort is only the fallback
-        for hosts without it (e.g. Linux pwsh).
+    The launchers and build scripts use the same Node.js source hash.
+    Both staged entry pages and a terminal bundle are required to reuse
+    a build. Hash-file comparison trims whitespace.
 #>
 [CmdletBinding(PositionalBinding = $false)]
 param(
@@ -100,107 +71,6 @@ function Write-Stderr {
 function Fail-Build {
     param([Parameter(Mandatory = $true)][int] $Code)
     $script:BuildExitCode = $Code
-}
-
-function Get-WebclientHash {
-    <#
-    .SYNOPSIS
-        Hash of webclient sources, byte-identical to build.cmd.
-    .DESCRIPTION
-        Concatenates the raw bytes of every file under webclient/src and
-        webclient/fonts plus vite.config.ts and package.json (sorted by
-        FullName) into one SHA256. Same inputs and enumeration as
-        build.cmd: config files are exact Get-Item reads, so copies under
-        node_modules never leak into the digest.
-
-        Whenever Windows PowerShell 5.1 is available, the hash is
-        computed by the exact build.cmd/atheriz.cmd snippet in a
-        `powershell -NoProfile` child (input dir passed via the
-        ATHERIZ_HASH_DIR env var to avoid quoting layers), so every
-        Windows script agrees byte-for-byte. Sort-Object is
-        culture-sensitive and NLS (.NET Framework) vs ICU
-        (PowerShell 7+) order some trees differently, which would
-        otherwise flap the skip decision across hosts/scripts.
-
-        Without powershell.exe (e.g. Linux pwsh) the same inputs are
-        hashed internally with an explicit ordinal sort: deterministic
-        on every host. Returns '' when webclient/src is missing or the
-        child produces no hash (callers treat that as a hard error;
-        build.cmd would hash the empty set instead — failing fast here
-        with a clear message is deliberate).
-    #>
-    param([Parameter(Mandatory = $true)][string] $WebclientDir)
-
-    if (-not (Test-Path (Join-Path $WebclientDir 'src') -PathType Container)) {
-        return ''
-    }
-    $ps51 = Get-Command powershell -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($null -ne $ps51) {
-        $env:ATHERIZ_HASH_DIR = $WebclientDir
-        try {
-            $out = @( & powershell -NoProfile -Command "`$files=@(Get-Item -LiteralPath (`$env:ATHERIZ_HASH_DIR + '\vite.config.ts'), (`$env:ATHERIZ_HASH_DIR + '\package.json'), (`$env:ATHERIZ_HASH_DIR + '\index.html'), (`$env:ATHERIZ_HASH_DIR + '\webclient\index.html') -ErrorAction SilentlyContinue; Get-ChildItem -LiteralPath (`$env:ATHERIZ_HASH_DIR + '\src'), (`$env:ATHERIZ_HASH_DIR + '\fonts'), (`$env:ATHERIZ_HASH_DIR + '\public') -Recurse -File -ErrorAction SilentlyContinue | Sort-Object FullName); `$sha=[System.Security.Cryptography.SHA256]::Create(); foreach(`$f in `$files){ `$bytes=[System.IO.File]::ReadAllBytes(`$f.FullName); `$null=`$sha.TransformBlock(`$bytes,0,`$bytes.Length,`$null,`$null)}; `$sha.TransformFinalBlock([byte[]]::new(0),0,0) | Out-Null; [System.BitConverter]::ToString(`$sha.Hash).Replace('-','').ToLower()" 2>$null )
-            $childOk = ($LASTEXITCODE -eq 0)
-        }
-        finally {
-            Remove-Item Env:\ATHERIZ_HASH_DIR -ErrorAction SilentlyContinue
-        }
-        if ($childOk) {
-            $h = @($out | ForEach-Object { "$_".Trim() } | Where-Object { $_ -ne '' }) | Select-Object -Last 1
-            if ($h -match '^[0-9a-f]{64}$') {
-                return $h
-            }
-        }
-        Write-Stderr 'error: failed to compute webclient/src hash (powershell subprocess produced no hash)'
-        return ''
-    }
-    $inputs = @(
-        (Join-Path $WebclientDir 'src'),
-        (Join-Path $WebclientDir 'fonts'),
-        (Join-Path $WebclientDir 'public'),
-        (Join-Path $WebclientDir 'index.html'),
-        (Join-Path $WebclientDir 'webclient/index.html'),
-        (Join-Path $WebclientDir 'vite.config.ts'),
-        (Join-Path $WebclientDir 'package.json')
-    )
-    # Ordinal fallback (see .DESCRIPTION): Sort-Object is
-    # culture-sensitive and NLS (.NET Framework) vs ICU (PowerShell
-    # 7+) disagree on some trees, which would flap the skip decision
-    # across hosts.
-    $paths = @()
-    foreach ($p in $inputs) {
-        $item = Get-Item -LiteralPath $p -ErrorAction SilentlyContinue
-        if ($null -eq $item) { continue }
-        if ($item -is [System.IO.DirectoryInfo]) {
-            foreach ($f in (Get-ChildItem -LiteralPath $p -Recurse -File -ErrorAction SilentlyContinue)) {
-                $paths += $f.FullName
-            }
-        }
-        else {
-            $paths += $item.FullName
-        }
-    }
-    [Array]::Sort($paths, [System.StringComparer]::Ordinal)
-
-    if ($paths.Count -eq 0) {
-        return ''
-    }
-    $sha = [System.Security.Cryptography.SHA256]::Create()
-    try {
-        foreach ($fullName in $paths) {
-            $bytes = [System.IO.File]::ReadAllBytes($fullName)
-            if ($bytes.Length -gt 0) {
-                # 0-byte files contribute nothing; skipping the
-                # TransformBlock call keeps this total (avoids a
-                # zero-length TransformBlock edge case).
-                [void]$sha.TransformBlock($bytes, 0, $bytes.Length, $null, $null)
-            }
-        }
-        [void]$sha.TransformFinalBlock([byte[]]::new(0), 0, 0)
-        return ([System.BitConverter]::ToString($sha.Hash).Replace('-', '').ToLowerInvariant())
-    }
-    finally {
-        $sha.Dispose()
-    }
 }
 
 function Test-NeedsWebBuild {
@@ -473,8 +343,8 @@ function Invoke-AtherizBuild {
         return
     }
 
-    $srcHash = Get-WebclientHash -WebclientDir $webclientDir
-    if ([string]::IsNullOrEmpty($srcHash)) {
+    $srcHash = & node (Join-Path $webclientDir 'hash-build-inputs.mjs') $webclientDir
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrEmpty($srcHash)) {
         Write-Stderr 'error: failed to compute webclient/src hash'
         Fail-Build 1
         return

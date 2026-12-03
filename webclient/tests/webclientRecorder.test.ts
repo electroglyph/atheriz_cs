@@ -1,10 +1,15 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SessionRecorder } from '../src/webclient/recorder';
 
 describe('webclient session recorder', () => {
-    it('writes an asciinema-compatible header and events', () => {
+    beforeEach(() => {
         vi.useFakeTimers();
         vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+    });
+
+    afterEach(() => vi.useRealTimers());
+
+    it('writes an asciinema-compatible header and events', () => {
         const recorder = new SessionRecorder();
         recorder.start({ cols: 80, rows: 24 }, { cols: 40, rows: 24 }, 50, true);
         recorder.output('o', 'hello');
@@ -15,7 +20,6 @@ describe('webclient session recorder', () => {
         expect(output).toContain('"title":"xtermia3 recording"');
         expect(output).toContain('[0,"o","hello"]');
         expect(recorder.active).toBe(false);
-        vi.useRealTimers();
     });
 
     it('records layout changes as resize events', () => {

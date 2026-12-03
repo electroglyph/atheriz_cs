@@ -450,18 +450,20 @@ public class StopSafetyTests
         Assert.Contains("ReleaseIfOwner", src);
     }
 
-    [Fact]
-    public void PerPidPortCheck_AttributesListenerToHolderOnly()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PerPidPortCheck_AttributesListenerToHolderOnly(bool useIpv6)
     {
         // A bound port is attributed to its holder and to nobody else.
-        if (!OperatingSystem.IsLinux()) return; // /proc attribution is Linux-only
-        var listener = new TcpListener(IPAddress.Loopback, 0);
+        if (useIpv6 && !Socket.OSSupportsIPv6) return;
+        var listener = new TcpListener(useIpv6 ? IPAddress.IPv6Loopback : IPAddress.Loopback, 0);
         listener.Start();
         try
         {
             var port = ((IPEndPoint)listener.LocalEndpoint).Port;
             Assert.True(PidFile.IsProcessListeningOnPort(Environment.ProcessId, port));
-            Assert.False(PidFile.IsProcessListeningOnPort(999999, port));
+            Assert.False(PidFile.IsProcessListeningOnPort(int.MaxValue, port));
         }
         finally { listener.Stop(); }
     }

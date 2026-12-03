@@ -41,7 +41,7 @@ public sealed class PidFile : IDisposable
     {
         try
         {
-            var proc = Process.GetProcessById(pid);
+            using var proc = Process.GetProcessById(pid);
             try
             {
                 if (proc.HasExited) return false; // mirrors psutil.STATUS_ZOMBIE
@@ -75,7 +75,7 @@ public sealed class PidFile : IDisposable
                 // NOT enough: the test host loads Atheriz.Server.dll but its
                 // command line names the test assembly, so `stop` can never
                 // terminate a test run on pid reuse.
-                return HasServerCmdline(pid);
+                return HasServerCmdline(pid, stem);
             }
         catch { }
         return false;
@@ -90,24 +90,31 @@ public sealed class PidFile : IDisposable
     }
 
     /// <summary>
-    /// Reads <c>/proc/{pid}/cmdline</c> and reports whether it names the server
-    /// assembly (<c>Atheriz.Server.dll</c>) or a typed game host
-    /// (<c>&lt;Game&gt;.Host.dll</c>). The dot is load-bearing: a bare
-    /// "host.dll" substring is NOT trusted.
-    /// Non-Linux or unreadable → false (fail closed).
+    /// Checks the process command line for the server or typed game host assembly.
+    /// On Windows and macOS only the .NET host needs a command-line lookup.
     /// </summary>
-    private static bool HasServerCmdline(int pid)
+    private static bool HasServerCmdline(int pid, string executableName)
     {
         try
         {
-            var cmdline = $"/proc/{pid}/cmdline";
-            if (!File.Exists(cmdline)) return false;
-            var text = File.ReadAllText(cmdline);
-            return text.Contains("Atheriz.Server.dll", StringComparison.OrdinalIgnoreCase)
-                || text.Contains(".Host.dll", StringComparison.OrdinalIgnoreCase);
+            if (OperatingSystem.IsLinux())
+                return NamesServerAssembly(File.ReadAllText($"/proc/{pid}/cmdline"));
+            if (executableName != "dotnet") return false;
+            var processId = pid.ToString(CultureInfo.InvariantCulture);
+            if (OperatingSystem.IsMacOS())
+                return RunTool("/bin/ps", ["-ww", "-p", processId, "-o", "command="]).Any(NamesServerAssembly);
+            if (OperatingSystem.IsWindows())
+                return RunWindowsPowerShell(
+                    $"(Get-CimInstance -ClassName Win32_Process -Filter 'ProcessId = {processId}' -ErrorAction Stop).CommandLine")
+                    .Any(NamesServerAssembly);
+            return false;
         }
         catch { return false; }
     }
+
+    private static bool NamesServerAssembly(string commandLine) =>
+        commandLine.Contains("Atheriz.Server.dll", StringComparison.OrdinalIgnoreCase)
+        || commandLine.Contains(".Host.dll", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Check if any TCP listener is on port — approximates <c>atheriz/atheriz.py:782-800 _process_listening_by_port</c> + <c>psutil.net_connections</c>.
@@ -166,7 +173,7 @@ public sealed class PidFile : IDisposable
 
     /// <summary>
     /// PIDs holding a LISTEN socket on <paramref name="port"/>. Discovery
-    /// is per-OS (Linux /proc scan, macOS lsof, Windows netstat) and every
+    /// is per-OS (Linux /proc scan, macOS lsof, Windows TCP connection table) and every
     /// path fails closed: empty means "unidentified" — unreadable tables,
     /// missing helper, or nothing listening — never "nobody listening".
     /// Callers must not treat empty as permission to signal blindly.
@@ -177,7 +184,7 @@ public sealed class PidFile : IDisposable
         {
             if (OperatingSystem.IsLinux()) return FindPidsLinux(port);
             if (OperatingSystem.IsMacOS()) return FindPidsLsof(port);
-            if (OperatingSystem.IsWindows()) return FindPidsNetstat(port);
+            if (OperatingSystem.IsWindows()) return FindPidsWindows(port);
         }
         catch { }
         return [];
@@ -215,81 +222,82 @@ public sealed class PidFile : IDisposable
         return [.. found];
     }
 
-    // macOS ships lsof: "COMMAND PID USER FD ..." rows, PID second column.
-    // Absent/unparsable lsof output degrades to unidentified, not to a guess.
     private static List<int> FindPidsLsof(int port)
     {
         SortedSet<int> found = [];
-        try
+        var portNumber = port.ToString(CultureInfo.InvariantCulture);
+        foreach (var line in RunTool("/usr/sbin/lsof", [$"-iTCP:{portNumber}", "-sTCP:LISTEN", "-Pn", "-Fp"]))
         {
-            foreach (var line in RunTool("lsof", $"-iTCP:{port} -sTCP:LISTEN -Pn"))
-            {
-                var cols = line.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
-                if (cols.Length < 2 || cols[0] == "COMMAND") continue;
-                if (int.TryParse(cols[1], out var pid)) found.Add(pid);
-            }
+            if (line.StartsWith('p') && int.TryParse(line.AsSpan(1), CultureInfo.InvariantCulture, out var pid) && pid > 0)
+                found.Add(pid);
         }
-        catch { }
         return [.. found];
     }
 
-    // Windows netstat rows look like
-    // "TCP 0.0.0.0:9999 0.0.0.0:0 LISTENING 1234" (proto local foreign
-    // state pid). State names localize; anything unparsable degrades to
-    // unidentified rather than risking a wrong pid.
-    private static List<int> FindPidsNetstat(int port)
+    private static List<int> FindPidsWindows(int port)
     {
         SortedSet<int> found = [];
-        try
+        var portNumber = port.ToString(CultureInfo.InvariantCulture);
+        foreach (var line in RunWindowsPowerShell(
+                     $"(Get-NetTCPConnection -State Listen -LocalPort {portNumber} -ErrorAction SilentlyContinue).OwningProcess"))
         {
-            foreach (var line in RunTool("netstat", "-ano -p TCP"))
-            {
-                var cols = line.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
-                if (cols.Length < 5 || !cols[0].StartsWith("TCP", StringComparison.OrdinalIgnoreCase)) continue;
-                if (!cols[1].EndsWith($":{port}", StringComparison.Ordinal)) continue;
-                if (!cols[3].Equals("LISTENING", StringComparison.OrdinalIgnoreCase)) continue;
-                if (int.TryParse(cols[4], out var pid)) found.Add(pid);
-            }
+            if (int.TryParse(line, CultureInfo.InvariantCulture, out var pid) && pid > 0)
+                found.Add(pid);
         }
-        catch { }
         return [.. found];
     }
+
+    private static string[] RunWindowsPowerShell(string command) =>
+        RunTool(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"),
+            ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command]);
 
     /// <summary>
     /// Run a helper tool with no shell, capturing stdout lines. Any failure
     /// (missing binary, timeout, bad exit) yields no lines so discovery
     /// degrades to unidentified.
     /// </summary>
-    private static List<string> RunTool(string exe, string args)
+    private static string[] RunTool(string executable, string[] arguments)
     {
         try
         {
-            using var proc = new System.Diagnostics.Process();
-            proc.StartInfo.FileName = exe;
-            proc.StartInfo.Arguments = args;
-            proc.StartInfo.UseShellExecute = false;
-            proc.StartInfo.RedirectStandardOutput = true;
-            proc.StartInfo.RedirectStandardError = true;
-            proc.Start();
-            if (!proc.WaitForExit(5000)) { try { proc.Kill(); } catch { } return []; }
-            if (proc.ExitCode != 0) return [];
-            return proc.StandardOutput.ReadToEnd()
-                .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .ToList();
+            var startInfo = new ProcessStartInfo(executable, arguments)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
+            using var process = Process.Start(startInfo);
+            if (process is null) return [];
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            var output = process.StandardOutput.ReadToEndAsync(timeout.Token);
+            var errors = process.StandardError.ReadToEndAsync(timeout.Token);
+            try
+            {
+                Task.WhenAll(process.WaitForExitAsync(timeout.Token), output, errors).GetAwaiter().GetResult();
+                return process.ExitCode == 0
+                    ? output.GetAwaiter().GetResult().Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    : [];
+            }
+            catch (OperationCanceledException)
+            {
+                try { process.Kill(entireProcessTree: true); } catch { }
+                return [];
+            }
         }
         catch { return []; }
     }
 
     /// <summary>
-    /// Verify pid actually holds LISTEN on port. Fail closed: when per-PID
-    /// verification is unavailable (no /proc tables on non-Linux,
-    /// unreadable fd dir, unexpected errors) the answer is "not verified",
-    /// never the global port check — degrading to the global check would
-    /// let `stop` signal an unverified process on pid reuse.
+    /// Verify that the PID owns a listening socket on this port.
+    /// Missing process or socket data leaves the PID unverified.
     /// </summary>
     public static bool IsProcessListeningOnPort(int pid, int port)
     {
-        // Quick check via /proc/net/tcp + fd as above for single pid
+        if (!OperatingSystem.IsLinux())
+            return FindPidsListeningOnPort(port).Contains(pid);
+
+        // On Linux the requested PID's descriptors are enough.
         try
         {
             var targetInodes = GetListeningInodes(port, out bool tablesRead);
@@ -365,7 +373,8 @@ public sealed class PidFile : IDisposable
     {
         try
         {
-            var start = Process.GetProcessById(pid).StartTime;
+            using var process = Process.GetProcessById(pid);
+            var start = process.StartTime;
             return start.Kind == DateTimeKind.Utc ? start : start.ToUniversalTime();
         }
         catch { return null; }

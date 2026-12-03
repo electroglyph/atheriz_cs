@@ -138,14 +138,8 @@ public static class DaemonSpawner
                 // and declare ready for a server we did not start.
                 int childPid;
                 try { childPid = child.Id; } catch { childPid = -1; }
-                // Identity comes from the live child handle, not
-                // IsServerProcess: pid reuse is impossible while this
-                // handle is open, and IsServerProcess reads /proc
-                // cmdlines so it always fails for dotnet-hosted
-                // servers on Windows (dotnet.exe, no /proc) — that
-                // flapped every background start into a false "did
-                // not become ready" on healthy servers. The c ==
-                // childPid match still refuses a rival starter's claim.
+                // The live child handle supplies its identity without a
+                // separate process lookup. Match the claim to that child.
                 var (ready, died) = await WaitForReadyAsync(
                     () => PidFile.TryReadPid(pidPath),
                     childPid,

@@ -46,16 +46,7 @@ public static partial class DaemonDetach
     {
         try
         {
-            int rc;
-            if (OperatingSystem.IsMacOS())
-            {
-                try { rc = SetSidSystem(); }
-                catch { rc = SetSidLibc(); }
-            }
-            else
-            {
-                rc = SetSidLibc();
-            }
+            var rc = OperatingSystem.IsMacOS() ? SetSidSystem() : SetSidLibc();
             // setsid returns the new session id (== pid) on success, -1 on error.
             DetachNote = rc < 0 ? $"setsid failed; continuing attached" : $"detached with setsid (session {rc})";
         }
@@ -69,6 +60,7 @@ public static partial class DaemonDetach
     }
 
     private const int ReadWriteFlag = 2; // O_RDWR
+    private const string MacSystemLibrary = "libSystem.dylib";
 
     // A background child inherits every inheritable fd of its parent,
     // including duplicates of the redirected stdout/stderr pipes. .NET's
@@ -79,7 +71,7 @@ public static partial class DaemonDetach
     // fds aliasing those same pipes/sockets (matched by link target, so
     // runtime-internal pipes like the signal-delivery pipe — closing which
     // silently re-armed SIGHUP death — and regular files stay open).
-    // Linux-only: macOS keeps the old behavior (untestable on this host).
+    // Resolving descriptor targets through /proc is Linux-specific.
     private static void CloseInheritedPipesAndSockets()
     {
         if (!OperatingSystem.IsLinux()) return;
@@ -141,25 +133,25 @@ public static partial class DaemonDetach
     [LibraryImport("libc", EntryPoint = "setsid", SetLastError = true)]
     private static partial int SetSidLibc();
 
-    [LibraryImport("__Internal", EntryPoint = "setsid", SetLastError = true)]
+    [LibraryImport(MacSystemLibrary, EntryPoint = "setsid", SetLastError = true)]
     private static partial int SetSidSystem();
 
     [LibraryImport("libc", EntryPoint = "open", SetLastError = true)]
     private static partial int OpenLibc([MarshalAs(UnmanagedType.LPUTF8Str)] string pathname, int flags);
 
-    [LibraryImport("__Internal", EntryPoint = "open", SetLastError = true)]
-    private static partial int OpenSystem([MarshalAs(UnmanagedType.LPUTF8Str)] string pathname, int flags);
+    [LibraryImport(MacSystemLibrary, EntryPoint = "open", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial int OpenSystem(string pathname, int flags);
 
     [LibraryImport("libc", EntryPoint = "dup2", SetLastError = true)]
     private static partial int Dup2Libc(int oldfd, int newfd);
 
-    [LibraryImport("__Internal", EntryPoint = "dup2", SetLastError = true)]
+    [LibraryImport(MacSystemLibrary, EntryPoint = "dup2", SetLastError = true)]
     private static partial int Dup2System(int oldfd, int newfd);
 
     [LibraryImport("libc", EntryPoint = "close", SetLastError = true)]
     private static partial int CloseLibc(int fd);
 
-    [LibraryImport("__Internal", EntryPoint = "close", SetLastError = true)]
+    [LibraryImport(MacSystemLibrary, EntryPoint = "close", SetLastError = true)]
     private static partial int CloseSystem(int fd);
 
     [LibraryImport("kernel32.dll")]

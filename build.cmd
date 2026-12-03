@@ -1,7 +1,7 @@
 @echo off
 REM Build webclient (only if webclient/src changed) + .NET engine
 REM Mirrors build.sh incremental logic — standalone, webclient required
-setlocal
+setlocal DisableDelayedExpansion
 
 set "SCRIPT_DIR=%~dp0"
 if "%SCRIPT_DIR:~-1%"=="\" set "SCRIPT_DIR=%SCRIPT_DIR:~0,-1%"
@@ -46,27 +46,19 @@ if %errorlevel% neq 0 (
   exit /b 1
 )
 
-REM --- compute hash of webclient/src + fonts + config ---
-REM Paths reach PowerShell through the environment ($env:HASH_*), never
-REM pasted into the command text: quotes, %, !, & and spaces in the repo
-REM path stay harmless.
-set "HASH_SRC_DIR=%WEBCLIENT_DIR%\src"
-set "HASH_FONTS_DIR=%WEBCLIENT_DIR%\fonts"
-set "HASH_PUBLIC_DIR=%WEBCLIENT_DIR%\public"
-set "HASH_DRAW_HTML=%WEBCLIENT_DIR%\index.html"
-set "HASH_TERMINAL_HTML=%WEBCLIENT_DIR%\webclient\index.html"
-set "HASH_VITE_CONFIG=%WEBCLIENT_DIR%\vite.config.ts"
-set "HASH_PACKAGE_JSON=%WEBCLIENT_DIR%\package.json"
+pushd "%WEBCLIENT_DIR%"
+if errorlevel 1 exit /b 1
 set "SRC_HASH="
-for /f "delims=" %%h in ('powershell -NoProfile -Command "$hash=''; $files=@(Get-Item -LiteralPath $env:HASH_VITE_CONFIG, $env:HASH_PACKAGE_JSON, $env:HASH_DRAW_HTML, $env:HASH_TERMINAL_HTML -ErrorAction SilentlyContinue; Get-ChildItem -LiteralPath $env:HASH_SRC_DIR, $env:HASH_FONTS_DIR, $env:HASH_PUBLIC_DIR -Recurse -File -ErrorAction SilentlyContinue) | Sort-Object FullName; $sha=[System.Security.Cryptography.SHA256]::Create(); foreach($f in $files){ $bytes=[System.IO.File]::ReadAllBytes($f.FullName); $null=$sha.TransformBlock($bytes,0,$bytes.Length,$null,$null)}; $sha.TransformFinalBlock([byte[]]::new(0),0,0) | Out-Null; [System.BitConverter]::ToString($sha.Hash).Replace('-','').ToLower()"') do set "SRC_HASH=%%h"
-
+for /f "delims=" %%h in ('node hash-build-inputs.mjs .') do set "SRC_HASH=%%h"
 if "%SRC_HASH%"=="" (
+  popd
   echo error: failed to compute webclient/src hash 1>&2
   exit /b 1
 )
 
 set "XTERM_REVISION="
-for /f "delims=" %%r in ('node "%WEBCLIENT_DIR%\scripts\sync-xterm-overlay.mjs" --revision') do set "XTERM_REVISION=%%r"
+for /f "delims=" %%r in ('node scripts\sync-xterm-overlay.mjs --revision') do set "XTERM_REVISION=%%r"
+popd
 if "%XTERM_REVISION%"=="" (
   echo error: failed to look up the xterm.js overlay branch 1>&2
   exit /b 1
@@ -80,6 +72,7 @@ if "%FORCE%"=="1" set "NEED_WEB_BUILD=1"
 if not "%STORED_XTERM_REVISION%"=="%XTERM_REVISION%" set "NEED_WEB_BUILD=1"
 if not exist "%SRC_HASH_FILE%" set "NEED_WEB_BUILD=1"
 if not exist "%DEST_WWWROOT%\webclient\index.html" set "NEED_WEB_BUILD=1"
+if not exist "%DEST_WWWROOT%\atheriz_draw\index.html" set "NEED_WEB_BUILD=1"
 dir /b "%DEST_WWWROOT%\assets\webclient-*.js" >nul 2>nul
 if %errorlevel% neq 0 set "NEED_WEB_BUILD=1"
 
@@ -99,14 +92,15 @@ if "%NEED_WEB_BUILD%"=="0" (
   popd
 
   if not exist "%SRC_DIST%" (
-    echo error: vite build did not produce %SRC_DIST% 1>&2
+    echo error: vite build did not produce "%SRC_DIST%" 1>&2
     exit /b 1
   )
   if not exist "%DEST_WWWROOT%" mkdir "%DEST_WWWROOT%"
   REM clean old
-  if exist "%DEST_WWWROOT%\assets" rmdir /s /q "%DEST_WWWROOT%\assets%"
+  if exist "%DEST_WWWROOT%\assets" rmdir /s /q "%DEST_WWWROOT%\assets"
   if exist "%DEST_WWWROOT%\atheriz_draw" rmdir /s /q "%DEST_WWWROOT%\atheriz_draw"
-  if exist "%SRC_DIST%\gfonts" if exist "%DEST_WWWROOT%\gfonts" rmdir /s /q "%DEST_WWWROOT%\gfonts%"
+  if exist "%DEST_WWWROOT%\webclient" rmdir /s /q "%DEST_WWWROOT%\webclient"
+  if exist "%SRC_DIST%\gfonts" if exist "%DEST_WWWROOT%\gfonts" rmdir /s /q "%DEST_WWWROOT%\gfonts"
   if exist "%SRC_DIST%\chafa.wasm" del /q "%DEST_WWWROOT%\chafa.wasm" 2>nul
 
   xcopy /E /Y /I "%SRC_DIST%\assets" "%DEST_WWWROOT%\assets\" >nul
@@ -128,10 +122,8 @@ if "%NEED_WEB_BUILD%"=="0" (
 
   copy /Y "%WEBCLIENT_DIR%\node_modules\.xterm-overlay-revision" "%XTERM_REVISION_FILE%" >nul
   if errorlevel 1 exit /b 1
-  echo %SRC_HASH%>"%SRC_HASH_FILE%"
-  REM no space before the redirect above: a trailing space would land in the
-  REM hash file and break the unchanged-skip comparison on the next run
-  echo Webclient deployed to %DEST_WWWROOT%
+  >"%SRC_HASH_FILE%" echo %SRC_HASH%
+  echo Webclient deployed to "%DEST_WWWROOT%"
 )
 
 echo Building .NET...
