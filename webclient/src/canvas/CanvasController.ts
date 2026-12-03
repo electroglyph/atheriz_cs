@@ -86,13 +86,20 @@ export class CanvasController {
         // Need to pass keyboard modifiers during tracking sometimes
         this.toolManager.updateModifiers(e.shiftKey, e.altKey, e.ctrlKey);
 
+        if (!this.isDragging && e.target !== this.canvas) {
+            if (this.lastCell) this.toolManager.onMouseLeave();
+            this.lastCell = null;
+            return;
+        }
+
         const rect = this.canvas.getBoundingClientRect();
-        
+
         // Check if mouse is hovering canvas at all to conditionally trigger un-hover
         if (e.clientX < rect.left || e.clientX > rect.right || 
             e.clientY < rect.top || e.clientY > rect.bottom) {
             if (!this.isDragging) {
-                this.toolManager.onMouseLeave();
+                if (this.lastCell) this.toolManager.onMouseLeave();
+                this.lastCell = null;
                 return;
             }
         }
@@ -124,9 +131,12 @@ export class CanvasController {
         this.toolManager.onMouseUp(cell);
         
         const rect = this.canvas.getBoundingClientRect();
-        if (e.clientX >= rect.left && e.clientX <= rect.right && 
+        if (e.target === this.canvas && e.clientX >= rect.left && e.clientX <= rect.right &&
             e.clientY >= rect.top && e.clientY <= rect.bottom) {
             this.toolManager.onHover(cell);
+            this.lastCell = cell;
+        } else {
+            this.toolManager.onMouseLeave();
         }
     }
 

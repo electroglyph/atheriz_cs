@@ -3,6 +3,10 @@
 Webclient (`webclient/`) release notes, split out from the engine `CHANGELOG.md`
 2026-09-25. Versioning follows `webclient/package.json`.
 
+## [1.13.1] - 2026-12-02
+
+- Cursor previews repaint only the affected map area, keeping the editor responsive while moving the pointer or using dialogs.
+
 ## [1.13.0] - 2026-12-02
 
 - Image and text import use a prebuilt WebAssembly package with Chafa 1.18.3.

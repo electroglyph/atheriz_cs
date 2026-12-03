@@ -23,6 +23,13 @@ const VIEW_STATE_MARGIN = 32;
 /** Overscan past the visible scroll area when the view grows, in px. */
 const VIEW_OVERSCAN_PX = 256;
 
+interface CellRect {
+    left: number;
+    top: number;
+    right: number;
+    bottom: number;
+}
+
 export interface CanvasViewSize {
     viewCols: number;
     viewRows: number;
@@ -129,6 +136,7 @@ export class GridRenderer {
 
     // Optional overlays for previewing tool actions
     private previewCells = new Map<string, { cell: Cell; overlayOnly?: boolean }>();
+    private previewBounds: CellRect | null = null;
     private selectedCells: Set<string> = new Set();
     private roomCells: Set<string> = new Set();
     private roomColor: string = '#00CCCC';
@@ -293,18 +301,57 @@ export class GridRenderer {
     }
 
     public setPreview(cells: {col: number, row: number, cell: Cell, overlayOnly?: boolean}[]) {
+        const previous = this.previewBounds;
+        let next: CellRect | null = null;
         this.previewCells.clear();
         for (const c of cells) {
             this.previewCells.set(`${c.col},${c.row}`, c);
+            const x = this.offsetCol + c.col;
+            const y = this.offsetRow + c.row;
+            next ??= { left: x, top: y, right: x + 1, bottom: y + 1 };
+            next.left = Math.min(next.left, x);
+            next.top = Math.min(next.top, y);
+            next.right = Math.max(next.right, x + 1);
+            next.bottom = Math.max(next.bottom, y + 1);
         }
-        this.render();
+        this.previewBounds = next;
+        // Paint overlapping previews once. A jump across the map needs
+        // only the old and new footprints.
+        if (previous && next && previous.left <= next.right && next.left <= previous.right &&
+            previous.top <= next.bottom && next.top <= previous.bottom) {
+            this.repaintPreview({
+                left: Math.min(previous.left, next.left), top: Math.min(previous.top, next.top),
+                right: Math.max(previous.right, next.right), bottom: Math.max(previous.bottom, next.bottom),
+            });
+        } else {
+            if (previous) this.repaintPreview(previous);
+            if (next) this.repaintPreview(next);
+        }
+    }
+
+    private repaintPreview(rect: CellRect): void {
+        // Include glyph overhang and both sides of boundary strokes.
+        const left = Math.max(0, rect.left - 1);
+        const top = Math.max(0, rect.top - 1);
+        const right = Math.min(this.viewCols, rect.right + 1);
+        const bottom = Math.min(this.viewRows, rect.bottom + 1);
+        if (left >= right || top >= bottom) return;
+        if (left === 0 && top === 0 && right === this.viewCols && bottom === this.viewRows) {
+            this.render();
+            return;
+        }
+        const { width, height } = this.metrics;
+        this.ctx.save();
+        this.ctx.beginPath();
+        this.ctx.rect(left * width, top * height, (right - left) * width, (bottom - top) * height);
+        this.ctx.clip();
+        this.paint(Math.max(0, left - 1), Math.max(0, top - 1),
+            Math.min(this.viewCols, right + 1), Math.min(this.viewRows, bottom + 1));
+        this.ctx.restore();
     }
 
     public clearPreview() {
-        if (this.previewCells.size > 0) {
-            this.previewCells.clear();
-            this.render();
-        }
+        if (this.previewBounds) this.setPreview([]);
     }
 
     public setSelection(cells: Set<string>) {
@@ -351,12 +398,16 @@ export class GridRenderer {
     }
 
     public render() {
+        this.paint(0, 0, this.viewCols, this.viewRows);
+    }
+
+    private paint(left: number, top: number, right: number, bottom: number) {
         const { width, height } = this.metrics;
         const ox = this.offsetCol * width;
         const oy = this.offsetRow * height;
 
         this.ctx.fillStyle = '#000000';
-        this.ctx.fillRect(0, 0, this.viewCols * width, this.viewRows * height);
+        this.ctx.fillRect(left * width, top * height, (right - left) * width, (bottom - top) * height);
 
         const bgColors = new Map<string, Path2D>();
         const chars = new Map<string, {text: string, x: number, y: number}[]>();
@@ -397,16 +448,18 @@ export class GridRenderer {
             }
         };
 
-        // One surface for the whole view: the loop runs over element
-        // cells and reads storage at the inset. Outside storage the
-        // composite is null and the square stays empty grid.
-        for (let row = 0; row < this.viewRows; row++) {
-            for (let col = 0; col < this.viewCols; col++) {
+        // The grid covers empty margins, but only storage and tool previews contain ink.
+        const firstCol = Math.max(left, Math.min(this.offsetCol, this.previewBounds?.left ?? Infinity));
+        const firstRow = Math.max(top, Math.min(this.offsetRow, this.previewBounds?.top ?? Infinity));
+        const endCol = Math.min(right, Math.max(this.offsetCol + this.state.width, this.previewBounds?.right ?? 0));
+        const endRow = Math.min(bottom, Math.max(this.offsetRow + this.state.height, this.previewBounds?.bottom ?? 0));
+        for (let row = firstRow; row < endRow; row++) {
+            for (let col = firstCol; col < endCol; col++) {
                 const scol = col - this.offsetCol;
                 const srow = row - this.offsetRow;
                 const preview = this.previewCells.get(`${scol},${srow}`);
-                const baseCell = this.state.getCompositeCell(scol, srow) || { char: '', fg: [204, 204, 204] as [number, number, number], bg: [0, 0, 0] as [number, number, number] };
-                const cell = preview?.cell ?? baseCell;
+                const cell = preview?.cell ?? this.state.getCompositeCell(scol, srow);
+                if (!cell) continue;
                 const opacity = preview ? 0.7 : 1.0;
 
                 // Resolve the transparent-background marker on the preview path
@@ -438,13 +491,13 @@ export class GridRenderer {
         this.ctx.strokeStyle = '#222';
         this.ctx.lineWidth = 1;
         this.ctx.beginPath();
-        for (let col = 1; col < this.viewCols; col++) {
-            this.ctx.moveTo(col * width + 0.5, 0);
-            this.ctx.lineTo(col * width + 0.5, this.viewRows * height);
+        for (let col = Math.max(1, left); col < right; col++) {
+            this.ctx.moveTo(col * width + 0.5, top * height);
+            this.ctx.lineTo(col * width + 0.5, bottom * height);
         }
-        for (let row = 1; row < this.viewRows; row++) {
-            this.ctx.moveTo(0, row * height + 0.5);
-            this.ctx.lineTo(this.viewCols * width, row * height + 0.5);
+        for (let row = Math.max(1, top); row < bottom; row++) {
+            this.ctx.moveTo(left * width, row * height + 0.5);
+            this.ctx.lineTo(right * width, row * height + 0.5);
         }
         this.ctx.stroke();
 
@@ -456,6 +509,17 @@ export class GridRenderer {
             this.ctx.strokeRect(ox + b.col * width, oy + b.row * height, b.w * width, b.h * height);
         }
 
+        const cellsInPaint = (cells: Set<string>): Set<string> => {
+            if ((right - left) * (bottom - top) >= cells.size) return cells;
+            const visible = new Set<string>();
+            for (let y = top; y < bottom; y++) {
+                for (let x = left; x < right; x++) {
+                    const key = `${x - this.offsetCol},${y - this.offsetRow}`;
+                    if (cells.has(key)) visible.add(key);
+                }
+            }
+            return visible;
+        };
         const strokeCellOutlines = (cells: Set<string>) => {
             this.ctx.beginPath();
             for (const key of cells) {
@@ -483,7 +547,8 @@ export class GridRenderer {
             this.ctx.save();
             this.ctx.globalAlpha = 0.16;
             this.ctx.fillStyle = this.roomColor;
-            for (const key of this.roomCells) {
+            const rooms = cellsInPaint(this.roomCells);
+            for (const key of rooms) {
                 const parsed = parseCellKey(key);
                 if (!parsed) continue;
                 this.ctx.fillRect(ox + parsed.col * width, oy + parsed.row * height, width, height);
@@ -494,7 +559,7 @@ export class GridRenderer {
             this.ctx.strokeStyle = this.roomColor;
             this.ctx.lineWidth = 2;
             this.ctx.beginPath();
-            for (const [x1, y1, x2, y2] of roomBoundaryEdges(this.roomCells)) {
+            for (const [x1, y1, x2, y2] of roomBoundaryEdges(rooms)) {
                 this.ctx.moveTo(ox + x1 * width, oy + y1 * height);
                 this.ctx.lineTo(ox + x2 * width, oy + y2 * height);
             }
@@ -504,7 +569,7 @@ export class GridRenderer {
         if (this.selectedCells.size > 0) {
             this.ctx.strokeStyle = '#FFCC00';
             this.ctx.lineWidth = 2;
-            strokeCellOutlines(this.selectedCells);
+            strokeCellOutlines(cellsInPaint(this.selectedCells));
         }
 
         const baseFont = this.metrics.font;
@@ -528,13 +593,13 @@ export class GridRenderer {
 
         if (underlines.length > 0) {
             this.ctx.lineWidth = 1;
-            this.ctx.beginPath();
             for (const ul of underlines) {
+                this.ctx.beginPath();
                 this.ctx.strokeStyle = ul.color;
                 this.ctx.moveTo(ul.x, ul.y);
                 this.ctx.lineTo(ul.x + ul.w, ul.y);
+                this.ctx.stroke();
             }
-            this.ctx.stroke();
         }
 
         this.ctx.font = baseFont;

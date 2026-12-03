@@ -4,6 +4,12 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.56.0.1] - 2026-12-02
+
+### Webclient
+
+- Cursor previews repaint only the affected map area, keeping the editor responsive while moving the pointer or using dialogs.
+
 ## [0.56.0.0] - 2026-12-02
 
 ### Webclient
