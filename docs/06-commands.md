@@ -65,6 +65,8 @@ Items (get/put/give/container):
 | `drop` | player | `<thing>` | drops into the room (`You dropped: {name}`) |
 | `inventory` | player | — | `You are carrying: …` (`You are carrying nothing.` when empty) |
 
+Commands that target items match whole words in visible item names and aliases first. If no whole word matches, you can use any part of a word, regardless of case. For example, both `look comm` and `get ommod` can find a `marble commode`.
+
 Socials:
 
 | Command | Who | Args | What happens |

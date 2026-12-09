@@ -4,6 +4,12 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.58.0.3] - 2026-12-09
+
+### Commands
+
+- Commands that search for items now accept case-insensitive fragments of names and aliases when whole-word lookup finds no match.
+
 ## [0.58.0.2] - 2026-12-03
 
 ### Webclient

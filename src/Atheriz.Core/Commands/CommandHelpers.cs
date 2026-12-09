@@ -186,16 +186,11 @@ public static partial class CommandHelpers
         }
         // Standard search via caller + loc fallback — use virtual Search so mocks work (mirrors python caller.search)
         var matches = caller.Search(raw, true, caller);
-        if (matches.Count == 0)
+        return ContentUtils.PreferWholeWords(matches, () =>
         {
             var loc = caller.ResolveLocationObject();
-            if (loc is not null && loc.Access(caller, "view"))
-            {
-                if (loc is Node node) matches = node.Search(raw, true, caller);
-                else matches = ContentUtils.Search(loc, raw, ObjectRegistry.GetSingle, true, caller);
-            }
-        }
-        return matches;
+            return loc is not null && loc.Access(caller, "view") ? SearchIn(loc, raw, caller) : [];
+        });
     }
 
     /// <summary>

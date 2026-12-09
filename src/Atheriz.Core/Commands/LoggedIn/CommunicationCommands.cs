@@ -350,11 +350,9 @@ public sealed class GroupCommand : LoggedInCommand
     private static GameObject? ResolveMember(GameObject go, string targetName, string selfMsg)
     {
         var matches = ContentUtils.Search(go, targetName, ObjectRegistry.GetSingle, true, go);
-        GameObject? loc = null;
-        if (matches.Count == 0) { var locTmp = go.ResolveLocationObject() as GameObject; if (locTmp is not null && locTmp.Access(go, "view")) loc = locTmp; }
-        else loc = go.ResolveLocationObject() as GameObject;
-        if (matches.Count == 0 && loc is not null)
-            matches = loc is Node n ? n.Search(targetName, true, go) : ContentUtils.Search(loc, targetName, ObjectRegistry.GetSingle, true, go);
+        var loc = go.ResolveLocationObject();
+        matches = ContentUtils.PreferWholeWords(matches, () =>
+            loc is not null && loc.Access(go, "view") ? CommandHelpers.SearchIn(loc, targetName, go) : []);
         // Plain search returns the first match only, so a second object sharing
         // the resolved member's name would stay hidden. Probe both pools for a
         // same-named sibling and report multiples instead of guessing wrong.
@@ -470,11 +468,9 @@ public sealed class WhisperCommand : LoggedInCommand
             return null;
         }
         var matches = ContentUtils.Search(go, name, ObjectRegistry.GetSingle, true, go);
-        GameObject? loc = null;
-        if (matches.Count == 0) { var locTmp = go.ResolveLocationObject() as GameObject; if (locTmp is not null && locTmp.Access(go, "view")) loc = locTmp; }
-        else loc = go.ResolveLocationObject() as GameObject;
-        if (matches.Count == 0 && loc is not null)
-            matches = loc is Node n ? n.Search(name, true, go) : ContentUtils.Search(loc, name, ObjectRegistry.GetSingle, true, go);
+        var loc = go.ResolveLocationObject();
+        matches = ContentUtils.PreferWholeWords(matches, () =>
+            loc is not null && loc.Access(go, "view") ? CommandHelpers.SearchIn(loc, name, go) : []);
         if (matches.Count == 1)
         {
             var seen = matches[0];

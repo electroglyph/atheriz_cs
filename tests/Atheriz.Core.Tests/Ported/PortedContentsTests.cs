@@ -417,13 +417,13 @@ public class PortedContentsTests
     }
 
     [Fact]
-    public void SearchSubstringDoesNotMatchCaterpillar()
+    public void Search_SubstringMatchesUntilAWholeWordIsAvailable()
     {
         using var env = GlobalTestEnv.Enter();
         var bag = GameObject.Create("bag3", isContainer:true); ObjectRegistry.AddObject(bag);
         var caterpillar = GameObject.Create("caterpillar", isItem:true); ObjectRegistry.AddObject(caterpillar); caterpillar.MoveTo(bag);
         var res = bag.Search("cat");
-        Assert.DoesNotContain(caterpillar, res);
+        Assert.Same(caterpillar, Assert.Single(res));
         var cat = GameObject.Create("cat", isItem:true); ObjectRegistry.AddObject(cat); cat.MoveTo(bag);
         var res2 = bag.Search("cat");
         Assert.Contains(cat, res2); Assert.DoesNotContain(caterpillar, res2);

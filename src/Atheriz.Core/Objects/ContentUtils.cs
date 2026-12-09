@@ -28,11 +28,7 @@ public static class ContentUtils
 // Default depth cap for the recursive walks below (old settings/MAX_SEARCH_DEPTH 100).
     public const int DefaultMaxSearchDepth = 100;
 
-    // Lowered word set backing search matching, computed once per object per
-    // search (never cached across searches — names change). Membership here
-    // reproduces the old per-term TermMatches exactly: single-word terms can
-    // only match whole words, and a single-word name/alias is itself one word,
-    // so the old full-string equality arms add nothing beyond word lookup.
+    // Names and aliases share the same case-insensitive word lookup.
     private static HashSet<string> LoweredSearchTerms(GameObject obj)
     {
         HashSet<string> terms = new(StringComparer.Ordinal);
@@ -49,6 +45,17 @@ public static class ContentUtils
             foreach (var w in aliasL.Split(' ', StringSplitOptions.RemoveEmptyEntries)) terms.Add(w);
         }
         return terms;
+    }
+
+    private sealed class SubstringMatches : List<GameObject>;
+
+    // Search the second scope when it could supply a better match.
+    internal static List<GameObject> PreferWholeWords(List<GameObject> first, Func<List<GameObject>> searchNext)
+    {
+        if (first.Count == 0) return searchNext();
+        if (first is not SubstringMatches) return first;
+        var next = searchNext();
+        return next.Count > 0 && next is not SubstringMatches ? next : first;
     }
 
     public static IReadOnlyList<GameObject> FilterVisible(IEnumerable<GameObject> objs, GameObject? looker)
@@ -206,49 +213,38 @@ public static class ContentUtils
         }
 
         List<GameObject> matches = [];
-        // Membership acceleration for the duplicate guard below: GameObject
-        // equality is Id-based, so HashSet membership decides exactly what the
-        // old List.Contains decided. Insertion order still comes from the
-        // matches list iteration, keeping first-match-wins and indexed picks.
         HashSet<GameObject> seenMatches = [];
-        List<GameObject>? RecordMatch(GameObject o)
-        {
-            if (count == 1 && index == 0) return [o];
-            if (seenMatches.Add(o)) matches.Add(o);
-            if (matches.Count == count && index == 0) return matches;
-            return null;
-        }
         foreach (var o in objs)
         {
             var terms = LoweredSearchTerms(o);
-            // An empty required set matches nothing (found stays false), as
-            // before — All() alone would be vacuously true.
-            bool found = required.Count > 0 && required.All(terms.Contains);
-            if (found)
+            if ((required.Count > 0 && required.All(terms.Contains)) || optional.Any(terms.Contains))
             {
-                var done = RecordMatch(o);
-                if (done is not null) return done;
-                continue;
+                if (seenMatches.Add(o)) matches.Add(o);
+                if (count == matches.Count && index == 0) return matches;
             }
-            foreach (var s in optional)
+        }
+
+        if (matches.Count == 0 && start < end)
+        {
+            matches = new SubstringMatches();
+            var fragments = split[start..end];
+            foreach (var o in objs)
             {
-                if (terms.Contains(s))
+                var terms = LoweredSearchTerms(o);
+                if (fragments.All(fragment => terms.Any(term => term.Contains(fragment, StringComparison.Ordinal)))
+                    && seenMatches.Add(o))
                 {
-                    var done = RecordMatch(o);
-                    if (done is not null) return done;
-                    break;
+                    matches.Add(o);
+                    if (count == matches.Count && index == 0) return matches;
                 }
             }
         }
-        if (count == 0)
-        {
-            if (index == 0) return matches;
-            if (index <= matches.Count) return [matches[index - 1]];
-            return [];
-        }
-        if (index == 0 && matches.Count > count) return matches[..count];
-        if (index != 0 && index <= matches.Count) return [matches[index - 1]];
-        if (index != 0 && index > matches.Count) return [];
+
+        if (matches.Count == 0 || index > matches.Count) return [];
+        if (index == 0) return matches;
+        var selected = matches[index - 1];
+        matches.Clear();
+        matches.Add(selected);
         return matches;
     }
 

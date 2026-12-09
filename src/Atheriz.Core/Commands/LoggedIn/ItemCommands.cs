@@ -346,9 +346,9 @@ public sealed class PutCommand : LoggedInCommand
             destQuery = $"all {destQuery}";
         List<GameObject> destList = [];
         try { destList = goCaller.Search(destQuery, true, goCaller); } catch (Exception) { }
-        if (destList.Count==0 && loc is not null)
+        if (loc is not null)
         {
-            try { if (loc.Access(goCaller, "put")) destList = loc.Search(destQuery, true, goCaller); } catch (Exception) { }
+            try { destList = ContentUtils.PreferWholeWords(destList, () => loc.Access(goCaller, "put") ? loc.Search(destQuery, true, goCaller) : []); } catch (Exception) { }
         }
         if (destList.Count==0) { goCaller.Msg($"'{destName}' not found."); return; }
         if (destList.Count > 1)
