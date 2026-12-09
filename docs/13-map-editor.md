@@ -69,7 +69,7 @@ Rounded, double, and heavy lines follow slopes with connected steps in the selec
 
 Turn on **Overlay** in the tool options row to paint over existing tiles. Overlay glyphs use the selected font and stay within the underlying cell. They survive map saves and cropped exports. ANSI export shows the composite and retains the full editable document for reimport. The character picker can show Kreative Square's glyphs, including its private-use symbols.
 
-Undo and Redo sit beside the drawing tools (`Ctrl+Z` / `Ctrl+Shift+Z`). Use the bottom bar for zoom and display font. The left sidebar previews your selected glyph and colors above the palette. Click a swatch to change its color. The gradient stops appear when using Gradient or a gradient fill. Layers (right
+Undo and Redo sit beside the drawing tools (`Ctrl+Z` / `Ctrl+Shift+Z`). Selection changes have their own undo steps. After Escape clears a selection, Ctrl+Z restores the selected tiles and Ctrl+Shift+Z clears them again. Changing the active layer or toggling layer visibility also takes one step. Use the bottom bar for zoom and display font. The left sidebar previews your selected glyph and colors above the palette. Click a swatch to change its color. The gradient stops appear when using Gradient or a gradient fill. Layers (right
 sidebar) keep terrain on one layer and labels/props on another so a
 repaint never wipes the square's name. Settings round-trip: the editor
 restores your last save (active tool, colors, map source) when you

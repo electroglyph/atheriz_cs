@@ -4,6 +4,12 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.58.0.5] - 2026-12-09
+
+### Webclient
+
+- Undo and redo now follow tile selections, deselection with Escape, active layer changes, and layer visibility.
+
 ## [0.58.0.4] - 2026-12-09
 
 ### Webclient

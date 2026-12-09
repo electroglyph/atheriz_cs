@@ -213,6 +213,7 @@ async function startNewCanvasAfterLoadingRooms() {
     };
     await vi.waitFor(() => expect(exportRooms()).toEqual(rooms));
 
+    drawGesture('select', 0, 3, 1, 3);
     createCanvas();
     return { rooms, exportRooms, download };
 }
@@ -222,6 +223,50 @@ describe('draw boot wiring', () => {
         vi.restoreAllMocks();
         vi.resetModules();
         installStubs();
+    });
+
+    it('undoes and redoes Escape once per deselection, including with another tool active', async () => {
+        await bootWithRoom();
+        const button = (id: string) => document.getElementById(id) as HTMLButtonElement;
+        const roomSelected = () => button('btn-delete-rooms').style.display !== 'none';
+        drawGesture('select', 0, 1, 1, 1);
+        button('tool-move').click();
+        expect(roomSelected()).toBe(true);
+        const escape = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        escape();
+        escape();
+        expect(roomSelected()).toBe(false);
+        button('btn-undo').click();
+        expect(roomSelected()).toBe(true);
+        button('btn-undo').click();
+        expect(roomSelected()).toBe(false);
+        expect(button('btn-undo').disabled).toBe(true);
+        button('btn-redo').click();
+        expect(roomSelected()).toBe(true);
+        button('btn-redo').click();
+        expect(roomSelected()).toBe(false);
+    });
+
+    it('undoes layer activation and visibility independently', async () => {
+        await bootDrawApp();
+        const layers = () => document.querySelectorAll<HTMLElement>('.layer-item');
+        const undo = () => document.getElementById('btn-undo')!.click();
+        const redo = () => document.getElementById('btn-redo')!.click();
+        document.querySelector<HTMLElement>('.add-layer-btn')!.click();
+        layers()[1].click();
+        layers()[0].querySelector<SVGElement>('button[title="Toggle Visibility"] svg')!
+            .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        const opacity = () => layers()[0].querySelector<HTMLButtonElement>('button')!.style.opacity;
+        expect(layers()[1].classList.contains('active')).toBe(true);
+        expect(opacity()).toBe('0.4');
+        undo();
+        expect(opacity()).toBe('1');
+        undo();
+        expect(layers()[0].classList.contains('active')).toBe(true);
+        redo();
+        redo();
+        expect(layers()[1].classList.contains('active')).toBe(true);
+        expect(opacity()).toBe('0.4');
     });
 
     it('exports no room definitions after creating a new canvas', async () => {
@@ -240,7 +285,6 @@ describe('draw boot wiring', () => {
     it('preserves room edits made between undo and redo of New Canvas', async () => {
         const { exportRooms } = await startNewCanvasAfterLoadingRooms();
         document.getElementById('btn-undo')!.click();
-        drawGesture('select', 0, 3, 1, 3);
         const name = document.querySelector<HTMLInputElement>('.room-editor-name')!;
         name.value = 'North gate';
         name.dispatchEvent(new Event('input'));

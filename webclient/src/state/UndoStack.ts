@@ -1,6 +1,11 @@
 import { CanvasState } from './CanvasState';
 
-type UndoEntry = { id: number; state: CanvasState };
+interface SelectionHistory {
+    getSelectedCells(): Set<string>;
+    setSelection(cells: Set<string>): void;
+}
+
+type UndoEntry = { id: number; state?: CanvasState; selection?: Set<string> };
 
 export class UndoStack {
     private maxCapacity = 128;
@@ -14,6 +19,8 @@ export class UndoStack {
     private listeners: Set<() => void> = new Set();
     private pushListeners: Set<(evictedId?: number) => void> = new Set();
 
+    constructor(private readonly selection?: SelectionHistory) {}
+
     public setCurrentState(state: CanvasState) {
         this.currentState = state;
     }
@@ -22,8 +29,16 @@ export class UndoStack {
      * Should be called BEFORE a modification happens.
      */
     public push(state: CanvasState) {
+        return this.pushEntry(state.clone());
+    }
+
+    public pushSelection(): void {
+        if (this.selection) this.pushEntry();
+    }
+
+    private pushEntry(state?: CanvasState) {
         const id = this.nextId++;
-        this.undoStack.push({ id, state: state.clone() });
+        this.undoStack.push({ id, state, selection: this.selection?.getSelectedCells() });
         const evicted = this.undoStack.length > this.maxCapacity ? this.undoStack.shift() : undefined;
         this.redoStack = []; // Clear redo stack on new action
         this.notify();
@@ -46,27 +61,27 @@ export class UndoStack {
     public undo(): CanvasState | null {
         if (!this.canUndo() || !this.currentState) return null;
         
-        const { id, state } = this.undoStack.pop()!;
-        this.redoStack.push({ id, state: this.currentState.clone() });
+        const { id, state, selection } = this.undoStack.pop()!;
+        this.redoStack.push({ id, state: state && this.currentState.clone(), selection: this.selection?.getSelectedCells() });
         this.lastUndoId = id;
         this.lastRedoId = undefined;
-        this.currentState = state;
-        
+        if (state) this.currentState = state;
+        if (selection) this.selection?.setSelection(selection);
         this.notify();
-        return state;
+        return this.currentState;
     }
 
     public redo(): CanvasState | null {
         if (!this.canRedo() || !this.currentState) return null;
         
-        const { id, state } = this.redoStack.pop()!;
-        this.undoStack.push({ id, state: this.currentState.clone() });
+        const { id, state, selection } = this.redoStack.pop()!;
+        this.undoStack.push({ id, state: state && this.currentState.clone(), selection: this.selection?.getSelectedCells() });
         this.lastUndoId = undefined;
         this.lastRedoId = id;
-        this.currentState = state;
-        
+        if (state) this.currentState = state;
+        if (selection) this.selection?.setSelection(selection);
         this.notify();
-        return state;
+        return this.currentState;
     }
 
     /**

@@ -57,7 +57,7 @@ export class SelectionTool implements Tool, SelectionSync {
     // behind and two live tools never fight over one global slot.
     private escapeHandler: ((e: KeyboardEvent) => void) | null = null;
 
-    constructor() {
+    constructor(private readonly recordSelection?: () => void) {
         this.attachEscapeHandler();
     }
 
@@ -69,7 +69,7 @@ export class SelectionTool implements Tool, SelectionSync {
                 this.anchor = null;
                 this.lassoPath = [];
                 this.pendingMode = null;
-                this.clearSelection();
+                this.deselect();
                 e.preventDefault();
                 e.stopPropagation();
             }
@@ -124,19 +124,18 @@ export class SelectionTool implements Tool, SelectionSync {
     }
 
     private applyModifiers(ctx: ToolContext, newCells: Set<string>): void {
-        if (ctx.modifiers.altKey) {
-            for (const k of newCells) {
-                this.selectedCells.delete(k);
+        let next = newCells;
+        if (ctx.modifiers.altKey || ctx.modifiers.ctrlKey) {
+            next = this.getSelectedCells();
+            for (const cell of newCells) {
+                if (ctx.modifiers.altKey) next.delete(cell);
+                else next.add(cell);
             }
-        } else if (ctx.modifiers.ctrlKey) {
-            for (const k of newCells) {
-                this.selectedCells.add(k);
-            }
-        } else {
-            this.selectedCells = newCells;
         }
-        ctx.renderer.setSelection(this.selectedCells);
-        this.notifySelection();
+        if (next.size !== this.selectedCells.size || [...next].some(cell => !this.selectedCells.has(cell))) {
+            this.recordSelection?.();
+        }
+        this.setSelection(next);
     }
 
     onMouseDown(ctx: ToolContext, cell: Point): void {
@@ -168,7 +167,7 @@ export class SelectionTool implements Tool, SelectionSync {
         }
 
         if (!ctx.modifiers.ctrlKey && !ctx.modifiers.altKey) {
-            this.clearSelection(ctx);
+            ctx.renderer.clearSelection();
         }
 
         if (mode === 'rectangle') {
@@ -219,7 +218,7 @@ export class SelectionTool implements Tool, SelectionSync {
         if (mode === 'rectangle') {
             if (cell.x === anchor.x && cell.y === anchor.y) {
                 if (!ctx.modifiers.ctrlKey && !ctx.modifiers.altKey) {
-                    this.clearSelection(ctx);
+                    this.deselect(ctx);
                 }
             } else {
                 this.applyModifiers(ctx, this.getRectCells(anchor, cell));
@@ -266,7 +265,7 @@ export class SelectionTool implements Tool, SelectionSync {
             this.anchor = null;
             this.lassoPath = [];
             this.pendingMode = null;
-            this.clearSelection(ctx);
+            this.deselect(ctx);
             return true;
         }
         if (keyStr === 'Delete') {
@@ -279,6 +278,11 @@ export class SelectionTool implements Tool, SelectionSync {
             return this.pasteClipboard(ctx);
         }
         return false;
+    }
+
+    public deselect(ctx?: ToolContext): void {
+        if (this.hasSelection) this.recordSelection?.();
+        this.clearSelection(ctx);
     }
 
     public clearSelection(ctx?: ToolContext): void {
@@ -612,8 +616,7 @@ export class SelectionTool implements Tool, SelectionSync {
         // Keep absolute coords, but select the pasted content afterwards so
         // a follow-up move/delete acts on it instead of stale cells.
         if (pasted.size > 0) {
-            this.selectedCells = pasted;
-            ctx.renderer.setSelection(this.selectedCells);
+            this.setSelection(pasted);
         } else {
             this.clearSelection(ctx);
         }

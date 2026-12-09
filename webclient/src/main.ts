@@ -100,7 +100,8 @@ async function initApp() {
         eyedropperTarget: 'fg-fg'
     };
 
-    const undoStack = new UndoStack();
+    const selectionTool: SelectionTool = new SelectionTool(() => undoStack.pushSelection());
+    const undoStack = new UndoStack(selectionTool);
 
     let canvasState = new CanvasState(24, 24);
 
@@ -312,7 +313,6 @@ async function initApp() {
     toolManager.addTool('gradient', new GradientTool());
     toolManager.addTool('fill', new FillTool());
     toolManager.addTool('eyedropper', new EyedropperTool());
-    const selectionTool = new SelectionTool();
     toolManager.addTool('select', selectionTool);
     context.selectionSync = selectionTool;
     toolManager.addTool('move', new MoveTool());
@@ -343,8 +343,7 @@ async function initApp() {
 
     canvasEl.addEventListener('mousedown', (e) => {
         if (e.button === 2) {
-            selectionTool.clearSelection(context);
-            renderer.clearSelection();
+            selectionTool.deselect(context);
             endLinkPick();
         }
     });
@@ -1117,6 +1116,7 @@ async function initApp() {
             settings: currentSettings(), drawOverlay: !!appState.drawOverlay,
         });
     }, (newState: CanvasState) => {
+        if (newState === canvasState) return;
         // Each world edit follows its own canvas checkpoint through undo and redo.
         const undone = exitUndo.length > 0 ? exitUndo[exitUndo.length - 1] : undefined;
         const undoneCreate = createUndo.length > 0 ? createUndo[createUndo.length - 1] : undefined;
@@ -1178,6 +1178,9 @@ async function initApp() {
             newCanvasUndo.push(captureRoomDefinitions(redoneNew.undoId));
             replaceRoomDefinitions(redoneNew);
         }
+        refreshRoomPanel();
+        updateCreateRoomsButton();
+        updateDeleteRoomsButton();
         // Undo/redo swaps the canvas object: keep the session bound to it.
         mapEditSession?.rebindCanvas(canvasState, { keepBaseline: true });
     }, async (fontFamily: string) => {
@@ -1185,7 +1188,7 @@ async function initApp() {
     }, () => {
         textToolDialog.open();
     });
-    toolbarInst.clearSelectionCallback = () => selectionTool.clearSelection();
+    toolbarInst.clearSelectionCallback = () => selectionTool.deselect();
     toolbarInst.onRotateAction = (mode) => {
         rotateTool.applyTransform(context, mode);
     };
