@@ -137,7 +137,7 @@ cells — unknown symbols, entries missing colors — and nothing partial
 writes: fix the flagged cells and save again.
 
 - **File → Export ANSI** downloads one `.ans` file. A terminal displays the violet-grid artwork. The editor also stores the full canvas (including scratch cells and hidden layers), map coordinates, rooms, exits, legend, and saved editor settings in the file.
-- **File → Load ANSI** opens this snapshot locally, including when opened from a live map session. Export again to save local edits. Plain ANSI artwork and earlier layered exports also load.
+- **File → Load ANSI** imports the drawing into the map opened by `mapedit`. **Save to server** writes the artwork to that map. Its rooms, exits, and legend stay attached to the live map. In a standalone editor, Load ANSI restores the full local snapshot, including its rooms and legend. Plain ANSI artwork and earlier layered exports also load.
 - **Preview** renders exactly what the server gets (violet grid
   only) in a terminal preview.
 

@@ -4,6 +4,12 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.58.0.4] - 2026-12-09
+
+### Webclient
+
+- Save to server keeps the active map session when loading an ANSI drawing.
+
 ## [0.58.0.3] - 2026-12-09
 
 ### Commands

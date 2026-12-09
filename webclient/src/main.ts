@@ -1404,10 +1404,7 @@ async function initApp() {
                 }
                 const { width, height } = detectAnsiDimensions(picture);
                 const newState = loaded?.state ?? await parseAnsiToState(picture, width, height);
-                if (loaded) {
-                    const previousSession = mapEditSession;
-                    mapEditSession = null;
-                    previousSession?.dispose();
+                if (loaded && !mapEditSession) {
                     const saved = loaded.context;
                     mapPayload = saved?.map ?? null;
                     localMap = !!mapPayload;
@@ -1431,37 +1428,48 @@ async function initApp() {
                     roomEditor.setStatus('');
                     endLinkPick();
                     renderer.setRoomCells(roomCellSet);
-                    appState.drawOverlay = saved?.drawOverlay ?? false;
+                } else {
+                    const undoId = undoStack.push(canvasState);
+                    const saved = loaded?.context;
+                    if (mapEditOrigin && saved?.map && saved.map.area === mapPayload?.area && saved.map.z === mapPayload.z
+                        && (mapEditOrigin.originX !== saved.originX || mapEditOrigin.originY !== saved.originY)) {
+                        newCanvasUndo.push(captureRoomDefinitions(undoId));
+                        mapEditOrigin.originX = saved.originX;
+                        mapEditOrigin.originY = saved.originY;
+                        mapEditSession?.setOrigin(mapEditOrigin);
+                    }
+                    selectionTool.clearSelection(context);
+                }
+                if (loaded) {
+                    appState.drawOverlay = loaded.context?.drawOverlay ?? false;
                     const toggle = document.querySelector('#toggle-overlay');
                     toggle?.setAttribute('aria-pressed', String(appState.drawOverlay));
                     toggle?.classList.toggle('active', appState.drawOverlay);
-                } else {
-                    undoStack.push(canvasState);
                 }
                 canvasState = newState;
                 context.state = canvasState;
                 undoStack.setCurrentState(canvasState);
                 renderer.updateState(canvasState);
                 layerManager.updateState(canvasState);
-                if (loaded) {
-                    renderer.setServerBounds(canvasState.serverBounds);
+                mapEditSession?.rebindCanvas(canvasState, { keepBaseline: true });
+                renderer.setServerBounds(canvasState.serverBounds);
+                if (loaded || mapEditSession) {
                     if (mapEditOrigin) {
                         roomCellSet = buildRoomCellKeys(rooms, mapEditOrigin.originX, mapEditOrigin.originY, canvasState.height);
                         mapEditOrigin.roomCells = roomCellSet;
+                        mapEditOrigin.serverBounds = canvasState.serverBounds;
                         renderer.setRoomCells(roomCellSet);
                     }
                     refreshRoomPanel();
                     updateCreateRoomsButton();
                     updateDeleteRoomsButton();
-                    const settings = loaded.context?.settings;
+                    const settings = loaded?.context?.settings;
                     if (Array.isArray(settings?.customChars)) charPalette.replaceCustomChars(settings.customChars);
-                    await restoreSettings(settings);
+                    if (loaded) await restoreSettings(settings);
                     fitCanvasToViewport();
                     scrollContentIntoView();
                     updatePaintPreview();
                 }
-                // ANSI load replaces the canvas object: rebind the session.
-                mapEditSession?.rebindCanvas(canvasState, { keepBaseline: true });
             } catch (err) {
                 console.error('Failed to load ANSI file:', err);
             }

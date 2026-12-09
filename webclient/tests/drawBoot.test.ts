@@ -276,6 +276,34 @@ describe('draw boot wiring', () => {
         expect(socket.sent.map(frame => JSON.parse(frame)[0])).not.toContain('map_validate_moves');
     });
 
+    it.each(['same map', 'other map', 'artwork'])('saves imported ANSI from %s through the open map session', async (source) => {
+        const socket = await bootWithRoom();
+        const { AnsiExporter } = await import('../src/export/AnsiExporter');
+        const { CanvasState } = await import('../src/state/CanvasState');
+        const state = new CanvasState(2, 2);
+        state.setCell(0, 1, { char: 'Q', fg: [1, 2, 3], bg: [-1, -1, -1] });
+        const context = source === 'artwork' ? undefined : {
+            originX: 4, originY: 2, drawOverlay: false, settings: undefined,
+            map: { area: source === 'same map' ? 'T' : 'Imported', z: 0, grid: [], rooms: [], legend: [], playerSymbol: 'X' },
+        };
+        const file = new File([AnsiExporter.export(state, context)], 'drawing.ans');
+        const input = document.querySelector<HTMLInputElement>('#ansi-upload')!;
+        Object.defineProperty(input, 'files', { value: [file] });
+        input.dispatchEvent(new Event('change'));
+        const download = vi.spyOn(AnsiExporter, 'download').mockImplementation(() => {});
+        await vi.waitFor(() => {
+            document.getElementById('btn-export')!.click();
+            expect(download.mock.lastCall?.[0].getCell(0, 1)?.char).toBe('Q');
+        });
+        expect(download.mock.lastCall?.[2]?.map).toMatchObject({ area: 'T', rooms: [{ desc: 'R' }] });
+        const beforeSave = socket.sent.length;
+        document.getElementById('btn-save-server')!.click();
+        const save = socket.sent.slice(beforeSave).map(frame => JSON.parse(frame)).find(frame => frame[0] === 'map_edit');
+        const world = source === 'same map' ? [4, 2] : [0, 0];
+        expect(save?.[1][0]).toBe('K1');
+        expect(save?.[1][2]).toContainEqual([...world, 'Q', [1, 2, 3], [0, 0, 0], []]);
+    });
+
     it('loads a map file locally and exports the restored document through the toolbar', async () => {
         await bootDrawApp();
         const { AnsiExporter } = await import('../src/export/AnsiExporter');

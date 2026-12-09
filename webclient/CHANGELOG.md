@@ -3,6 +3,10 @@
 Webclient (`webclient/`) release notes, split out from the engine `CHANGELOG.md`
 2026-09-25. Versioning follows `webclient/package.json`.
 
+## [1.13.4] - 2026-12-09
+
+- Save to server works after loading an ANSI drawing in a live map editor.
+
 ## [1.13.3] - 2026-12-03
 
 - Clear the map terminal when the server connection opens.
