@@ -4,6 +4,12 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.59.0.2] - 2026-12-10
+
+### Server
+
+- Send available command names to compatible Telnet clients for Tab completion. The list follows login state, character permissions, and commands available from rooms and inventory.
+
 ## [0.59.0.1] - 2026-12-10
 
 ### Server

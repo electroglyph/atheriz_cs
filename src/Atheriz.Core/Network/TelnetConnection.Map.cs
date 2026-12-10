@@ -1,4 +1,6 @@
 using System.Text.Json.Nodes;
+using Atheriz.Core.Commands;
+using Atheriz.Core.Objects;
 using telnet_cs.Protocol;
 
 namespace Atheriz.Core.Network;
@@ -6,11 +8,14 @@ namespace Atheriz.Core.Network;
 public partial class TelnetConnection
 {
     private const string MapModule = "Atheriz.Map";
+    private const string CommandsModule = "Atheriz.Commands";
     private const string CommandEchoModule = "Atheriz.CommandEcho";
     private static readonly byte[] LoginEchoPolicy = MudProtocol.GmcpEncodeData(CommandEchoModule + ".Hide", new[] { "connect" });
     private static readonly byte[] ClearEchoPolicy = MudProtocol.GmcpEncodeData(CommandEchoModule + ".Hide", Array.Empty<string>());
     private readonly Lock _gmcpLock = new();
     private bool _supportsCommandEcho;
+    private bool _supportsCommands;
+    private string[]? _lastCommandList;
     private bool _supportsMap;
     private bool _mapVisible;
     private byte[]? _mapFrame;
@@ -22,6 +27,7 @@ public partial class TelnetConnection
             EnqueueInput((_, _, _) =>
             {
                 lock (_gmcpLock) ApplyAtherizGmcp(package, value);
+                if (package.StartsWith("Core.Supports.", StringComparison.Ordinal)) RefreshCommandList();
             }, [], []);
         }
     }
@@ -34,6 +40,11 @@ public partial class TelnetConnection
             bool hadCommandEcho = _supportsCommandEcho;
             _supportsCommandEcho = UpdateGmcpSupport(package, modules, CommandEchoModule, hadCommandEcho);
             if (_supportsCommandEcho != hadCommandEcho) SendGmcpBody(_supportsCommandEcho ? LoginEchoPolicy : ClearEchoPolicy);
+
+            bool hadCommands = _supportsCommands;
+            _supportsCommands = UpdateGmcpSupport(package, modules, CommandsModule, hadCommands);
+            if (package == "Core.Supports.Set" || hadCommands != _supportsCommands) _lastCommandList = null;
+            if (hadCommands && !_supportsCommands) SendGmcpBody(MudProtocol.GmcpEncodeData(CommandsModule + ".List", Array.Empty<string>()));
 
             bool hadMap = _supportsMap;
             _supportsMap = UpdateGmcpSupport(package, modules, MapModule, hadMap);
@@ -69,6 +80,46 @@ public partial class TelnetConnection
             _ => supported && !hasVersion
                 && !modules.Any(entry => entry is JsonValue item && item.TryGetValue<string>(out var name) && name == module),
         };
+    }
+
+    internal void RefreshCommandList()
+    {
+        lock (_gmcpLock)
+        {
+            if (!_supportsCommands || Writer is not TelnetCsWriter writer || !writer.Session.GmcpEnabled) return;
+        }
+
+        GameObject? puppet;
+        bool choosingCharacter;
+        lock (Session.Lock)
+        {
+            if (Session.Closed) return;
+            puppet = Session.Puppet;
+            choosingCharacter = puppet is null && Session.Account is not null;
+        }
+
+        IEnumerable<Command> commands = choosingCharacter
+            ? []
+            : puppet is null
+                ? CommandRegistry.UnloggedIn.GetAll().Where(CommandDispatcher.IsUnloggedInEnabled)
+                : CommandRegistry.LoggedIn.GetAll().Concat(CommandHelpers.LocalVerbSets(puppet).SelectMany(set => set.GetAll()));
+        var caller = puppet is null ? (IMessageTarget)this : puppet;
+        string[] names = [.. commands
+            .Where(command => !command.Hide && command.Access(caller))
+            .Select(command => command.Key)
+            .Where(key => key.Length is > 0 and <= 64 && key.All(c => char.IsLetterOrDigit(c) || c == '_'))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Order(StringComparer.OrdinalIgnoreCase)
+            .Take(2048)];
+
+        lock (_gmcpLock)
+        {
+            if (_supportsCommands && !(_lastCommandList?.SequenceEqual(names) ?? false)
+                && SendGmcpBody(MudProtocol.GmcpEncodeData(CommandsModule + ".List", names)))
+            {
+                _lastCommandList = names;
+            }
+        }
     }
 
     private bool TrySendMapCommand(string command, List<object?>? args)
@@ -109,12 +160,13 @@ public partial class TelnetConnection
         return true;
     }
 
-    private void SendGmcpBody(byte[] body)
+    private bool SendGmcpBody(byte[] body)
     {
         int bytes = body.Length + 5;
-        if (bytes > _settings.TelnetMaxPendingBytes || !_limiter.TryReserve(bytes)) return;
+        if (bytes > _settings.TelnetMaxPendingBytes || !_limiter.TryReserve(bytes)) return false;
         if (IsOnLoopThread()) WriteGmcpAsync(body, bytes).GetAwaiter().GetResult();
         else EnqueueOffloop(new WriteOp(WriteKind.Gmcp, "", 0, 0, bytes, body));
+        return true;
     }
 
     private async Task WriteGmcpAsync(byte[] body, int bytes)

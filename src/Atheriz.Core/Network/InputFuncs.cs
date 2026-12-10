@@ -131,6 +131,7 @@ public class InputFuncs
                 var job = Atheriz.Core.Commands.CommandDispatcher.ResolveUnloggedIn(connection, text);
                 if (job is not null) job.Func(job.Caller, job.Args);
             }
+            if (connection is TelnetConnection telnet) telnet.RefreshCommandList();
         }
         catch (Exception ex)
         {
@@ -217,6 +218,10 @@ public class InputFuncs
     public static void SendDefaultPrompt(BaseConnection connection)
     {
         ArgumentNullException.ThrowIfNull(connection);
+        if (connection is TelnetConnection telnet)
+        {
+            telnet.EnqueueInput((_, _, _) => telnet.RefreshCommandList(), [], []);
+        }
         try { connection.SendCommand("prompt", [">"], []); }
         catch (Exception) { }
     }

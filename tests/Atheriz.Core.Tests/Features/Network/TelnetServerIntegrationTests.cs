@@ -5,6 +5,9 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using System.Text.Json;
+using Atheriz.Core.Commands;
+using Atheriz.Core.Objects;
 using Atheriz.Core.Globals;
 using Atheriz.Core.Network;
 using Atheriz.Core.Settings;
@@ -163,6 +166,77 @@ public sealed class TelnetServerIntegrationTests
         await stream.WriteAsync(supports);
         var policy = await ReadUntilAsync(stream, [packet]);
         Assert.True(Contains(policy, packet));
+    }
+
+    [Fact]
+    public async Task TelnetCompletionFollowsLoginAndAvailableLocalCommands()
+    {
+        using var env = GlobalTestEnv.Enter();
+        var account = Account.Create("completion_test", "local-completion-password");
+        var character = GameObject.Create("Completion Character", isPc: true);
+        ObjectRegistry.AddObject(character);
+        account.AddCharacter(character);
+        var tool = GameObject.Create("Completion tool");
+        ObjectRegistry.AddObject(tool);
+        tool.ExternalCmdSet = new CmdSet();
+        tool.ExternalCmdSet.Add(new CompletionProbeCommand());
+        Assert.True(tool.MoveTo(character));
+        using var stack = await StartAsync(new AtherizSettings { TelnetInterface = "127.0.0.1" });
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, stack.Port);
+        using var stream = client.GetStream();
+
+        byte[] offer = [255, 251, 201];
+        Assert.True(Contains(await ReadUntilAsync(stream, [offer]), offer));
+        byte[] supports = [255, 253, 201, 255, 250, 201, .. "Core.Supports.Set [\"Atheriz.Commands 1\"]"u8, 255, 240];
+        await stream.WriteAsync(supports);
+        Assert.DoesNotContain("look", await ReadCommandListAsync(stream, names => names.Contains("connect")));
+
+        await stream.WriteAsync("connect completion_test local-completion-password\r\n"u8.ToArray());
+        var choice = "Enter your choice:"u8.ToArray();
+        Assert.True(Contains(await ReadUntilAsync(stream, [choice]), choice));
+        await stream.WriteAsync("1\r\n"u8.ToArray());
+        var gameplay = await ReadCommandListAsync(stream, names => names.Contains("look"));
+        Assert.Contains("calibrate", gameplay);
+        Assert.DoesNotContain("connect", gameplay);
+        Assert.DoesNotContain("shutdown", gameplay);
+
+        Assert.True(tool.MoveTo(null));
+        await stream.WriteAsync("look\r\n"u8.ToArray());
+        var withoutTool = await ReadCommandListAsync(stream, names => names.Contains("look") && !names.Contains("calibrate"));
+        Assert.DoesNotContain("calibrate", withoutTool);
+    }
+
+    private sealed class CompletionProbeCommand : Command
+    {
+        public override string Key => "calibrate";
+    }
+
+    private static async Task<string[]> ReadCommandListAsync(NetworkStream stream, Func<string[], bool> accept)
+    {
+        byte[] startMarker = [255, 250, 201, .. "Atheriz.Commands.List "u8];
+        byte[] endMarker = [255, 240];
+        var pending = new List<byte>();
+        var buffer = new byte[4096];
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        while (true)
+        {
+            int count = await stream.ReadAsync(buffer, timeout.Token);
+            if (count == 0) throw new EndOfStreamException("The Telnet connection closed before the command list arrived.");
+            pending.AddRange(buffer.AsSpan(0, count));
+            while (true)
+            {
+                var input = pending.ToArray();
+                int start = input.AsSpan().IndexOf(startMarker);
+                if (start < 0) break;
+                int jsonStart = start + startMarker.Length;
+                int length = input.AsSpan(jsonStart).IndexOf(endMarker);
+                if (length < 0) break;
+                var names = JsonSerializer.Deserialize<string[]>(input.AsSpan(jsonStart, length)) ?? [];
+                if (accept(names)) return names;
+                pending.RemoveRange(0, jsonStart + length + endMarker.Length);
+            }
+        }
     }
 
     private static readonly byte[] ClearScreen = [(byte)'\r', (byte)'\n', 0x1B, (byte)'[', (byte)'1', (byte)';', (byte)'1', (byte)'H', 0x1B, (byte)'[', (byte)'2', (byte)'J'];
