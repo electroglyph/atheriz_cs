@@ -6,41 +6,42 @@ namespace Atheriz.Core.Network;
 public partial class TelnetConnection
 {
     private const string MapModule = "Atheriz.Map";
-    private readonly Lock _mapLock = new();
+    private const string CommandEchoModule = "Atheriz.CommandEcho";
+    private static readonly byte[] LoginEchoPolicy = MudProtocol.GmcpEncodeData(CommandEchoModule + ".Hide", new[] { "connect" });
+    private static readonly byte[] ClearEchoPolicy = MudProtocol.GmcpEncodeData(CommandEchoModule + ".Hide", Array.Empty<string>());
+    private readonly Lock _gmcpLock = new();
+    private bool _supportsCommandEcho;
     private bool _supportsMap;
     private bool _mapVisible;
     private byte[]? _mapFrame;
 
-    internal void ReceiveMapGmcp(string package, JsonNode? value)
+    internal void ReceiveAtherizGmcp(string package, JsonNode? value)
     {
         if (package is "Core.Supports.Set" or "Core.Supports.Add" or "Core.Supports.Remove" or MapModule + ".Size" or MapModule + ".Reader")
         {
             EnqueueInput((_, _, _) =>
             {
-                lock (_mapLock) ApplyMapGmcp(package, value);
+                lock (_gmcpLock) ApplyAtherizGmcp(package, value);
             }, [], []);
         }
     }
 
-    private void ApplyMapGmcp(string package, JsonNode? value)
+    private void ApplyAtherizGmcp(string package, JsonNode? value)
     {
         if (Writer is not TelnetCsWriter writer || !writer.Session.GmcpEnabled) return;
         if ((package is "Core.Supports.Set" or "Core.Supports.Add" or "Core.Supports.Remove") && value is JsonArray modules)
         {
-            bool hasVersion = modules.Any(entry => entry is JsonValue item && item.TryGetValue<string>(out var name) && name == MapModule + " 1");
-            bool removesModule = modules.Any(entry => entry is JsonValue item && item.TryGetValue<string>(out var name) && (name == MapModule || name == MapModule + " 1"));
+            bool hadCommandEcho = _supportsCommandEcho;
+            _supportsCommandEcho = UpdateGmcpSupport(package, modules, CommandEchoModule, hadCommandEcho);
+            if (_supportsCommandEcho != hadCommandEcho) SendGmcpBody(_supportsCommandEcho ? LoginEchoPolicy : ClearEchoPolicy);
+
             bool hadMap = _supportsMap;
-            _supportsMap = package switch
-            {
-                "Core.Supports.Set" => hasVersion,
-                "Core.Supports.Add" => hadMap || hasVersion,
-                _ => hadMap && !removesModule,
-            };
-            if (hadMap && !_supportsMap) SendMapBody(MudProtocol.GmcpEncodeData(MapModule + ".Disable", new { }));
+            _supportsMap = UpdateGmcpSupport(package, modules, MapModule, hadMap);
+            if (hadMap && !_supportsMap) SendGmcpBody(MudProtocol.GmcpEncodeData(MapModule + ".Disable", new { }));
             if (!hadMap && _supportsMap && _mapVisible)
             {
-                SendMapBody(MudProtocol.GmcpEncodeData(MapModule + ".Enable", new { }));
-                if (_mapFrame is not null) SendMapBody(_mapFrame);
+                SendGmcpBody(MudProtocol.GmcpEncodeData(MapModule + ".Enable", new { }));
+                if (_mapFrame is not null) SendGmcpBody(_mapFrame);
             }
             return;
         }
@@ -55,6 +56,19 @@ public partial class TelnetConnection
         {
             Session.ScreenReader = enabled;
         }
+    }
+
+    private static bool UpdateGmcpSupport(string package, JsonArray modules, string module, bool supported)
+    {
+        string versionedName = module + " 1";
+        bool hasVersion = modules.Any(entry => entry is JsonValue item && item.TryGetValue<string>(out var name) && name == versionedName);
+        return package switch
+        {
+            "Core.Supports.Set" => hasVersion,
+            "Core.Supports.Add" => supported || hasVersion,
+            _ => supported && !hasVersion
+                && !modules.Any(entry => entry is JsonValue item && item.TryGetValue<string>(out var name) && name == module),
+        };
     }
 
     private bool TrySendMapCommand(string command, List<object?>? args)
@@ -85,25 +99,25 @@ public partial class TelnetConnection
             _ => new { },
         };
         var body = MudProtocol.GmcpEncodeData(MapModule + "." + suffix, payload);
-        lock (_mapLock)
+        lock (_gmcpLock)
         {
             if (suffix == "Enable") _mapVisible = true;
             if (suffix == "Disable") _mapVisible = false;
             if (suffix == "Frame" && body.Length + 5 <= _settings.TelnetMaxPendingBytes) _mapFrame = body;
-            if (_supportsMap && writer.Session.GmcpEnabled) SendMapBody(body);
+            if (_supportsMap && writer.Session.GmcpEnabled) SendGmcpBody(body);
         }
         return true;
     }
 
-    private void SendMapBody(byte[] body)
+    private void SendGmcpBody(byte[] body)
     {
         int bytes = body.Length + 5;
         if (bytes > _settings.TelnetMaxPendingBytes || !_limiter.TryReserve(bytes)) return;
-        if (IsOnLoopThread()) WriteMapGmcpAsync(body, bytes).GetAwaiter().GetResult();
+        if (IsOnLoopThread()) WriteGmcpAsync(body, bytes).GetAwaiter().GetResult();
         else EnqueueOffloop(new WriteOp(WriteKind.Gmcp, "", 0, 0, bytes, body));
     }
 
-    private async Task WriteMapGmcpAsync(byte[] body, int bytes)
+    private async Task WriteGmcpAsync(byte[] body, int bytes)
     {
         try
         {

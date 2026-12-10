@@ -4,6 +4,12 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.59.0.1] - 2026-12-10
+
+### Server
+
+- Keep the input field visible at the Telnet welcome screen and after failed login attempts. The server tells compatible clients to hide submitted login commands. Password prompts still mask input.
+
 ## [0.59.0.0] - 2026-12-09
 
 ### Server

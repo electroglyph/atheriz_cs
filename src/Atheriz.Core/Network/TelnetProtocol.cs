@@ -307,7 +307,7 @@ public partial class TelnetConnection : BaseConnection
             WriteKind.Text => OffloopWriteAsync(op.Text, op.Nb),
             WriteKind.Iac => OffloopIacAsync(op.Cmd, op.Opt, op.Nb),
             WriteKind.IacText => OffloopIacTextAsync(op.Cmd, op.Opt, op.Text, op.Nb),
-            WriteKind.Gmcp => WriteMapGmcpAsync(op.Body!, op.Nb),
+            WriteKind.Gmcp => WriteGmcpAsync(op.Body!, op.Nb),
             _ => RunCloseOp(),
         };
     }
@@ -884,7 +884,7 @@ public static class TelnetProtocol
         try { writer.Write("\r\n\e[1;1H\e[2J"); } catch (Exception logEx) { AtherizLogger.LogDebug($"Suppressed TelnetProtocol.HandleSessionAsync: {logEx.Message}", "TelnetProtocol"); }
         ApplyNaws(writer, connection, settings);
         manager.Dispatch(connection, "client_ready", [], []);
-        session.GmcpReceived += connection.ReceiveMapGmcp;
+        session.GmcpReceived += connection.ReceiveAtherizGmcp;
         try {
             await session.OfferGmcpAsync(stopping).ConfigureAwait(false);
             var maxLine = settings.TelnetMaxLine; await foreach (var rawLine in ReadCappedLines(reader, maxLine).ConfigureAwait(false)) { if (rawLine is null) { if (connection.ShouldLogOverlongDrop(host)) Atheriz.Core.AtherizLogger.LogWarning($"[Telnet] dropped overlong input line from {connId}"); continue; } var line = rawLine; // Session text is already negotiation-decoded, but keep the stray-IAC guard: a peer can still emit bare 0xFF, which decodes as U+FFFD.

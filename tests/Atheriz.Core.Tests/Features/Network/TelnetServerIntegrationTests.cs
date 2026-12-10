@@ -107,7 +107,7 @@ public sealed class TelnetServerIntegrationTests
     }
 
     [Fact]
-    public async Task LoginMasksInputAndRestoresEchoBeforeCharacterSelection()
+    public async Task TelnetWelcomeAndLoginRetriesDoNotMaskInput()
     {
         using var env = GlobalTestEnv.Enter();
         var account = Atheriz.Core.Objects.Account.Create("echo_test", "correct-password");
@@ -118,30 +118,51 @@ public sealed class TelnetServerIntegrationTests
         using var stream = client.GetStream();
 
         byte[] willEcho = [255, 251, 1];
-        byte[] wontEcho = [255, 252, 1];
-        byte[] doEcho = [255, 253, 1];
-        byte[] dontEcho = [255, 254, 1];
-        var welcome = Encoding.UTF8.GetBytes("connect <account> <password>");
-        var opening = await ReadUntilAsync(stream, [willEcho, welcome], timeoutMs: 5000);
-        Assert.True(Contains(opening, willEcho), "The server must request echo control at the login prompt.");
-        Assert.True(opening.AsSpan().IndexOf(willEcho) < opening.AsSpan().IndexOf(welcome));
-        await stream.WriteAsync(doEcho);
+        var welcome = "connect <account> <password>"u8.ToArray();
+        var opening = await ReadUntilAsync(stream, [welcome], timeoutMs: 5000);
+        Assert.True(Contains(opening, welcome));
+        Assert.False(Contains(opening, willEcho), "The welcome screen must leave the input field visible.");
 
         await stream.WriteAsync("connect echo_test wrong-password\r\n"u8.ToArray());
-        var denied = await ReadUntilAsync(stream, [wontEcho, "Invalid password."u8.ToArray()]);
-        Assert.True(Contains(denied, wontEcho));
-        Assert.True(Contains(denied, "Invalid password."u8.ToArray()));
+        var invalidPassword = "Invalid password."u8.ToArray();
+        var denied = await ReadUntilAsync(stream, [invalidPassword]);
+        Assert.True(Contains(denied, invalidPassword));
+        Assert.False(Contains(denied, willEcho));
         Assert.False(Contains(denied, "wrong-password"u8.ToArray()));
-        await stream.WriteAsync(dontEcho);
-        Assert.True(Contains(await ReadUntilAsync(stream, [willEcho]), willEcho));
-        await stream.WriteAsync(doEcho);
+
+        await stream.WriteAsync("help\r\n"u8.ToArray());
+        var helpText = "help <command> for more information"u8.ToArray();
+        var help = await ReadUntilAsync(stream, [helpText]);
+        Assert.True(Contains(help, helpText));
+        Assert.False(Contains(help, willEcho), "Retrying login must leave ordinary commands visible.");
 
         await stream.WriteAsync("connect echo_test correct-password\r\n"u8.ToArray());
         var choice = "Enter your choice:"u8.ToArray();
-        var selection = await ReadUntilAsync(stream, [wontEcho, choice]);
-        Assert.True(Contains(selection, wontEcho));
-        Assert.True(selection.AsSpan().IndexOf(wontEcho) < selection.AsSpan().IndexOf(choice));
+        var selection = await ReadUntilAsync(stream, [choice]);
+        Assert.True(Contains(selection, choice));
+        Assert.False(Contains(selection, willEcho));
         Assert.False(Contains(selection, "correct-password"u8.ToArray()));
+    }
+
+    [Fact]
+    public async Task TelnetSendsTheConnectEchoPolicyToASupportingClient()
+    {
+        using var env = GlobalTestEnv.Enter();
+        using var stack = await StartAsync(new AtherizSettings { TelnetInterface = "127.0.0.1" });
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, stack.Port);
+        using var stream = client.GetStream();
+
+        byte[] willGmcp = [255, 251, 201];
+        var opening = await ReadUntilAsync(stream, [willGmcp]);
+        Assert.True(Contains(opening, willGmcp));
+        var packet = "Atheriz.CommandEcho.Hide [\"connect\"]"u8.ToArray();
+        Assert.False(Contains(opening, packet));
+        await stream.WriteAsync(new byte[] { 255, 253, 201 });
+        byte[] supports = [255, 250, 201, .. "Core.Supports.Set [\"Atheriz.CommandEcho 1\"]"u8, 255, 240];
+        await stream.WriteAsync(supports);
+        var policy = await ReadUntilAsync(stream, [packet]);
+        Assert.True(Contains(policy, packet));
     }
 
     private static readonly byte[] ClearScreen = [(byte)'\r', (byte)'\n', 0x1B, (byte)'[', (byte)'1', (byte)';', (byte)'1', (byte)'H', 0x1B, (byte)'[', (byte)'2', (byte)'J'];
