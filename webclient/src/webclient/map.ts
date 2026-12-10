@@ -56,7 +56,7 @@ export function renderMap(payload: MapPayload, columns: number, rows: number): s
     const playerSymbol = payload.symbol ? readSymbol(payload.symbol) : undefined;
     if (playerSymbol) playerSymbol.fg ??= PLAYER_FOREGROUND;
 
-    const legendItems = playerSymbol ? [{ ...playerSymbol, desc: 'You' }, ...processedLegend] : processedLegend;
+    const legendItems = playerSymbol ? [{ ...playerSymbol, desc: 'you' }, ...processedLegend] : processedLegend;
     const legend = payload.show_legend === false || (payload.show_legend as unknown) === 0 || (payload.show_legend as unknown) === '' || (payload.show_legend as unknown) === null || (payload.show_legend as unknown) === '0' || (typeof payload.show_legend === 'string' && (payload.show_legend as string).trim().toLowerCase() === 'false') ? [] : buildLegend(payload, legendItems, columns, rows);
     const availableRows = Math.max(1, rows - (legend.length > 0 ? legend.length + 1 : 0));
     const mapWidth = Math.max(0, ...lines.map(visibleLength));

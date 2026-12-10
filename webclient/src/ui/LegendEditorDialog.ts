@@ -109,7 +109,7 @@ export class LegendEditorDialog {
 
     private render(): void {
         this.listEl.innerHTML = '';
-        // Automatic "You" entry — always present on the rendered map, not editable
+        // The automatic player entry is read-only.
         const autoRow = document.createElement('div');
         autoRow.style.display = 'flex';
         autoRow.style.gap = '6px';
@@ -142,7 +142,7 @@ export class LegendEditorDialog {
             autoSym.style.border = '1px solid #555';
         }
         const autoDesc = document.createElement('span');
-        autoDesc.textContent = 'You';
+        autoDesc.textContent = 'you';
         autoDesc.style.flex = '1';
         autoDesc.style.fontSize = '12px';
         const autoBadge = document.createElement('span');
