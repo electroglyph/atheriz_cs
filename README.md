@@ -161,6 +161,11 @@ types (`BaseClient` to `TelnetSessionBase`, `MccpWriteFilter` to `telnet_cs.IO`,
 blocking `Client` constructors (`CreateAsync`-only; the adapter never constructs a client); 0.20 is a
 net11.0-only retarget with no public API changes. No wire, preset, or default changes.
 
+Atheriz builds against `0.20.0-atheriz.2`, a bundled build of that release with server-side
+GMCP support. The package was built from upstream revision `9b7605df77a9d6629e5e7db8c9970b7db91f9302`.
+The package, BSD license and source patch are in `vendor/telnet_cs`, which the solution
+adds as a local NuGet source.
+
 ## Project Layout
 
 ```

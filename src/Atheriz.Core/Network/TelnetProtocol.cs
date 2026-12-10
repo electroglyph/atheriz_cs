@@ -10,7 +10,7 @@ namespace Atheriz.Core.Network;
 
 // Telnet protocol with TLS autodetect same-port, NAWS clamping, capped line reading.
 
-public class TelnetConnection : BaseConnection
+public partial class TelnetConnection : BaseConnection
 {
     // telnet.py:121-137 TelnetConnection.__init__
     public object Reader { get; }
@@ -33,8 +33,8 @@ public class TelnetConnection : BaseConnection
     // FIFO, so concurrent broadcasts keep their order instead of racing in
     // separate tasks, and at most one writer parks on a wedged peer (not one
     // per message). Loop-thread sends stay inline for parity (see SendCommand).
-    private enum WriteKind { Text, Iac, IacText, Close }
-    private readonly record struct WriteOp(WriteKind Kind, string Text, byte Cmd, byte Opt, int Nb);
+    private enum WriteKind { Text, Iac, IacText, Gmcp, Close }
+    private readonly record struct WriteOp(WriteKind Kind, string Text, byte Cmd, byte Opt, int Nb, byte[]? Body = null);
     private readonly ConcurrentQueue<WriteOp> _outbound = new();
     private int _pumpRunning;
     private int _disposeManaged;
@@ -307,6 +307,7 @@ public class TelnetConnection : BaseConnection
             WriteKind.Text => OffloopWriteAsync(op.Text, op.Nb),
             WriteKind.Iac => OffloopIacAsync(op.Cmd, op.Opt, op.Nb),
             WriteKind.IacText => OffloopIacTextAsync(op.Cmd, op.Opt, op.Text, op.Nb),
+            WriteKind.Gmcp => WriteMapGmcpAsync(op.Body!, op.Nb),
             _ => RunCloseOp(),
         };
     }
@@ -451,6 +452,8 @@ Atheriz.Core.AtherizLogger.LogError($"[Telnet] write failed for {ClientHost}: {e
     {
         if (IsClosing) return;
         const byte WILL = 251; const byte WONT = 252; const byte ECHO = 1;
+
+        if (TrySendMapCommand(cmd, args)) return;
 
         if (cmd == "text" || cmd == "prompt")
         {
@@ -881,7 +884,10 @@ public static class TelnetProtocol
         try { writer.Write("\r\n\e[1;1H\e[2J"); } catch (Exception logEx) { AtherizLogger.LogDebug($"Suppressed TelnetProtocol.HandleSessionAsync: {logEx.Message}", "TelnetProtocol"); }
         ApplyNaws(writer, connection, settings);
         manager.Dispatch(connection, "client_ready", [], []);
-        try { var maxLine = settings.TelnetMaxLine; await foreach (var rawLine in ReadCappedLines(reader, maxLine).ConfigureAwait(false)) { if (rawLine is null) { if (connection.ShouldLogOverlongDrop(host)) Atheriz.Core.AtherizLogger.LogWarning($"[Telnet] dropped overlong input line from {connId}"); continue; } var line = rawLine; // Session text is already negotiation-decoded, but keep the stray-IAC guard: a peer can still emit bare 0xFF, which decodes as U+FFFD.
+        session.GmcpReceived += connection.ReceiveMapGmcp;
+        try {
+            await session.OfferGmcpAsync(stopping).ConfigureAwait(false);
+            var maxLine = settings.TelnetMaxLine; await foreach (var rawLine in ReadCappedLines(reader, maxLine).ConfigureAwait(false)) { if (rawLine is null) { if (connection.ShouldLogOverlongDrop(host)) Atheriz.Core.AtherizLogger.LogWarning($"[Telnet] dropped overlong input line from {connId}"); continue; } var line = rawLine; // Session text is already negotiation-decoded, but keep the stray-IAC guard: a peer can still emit bare 0xFF, which decodes as U+FFFD.
             if (line.Length > 0 && (line[0] == '\uFFFD' || line[0] == (char)255 || line.Contains("\uFFFD"))) {
                 // Strip leading IAC sequences: find first alphabetic char of actual command
                 int start = 0;

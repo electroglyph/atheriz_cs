@@ -4,6 +4,13 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.59.0.0] - 2026-12-09
+
+### Server
+
+- Telnet clients that support the Atheriz map package can receive live maps and report their map pane size over the game connection.
+- Telnet hides the login command, including the password, and restores typing echo for character selection.
+
 ## [0.58.0.6] - 2026-12-09
 
 ### Server

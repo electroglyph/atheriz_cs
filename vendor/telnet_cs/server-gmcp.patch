@@ -1,0 +1,39 @@
+--- a/telnet_cs/Server/ServerSession.cs
++++ b/telnet_cs/Server/ServerSession.cs
+@@ -513,0 +514,4 @@
++        handler.GmcpReceived = (package, data) =>
++        {
++            if (GmcpEnabled) GmcpReceived?.Invoke(package, data);
++        };
+--- /dev/null
++++ b/telnet_cs/Server/ServerSession.Gmcp.cs
+@@ -0,0 +1,29 @@
++namespace telnet_cs.Server;
++
++using System;
++using System.Text.Json.Nodes;
++using System.Threading;
++using System.Threading.Tasks;
++using telnet_cs.Protocol;
++
++public partial class ServerSession
++{
++    /// <summary>Raised on the read path for a GMCP message after the peer accepts the server's offer.</summary>
++    public event Action<string, JsonNode?>? GmcpReceived;
++
++    /// <summary>Whether the peer has agreed to the server's GMCP offer.</summary>
++    public bool GmcpEnabled => Negotiation.IsEnabledByUs((int)Options.Gmcp);
++
++    /// <summary>Offers server-side GMCP using WILL GMCP.</summary>
++    public Task OfferGmcpAsync(CancellationToken cancellationToken = default)
++        => OfferEnableAsync(Options.Gmcp, cancellationToken);
++
++    /// <summary>Sends a GMCP body on the session's serialized write path.</summary>
++    public Task<bool> SendGmcpAsync(byte[] body, CancellationToken cancellationToken = default)
++    {
++        ArgumentNullException.ThrowIfNull(body);
++        return GmcpEnabled
++            ? SendFrameLockedAsync(EnvironmentProtocol.FrameSubnegotiation((int)Options.Gmcp, body), cancellationToken, Context.NoteWritten)
++            : Task.FromResult(false);
++    }
++}

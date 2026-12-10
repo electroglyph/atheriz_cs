@@ -8,8 +8,9 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <!-- ManagePackageVersionsCentrally lives in Directory.Packages.props only. -->
-    <Version>0.58.0.6</Version>
-    <AssemblyVersion>0.58.0.6</AssemblyVersion>
-    <FileVersion>0.58.0.6</FileVersion>
+    <RestoreAdditionalProjectSources>$(RestoreAdditionalProjectSources);$(MSBuildThisFileDirectory)vendor/telnet_cs</RestoreAdditionalProjectSources>
+    <Version>0.59.0.0</Version>
+    <AssemblyVersion>0.59.0.0</AssemblyVersion>
+    <FileVersion>0.59.0.0</FileVersion>
   </PropertyGroup>
 </Project>

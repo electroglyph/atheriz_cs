@@ -13,7 +13,7 @@
     <!-- Pinned exact: telnet_cs is pre-1.0 with breaking minor versions;
          contract details in README.md ("telnet_cs pin"). Float only deliberately. -->
     <PackageVersion Include="System.CommandLine" Version="3.0.0" />
-    <PackageVersion Include="telnet_cs" Version="0.20.0" />
+    <PackageVersion Include="telnet_cs" Version="0.20.0-atheriz.2" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.1" />
     <PackageVersion Include="coverlet.collector" Version="10.1.0" />
     <!-- Compile-time only: the Atheriz.HookGen source generator. -->

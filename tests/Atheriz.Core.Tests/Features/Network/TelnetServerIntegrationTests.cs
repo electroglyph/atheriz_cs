@@ -70,6 +70,80 @@ public sealed class TelnetServerIntegrationTests
         return new LiveStack { Manager = mgr, Server = server, LoopTask = loop, Cts = cts };
     }
 
+    [Fact]
+    public async Task NegotiatedMapReplaysTheLatestFrameAndReceivesSizeWithoutText()
+    {
+        using var server = await StartAsync(new AtherizSettings { TelnetInterface = "127.0.0.1" });
+        using var peer = new TcpClient();
+        await peer.ConnectAsync(IPAddress.Loopback, server.Port);
+        using var stream = peer.GetStream();
+        byte[] offer = [255, 251, 201];
+        Assert.True(Contains(await ReadUntilAsync(stream, [offer]), offer));
+        var connection = Assert.IsType<TelnetConnection>(await WaitForSessionAsync(server.Manager));
+        connection.SendCommand("map_enable");
+        connection.SendCommand("map", [new Dictionary<string, object?> { ["map"] = "terrain-𜸂" }]);
+        await stream.WriteAsync(new byte[] { 255, 253, 201 });
+        await SendGmcp("Core.Supports.Set [\"Atheriz.Map 1\"]");
+        byte[] enable = [255, 250, 201, .. Encoding.UTF8.GetBytes("Atheriz.Map.Enable {}"), 255, 240];
+        byte[] frame = [255, 250, 201, .. Encoding.UTF8.GetBytes("Atheriz.Map.Frame ")];
+        var output = await ReadUntilAsync(stream, [enable, frame]);
+        Assert.True(Contains(output, enable));
+        Assert.True(Contains(output, frame));
+        await SendGmcp("Atheriz.Map.Size {\"cols\":37,\"rows\":19}");
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        while (connection.Session.MapWidth != 37 || connection.Session.MapHeight != 19)
+            await Task.Delay(10, deadline.Token);
+
+        await SendGmcp("Core.Supports.Remove [\"Atheriz.Map\"]");
+        byte[] disable = [255, 250, 201, .. Encoding.UTF8.GetBytes("Atheriz.Map.Disable {}"), 255, 240];
+        Assert.True(Contains(await ReadUntilAsync(stream, [disable]), disable));
+
+        async Task SendGmcp(string body)
+        {
+            await stream.WriteAsync(new byte[] { 255, 250, 201 });
+            await stream.WriteAsync(Encoding.UTF8.GetBytes(body));
+            await stream.WriteAsync(new byte[] { 255, 240 });
+        }
+    }
+
+    [Fact]
+    public async Task LoginMasksInputAndRestoresEchoBeforeCharacterSelection()
+    {
+        using var env = GlobalTestEnv.Enter();
+        var account = Atheriz.Core.Objects.Account.Create("echo_test", "correct-password");
+        account.AddCharacter(Atheriz.Core.Objects.GameObject.Create("Echo Character", isPc: true));
+        using var stack = await StartAsync(new AtherizSettings { TelnetInterface = "127.0.0.1" });
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, stack.Port);
+        using var stream = client.GetStream();
+
+        byte[] willEcho = [255, 251, 1];
+        byte[] wontEcho = [255, 252, 1];
+        byte[] doEcho = [255, 253, 1];
+        byte[] dontEcho = [255, 254, 1];
+        var welcome = Encoding.UTF8.GetBytes("connect <account> <password>");
+        var opening = await ReadUntilAsync(stream, [willEcho, welcome], timeoutMs: 5000);
+        Assert.True(Contains(opening, willEcho), "The server must request echo control at the login prompt.");
+        Assert.True(opening.AsSpan().IndexOf(willEcho) < opening.AsSpan().IndexOf(welcome));
+        await stream.WriteAsync(doEcho);
+
+        await stream.WriteAsync("connect echo_test wrong-password\r\n"u8.ToArray());
+        var denied = await ReadUntilAsync(stream, [wontEcho, "Invalid password."u8.ToArray()]);
+        Assert.True(Contains(denied, wontEcho));
+        Assert.True(Contains(denied, "Invalid password."u8.ToArray()));
+        Assert.False(Contains(denied, "wrong-password"u8.ToArray()));
+        await stream.WriteAsync(dontEcho);
+        Assert.True(Contains(await ReadUntilAsync(stream, [willEcho]), willEcho));
+        await stream.WriteAsync(doEcho);
+
+        await stream.WriteAsync("connect echo_test correct-password\r\n"u8.ToArray());
+        var choice = "Enter your choice:"u8.ToArray();
+        var selection = await ReadUntilAsync(stream, [wontEcho, choice]);
+        Assert.True(Contains(selection, wontEcho));
+        Assert.True(selection.AsSpan().IndexOf(wontEcho) < selection.AsSpan().IndexOf(choice));
+        Assert.False(Contains(selection, "correct-password"u8.ToArray()));
+    }
+
     private static readonly byte[] ClearScreen = [(byte)'\r', (byte)'\n', 0x1B, (byte)'[', (byte)'1', (byte)';', (byte)'1', (byte)'H', 0x1B, (byte)'[', (byte)'2', (byte)'J'];
     private static readonly byte[] DoTtype = [255, 253, 24];
 

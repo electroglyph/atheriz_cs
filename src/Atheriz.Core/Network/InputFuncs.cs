@@ -81,6 +81,7 @@ public class InputFuncs
             TaskCompletionSource<string>? future = null;
             bool masked = false;
             bool closed;
+            bool telnetLogin;
             // Single-section snapshot: closed/future/puppet must come
             // from one hold — the old split reads let AtDisconnect land
             // between them and route late input to ResolveUnloggedIn.
@@ -101,6 +102,7 @@ public class InputFuncs
                     masked = false;
                 }
                 puppet = session.Puppet;
+                telnetLogin = connection is TelnetConnection && puppet is null && session.Account is null;
             }
             // A session past AtDisconnect dispatches nothing: its puppet is
             // unwound and its teardown already ran, so late input is dropped
@@ -128,10 +130,23 @@ public class InputFuncs
             }
             else
             {
-                var job = Atheriz.Core.Commands.CommandDispatcher.ResolveUnloggedIn(connection, text);
-                if (job is not null)
+                if (telnetLogin) connection.SendCommand("echo_on");
+                try
                 {
-                    try { job.Func(job.Caller, job.Args); } catch (Exception ex) { try { Atheriz.Core.AtherizLogger.LogError($"Exception in text handler: {ex}"); } catch { Console.Error.WriteLine(ex); } }
+                    var job = Atheriz.Core.Commands.CommandDispatcher.ResolveUnloggedIn(connection, text);
+                    if (job is not null) job.Func(job.Caller, job.Args);
+                }
+                finally
+                {
+                    if (telnetLogin)
+                    {
+                        bool retry;
+                        lock (session.Lock)
+                        {
+                            retry = !session.Closed && session.Account is null && session.Puppet is null && session.InputFuture is null;
+                        }
+                        if (retry) connection.SendCommand("prompt_masked", [">"]);
+                    }
                 }
             }
         }
@@ -234,6 +249,7 @@ public class InputFuncs
         // happened; an authenticated session keeps the screen the
         // character wizard already owns.
         if (connection.Session.Account is not null) return;
+        if (connection is TelnetConnection) connection.SendCommand("prompt_masked");
         var welcome = ConnectionScreen.Render(connection.Session);
         connection.Msg(welcome);
         connection.SendCommand("prompt", [">"], []);
