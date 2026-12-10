@@ -90,7 +90,7 @@ public static class DaemonSpawner
         { Console.Error.WriteLine(exeError); return 1; }
 
         var settings = StopHandler.LoadSettingsFor(gameFolderAbs);
-        var bannerSettings = WithOverrides(settings, gameFolderAbs, port, host);
+        var bannerSettings = WithOverrides(settings, gameFolderAbs, port, host, telnetPort);
         int expectedPort = bannerSettings.WebserverPort;
         bool webEnabled = bannerSettings.WebserverEnabled;
         var pidPath = Path.Combine(CombineWithGame(gameFolderAbs, settings.SavePath), "server.pid");
@@ -151,8 +151,7 @@ public static class DaemonSpawner
 
                 if (ready)
                 {
-                    if (webEnabled) foreach (var line in ServerHost.FormatBannerLines(bannerSettings)) Console.WriteLine(line);
-                    else Console.WriteLine(ServerHost.HeadlessBanner);
+                    ServerHost.PrintBanners(bannerSettings);
                     return 0;
                 }
                 if (interrupted)
@@ -188,7 +187,7 @@ public static class DaemonSpawner
     // Effective settings for banners and the readiness wait: configured
     // values with CLI overrides applied, cert paths resolved against the
     // game folder (the parent may run from another directory).
-    private static AtherizSettings WithOverrides(AtherizSettings settings, string gameFolderAbs, int? port, string? host)
+    private static AtherizSettings WithOverrides(AtherizSettings settings, string gameFolderAbs, int? port, string? host, int? telnetPort)
     {
         return new AtherizSettings
         {
@@ -199,6 +198,9 @@ public static class DaemonSpawner
             AllowInsecureTlsFallback = settings.AllowInsecureTlsFallback,
             WebsocketEnabled = settings.WebsocketEnabled,
             WebserverEnabled = settings.WebserverEnabled,
+            TelnetEnabled = settings.TelnetEnabled,
+            TelnetInterface = host ?? settings.TelnetInterface,
+            TelnetPort = telnetPort ?? settings.TelnetPort,
         };
     }
 

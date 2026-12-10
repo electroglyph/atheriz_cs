@@ -112,7 +112,8 @@ public class LoggerRoutingTests
     // the keeps so a reintroduced direct write fails loudly.
     public static IEnumerable<object[]> KeptFallbackFiles => new List<object[]>
     {
-        new object[] { "src/Atheriz.Server/Hosting/ServerHost.cs", 15 },        new object[] { "src/Atheriz.Server/Hosting/WebSocketHandler.cs", 2 },
+        new object[] { "src/Atheriz.Server/Hosting/ServerHost.cs", 14 },
+        new object[] { "src/Atheriz.Server/Hosting/WebSocketHandler.cs", 2 },
         new object[] { "src/Atheriz.Core/Globals/StartStop.cs", 1 },
         new object[] { "src/Atheriz.Core/InitialSetup.cs", 2 },
         new object[] { "src/Atheriz.Core/Concurrency/AsyncThreadPool.cs", 5 },

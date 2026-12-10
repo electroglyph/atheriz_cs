@@ -118,6 +118,32 @@ public sealed class DaemonSpawnerTests
         Assert.Contains(lines, l => l.Contains("[::1]"));
     }
 
+    [Theory]
+    [InlineData(true, "0.0.0.0", "127.0.0.1:4488")]
+    [InlineData(false, "::", "[::1]:4488")]
+    [InlineData(true, "192.168.1.10", "192.168.1.10:4488")]
+    public void FormatBannerLines_TelnetEnabled_ListsOwnEndpoint(bool webEnabled, string telnetInterface, string endpoint)
+    {
+        var lines = ServerHost.FormatBannerLines(new AtherizSettings
+        {
+            WebserverEnabled = webEnabled,
+            TelnetEnabled = true,
+            TelnetInterface = telnetInterface,
+            TelnetPort = 4488,
+        });
+
+        Assert.Contains(lines, line => line.StartsWith("Telnet", StringComparison.Ordinal)
+            && line.EndsWith(endpoint, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void FormatBannerLines_TelnetDisabled_OmitsEndpoint()
+    {
+        var lines = ServerHost.FormatBannerLines(new AtherizSettings { TelnetEnabled = false });
+
+        Assert.DoesNotContain(lines, line => line.StartsWith("Telnet", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void ChildNeutralization_StaysSilentInDaemon()
     {

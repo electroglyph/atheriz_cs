@@ -152,7 +152,7 @@ public static class ServerHost
         return 0;
     }
 
-    internal const string HeadlessBanner = "Web server disabled (WebserverEnabled=false); HTTP, webclient, WebSocket and admin routes are off. Telnet and game protocols still run.";
+    private const string HeadlessBanner = "Web server disabled (WebserverEnabled=false); HTTP, webclient, WebSocket and admin routes are off. Telnet and game protocols still run.";
 
     // No-HTTP build: generic host, telnet/game protocols only.
     internal static async Task<int> RunHeadlessAsync(int? portOverride, string? hostOverride, int? telnetOverride, IGameBootstrap? bootstrap = null)
@@ -160,7 +160,6 @@ public static class ServerHost
         // Captured before detach: TryDetachThisProcess clears the marker.
         bool daemon = DaemonDetach.IsDaemonChild;
         if (daemon) { DaemonDetach.TryDetachThisProcess(); DaemonCrashLog.Install(); }
-        if (!daemon) Console.WriteLine(HeadlessBanner);
         var builder = Host.CreateApplicationBuilder();
         if (daemon) builder.Logging.ClearProviders();
         AddAtherizCore(builder.Services, builder.Configuration);
@@ -179,6 +178,7 @@ public static class ServerHost
         try { ServerLifecycle.DoStartup(settings, bootstrap); }
         catch (Exception ex) { Console.Error.WriteLine($"Startup tasks failed: {ex}"); pidFile?.Release(); return 1; }
         ConfiguredProtocols.Register(host, settings);
+        if (!daemon) PrintBanners(settings);
         var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
         RegisterShutdown(lifetime, settings, pidFile, withToken: false);
         await host.RunAsync().ConfigureAwait(false);
@@ -192,14 +192,20 @@ public static class ServerHost
 
     // Shared banner text with the background parent (DaemonSpawner prints
     // these while the detached child stays silent): same lines in both.
-    /// <summary>Operator banner lines for a web-enabled server.</summary>
+    /// <summary>Startup banner lines for the configured server.</summary>
     public static string[] FormatBannerLines(AtherizSettings settings)
     {
+        ArgumentNullException.ThrowIfNull(settings);
+        var lines = settings.WebserverEnabled ? FormatWebBannerLines(settings) : [HeadlessBanner];
+        if (settings.TelnetEnabled)
+            lines.Add($"Telnet server available at {FormatEndpoint(settings.TelnetInterface, settings.TelnetPort)}");
+        return [.. lines];
+    }
+
+    private static List<string> FormatWebBannerLines(AtherizSettings settings)
+    {
         var lines = new List<string>();
-        // 0.0.0.0 and :: are bind-any addresses, not dialable URLs. Show
-        // loopback so the printed http/ws links actually connect locally.
-        var displayHost = ToConnectHost(settings.WebserverInterface);
-        if (displayHost.Contains(':')) displayHost = $"[{displayHost}]";
+        var endpoint = FormatEndpoint(settings.WebserverInterface, settings.WebserverPort);
         var scheme = "http";
         if (!string.IsNullOrEmpty(settings.SslCertFile) && File.Exists(settings.SslCertFile ?? string.Empty))
         {
@@ -208,14 +214,14 @@ public static class ServerHost
             try { Atheriz.Core.Utils.TlsCertLoader.Load(settings.SslCertFile!, settings.SslKeyFile)?.Dispose(); scheme = "https"; }
             catch when (settings.AllowInsecureTlsFallback) { scheme = "http"; }
         }
-        lines.Add($"Web server listening on {ToLink($"{scheme}://{displayHost}:{settings.WebserverPort}")}");
-        lines.Add($"Webclient available at {ToLink($"{scheme}://{displayHost}:{settings.WebserverPort}/webclient/index.html")}");
+        lines.Add($"Web server listening on {ToLink($"{scheme}://{endpoint}")}");
+        lines.Add($"Webclient available at {ToLink($"{scheme}://{endpoint}/webclient/index.html")}");
         // The WebSocket endpoint is shown with the http(s) scheme, not
         // ws(s): terminals linkify http(s) on sight but ignore ws(s), and a
         // plain GET on /ws answers 400, so the link is both clickable and
         // a live-server check. The webclient builds its ws(s) URL from this
         // same host/port/path.
-        if (settings.WebsocketEnabled) lines.Add($"WebSocket server available at {ToLink($"{scheme}://{displayHost}:{settings.WebserverPort}/ws")}");
+        if (settings.WebsocketEnabled) lines.Add($"WebSocket server available at {ToLink($"{scheme}://{endpoint}/ws")}");
         if (!string.IsNullOrEmpty(settings.SslCertFile))
         {
             lines.Add($"SSL is enabled (cert: {settings.SslCertFile})");
@@ -224,7 +230,13 @@ public static class ServerHost
             else lines.Add("SSL status: combined PEM (private key embedded)");
         }
         else lines.Add("SSL is disabled (set SSL_CERTFILE to enable)");
-        return [.. lines];
+        return lines;
+    }
+
+    private static string FormatEndpoint(string? host, int port)
+    {
+        var displayHost = ToConnectHost(host);
+        return displayHost.Contains(':') ? $"[{displayHost}]:{port}" : $"{displayHost}:{port}";
     }
 
     // Bind-any addresses are not dialable, so banners show loopback: the

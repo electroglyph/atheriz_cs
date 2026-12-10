@@ -4,6 +4,12 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.58.0.6] - 2026-12-09
+
+### Server
+
+- Startup output includes the address and port for enabled telnet connections.
+
 ## [0.58.0.5] - 2026-12-09
 
 ### Webclient
