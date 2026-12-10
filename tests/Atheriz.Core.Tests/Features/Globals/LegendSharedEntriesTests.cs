@@ -75,7 +75,7 @@ public sealed class LegendSharedEntriesTests
     }
 
     [Fact]
-    public void RenderLegend_PresentListener_GetsPrivateFilteredCopy()
+    public void RenderLegend_ViewerSeesYouAndOtherListenersSeeCharacterName()
     {
         using var env = GlobalTestEnv.Enter();
         try
@@ -93,8 +93,8 @@ public sealed class LegendSharedEntriesTests
 
             Assert.Single(self.Calls);
             Assert.Single(other.Calls);
-            Assert.Empty(self.Calls[0]);
-            Assert.NotEmpty(other.Calls[0]);
+            Assert.Equal(("@", "you", (0, 0)), Assert.Single(self.Calls[0]));
+            Assert.Equal(("@", "placedself", (0, 0)), Assert.Single(other.Calls[0]));
             Assert.NotSame(self.Calls[0], other.Calls[0]);
         }
         finally

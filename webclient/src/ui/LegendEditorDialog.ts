@@ -32,7 +32,6 @@ export class LegendEditorDialog {
     private btnCancel: HTMLButtonElement;
     private onSave: (legend: MapLegendEntry[]) => void;
     private legend: MapLegendEntry[] = [];
-    private playerSymbol: string = 'X';
     private charMapDialog: CharMapDialog | null = null;
     private getFontFamily: (() => string) | null = null;
     private boundBackdropClick = (e: MouseEvent) => {
@@ -77,9 +76,8 @@ export class LegendEditorDialog {
         window.removeEventListener('keydown', this.boundKeyDown);
     }
 
-    public open(initial: MapLegendEntry[], playerSymbol?: string): void {
+    public open(initial: MapLegendEntry[]): void {
         closeOtherModals('legend-editor-modal');
-        if (playerSymbol !== undefined && playerSymbol !== null && playerSymbol !== '') this.playerSymbol = playerSymbol;
         this.legend = initial.map((e) => {
             const rawSym = e.symbol ?? 'X';
             let char = rawSym;
@@ -109,56 +107,6 @@ export class LegendEditorDialog {
 
     private render(): void {
         this.listEl.innerHTML = '';
-        // The automatic player entry is read-only.
-        const autoRow = document.createElement('div');
-        autoRow.style.display = 'flex';
-        autoRow.style.gap = '6px';
-        autoRow.style.alignItems = 'center';
-        autoRow.style.marginBottom = '8px';
-        autoRow.style.padding = '6px 8px';
-        autoRow.style.background = '#2a2a2a';
-        autoRow.style.borderRadius = '4px';
-        autoRow.style.opacity = '0.85';
-        const autoSym = document.createElement('span');
-        const autoVis = stripAnsi(this.playerSymbol || 'X') || 'X';
-        let autoFg: Color = [...DEFAULT_FG] as Color;
-        let autoBg: Color = [...TRANSPARENT] as Color;
-        if ((this.playerSymbol || '').includes('\x1b')) {
-            const c = parseAnsiSymbol(this.playerSymbol);
-            autoFg = c.fg as Color;
-            autoBg = c.bg as Color;
-        }
-        autoSym.textContent = stripAnsi(autoVis) || autoVis;
-        autoSym.title = 'Your map symbol (automatic)';
-        autoSym.style.width = '50px';
-        autoSym.style.textAlign = 'center';
-        autoSym.style.fontWeight = 'bold';
-        autoSym.style.fontFamily = 'monospace';
-        autoSym.style.padding = '2px 4px';
-        autoSym.style.borderRadius = '3px';
-        autoSym.style.color = cssColor(autoFg);
-        autoSym.style.background = autoBg[0] === -1 ? '#333' : cssColor(autoBg);
-        if (autoBg[0] === -1) {
-            autoSym.style.border = '1px solid #555';
-        }
-        const autoDesc = document.createElement('span');
-        autoDesc.textContent = 'you';
-        autoDesc.style.flex = '1';
-        autoDesc.style.fontSize = '12px';
-        const autoBadge = document.createElement('span');
-        autoBadge.textContent = 'automatic';
-        autoBadge.style.fontSize = '10px';
-        autoBadge.style.color = '#888';
-        autoBadge.style.fontStyle = 'italic';
-        autoRow.append(autoSym, autoDesc, autoBadge);
-        this.listEl.appendChild(autoRow);
-
-        const separator = document.createElement('div');
-        separator.style.height = '1px';
-        separator.style.background = '#444';
-        separator.style.margin = '4px 0 8px 0';
-        this.listEl.appendChild(separator);
-
         if (this.legend.length === 0) {
             const empty = document.createElement('div');
             empty.textContent = 'No custom legend entries. Click Add Entry to add one (e.g. shrine, shop).';

@@ -435,31 +435,30 @@ public class MapInfo
         return (objEntries, staticEntries);
     }
 
-    private static List<(string, string, (int, int))> EntriesFor(
-        List<(int oid, (string sym, string desc, (int x, int y) coord) entry)> objEntries,
-        List<(string, string, (int, int))> staticEntries, int listenerId)
-    {
-        List<(string, string, (int, int))> entries = [];
-        foreach (var (oid, e) in objEntries) if (oid != listenerId) entries.Add(e);
-        entries.AddRange(staticEntries);
-        return entries;
-    }
-
-    // Shared-list variant of EntriesFor for the Render fan-out: listeners
-    // absent from objEntries all filter to the same list, so one instance is
-    // built once and reused. The shared list is read-only downstream
-    // (AtMapUpdate consumes it; only AtPreMapRender transforms, and that
-    // keeps its per-listener grid copy) — a listener present in objEntries
-    // still gets a private filtered copy.
-    private static List<(string, string, (int, int))> EntriesForShared(
-        List<(int oid, (string sym, string desc, (int x, int y) coord) entry)> objEntries,
-        List<(string, string, (int, int))> staticEntries, int listenerId,
+    private static List<(string, string, (int, int))> EntriesForViewer(
+        List<(int oid, (string sym, string desc, (int x, int y) coord) entry)> objects,
+        List<(string, string, (int, int))> areaEntries, GameObject viewer,
         ref List<(string, string, (int, int))>? shared)
     {
-        foreach (var (oid, _) in objEntries)
-            if (oid == listenerId) return EntriesFor(objEntries, staticEntries, listenerId);
-        shared ??= EntriesFor(objEntries, staticEntries, listenerId);
-        return shared;
+        shared ??= [.. objects.Select(o => o.entry), .. areaEntries];
+        int index = objects.FindIndex(o => o.oid == viewer.Id);
+        string symbol;
+        (int x, int y) coord;
+        if (index >= 0)
+        {
+            var entry = objects[index].entry;
+            symbol = entry.sym;
+            coord = entry.coord;
+        }
+        else if (TryGetLocationCoord(viewer, out coord))
+            symbol = viewer.Symbol;
+        else
+            return shared;
+
+        var entries = new List<(string, string, (int, int))>(shared);
+        if (index >= 0) entries.RemoveAt(index);
+        entries.Insert(0, (symbol, "you", coord));
+        return entries;
     }
 
     public virtual void RenderLegend()
@@ -480,23 +479,12 @@ public class MapInfo
             staticSnapshot = isOver ? [] : _legendEntries.ToList();
         }
 
-        if (isOver)
-        {
-            foreach (var l in listenersSnapshot)
-            {
-                Suppress(() => { l.AtLegendUpdate([], false, Name); }, "AtLegendUpdate");
-            }
-            return;
-        }
         var (objEntries, staticEntries) = BuildEntries(objectsSnapshot, staticSnapshot);
-        // Shared filtered list across listeners absent from objEntries, like Render:
-        // read-only downstream (ProjectLegendEntries copies for the payload).
-        // If an at_legend_update hook mutates the received list it leaks to later listeners.
         List<(string, string, (int, int))>? sharedEntries = null;
         foreach (var l in listenersSnapshot)
         {
-            var entries = EntriesForShared(objEntries, staticEntries, l.Id, ref sharedEntries);
-            Suppress(() => { l.AtLegendUpdate(entries, true, Name); }, "AtLegendUpdate");
+            var entries = EntriesForViewer(objEntries, staticEntries, l, ref sharedEntries);
+            Suppress(() => { l.AtLegendUpdate(entries, !isOver, Name); }, "AtLegendUpdate");
         }
     }
 
@@ -538,11 +526,7 @@ public class MapInfo
             var last = Suppress<double?>(() => l.LastMapTime, null, "LastMapTime");
             bool hasLast = last.HasValue && last.Value != 0;
             if (hasLast && !force && fpsLimit > 0 && (now - last!.Value) <= fpsLimit) continue;
-            // Listeners absent from the object entries share one filtered
-            // list (read-only downstream). The final listener consumes the
-            // private render snapshot directly; earlier listeners still get
-            // copies so AtPreMapRender mutations cannot leak.
-            var entries = EntriesForShared(objEntries, staticEntries, l.Id, ref sharedEntries);
+            var entries = EntriesForViewer(objEntries, staticEntries, l, ref sharedEntries);
             var gridCopy = listenerIndex == listeners.Count - 1
                 ? gridSnapshot
                 : new Dictionary<(int X, int Y), string>(gridSnapshot);

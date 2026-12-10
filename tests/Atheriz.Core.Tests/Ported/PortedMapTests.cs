@@ -433,27 +433,16 @@ public class PortedMapTests
         // In python, obj_entries were filtered by oid != l.id, but here listener is different id so will see
         Assert.Single(listener.AtLegendUpdateCalls[0].Item1);
     }
-    [Fact] public void RenderLegend_FiltersSelfFromEntries()
+    [Fact] public void RenderLegend_LabelsTheListenersOwnMarker()
     {
         using var env = GlobalTestEnv.Enter();
         var mi = new MapInfo();
-        var obj = MakeLocMapable(name:"me", id:1);
-        obj.Symbol="@"; obj.Name="me";
-        mi.AddMapable(obj);
-        // Listener IS the object – use same id
-        var listener = new FakeListener(); listener.Id=1; listener.Symbol="@"; listener.Name="me";
-        // Need to ensure listener object is same instance as mapable? Use obj as listener
-        mi.AddListener(obj);
-        // Also add fake? Instead use obj itself as listener: need GameObject with AtLegendUpdate – but GameObject doesn't have it.
-        // So we test via FakeListener that has id 1
-        var fake = new FakeListener(); fake.Id=1;
-        mi.RemoveListener(obj); mi.AddListener(fake, false);
+        var listener = new FakeListener { Id = 1, Symbol = "@", Name = "Hero",
+            Location = new Atheriz.Core.Persistence.Dto.LocationRef.CoordLocation(new Coord("town", 2, 3, 0)) };
+        mi.AddMapable(listener);
+        mi.AddListener(listener);
         mi.RenderLegend();
-        Assert.Equal(1, fake.AtLegendUpdateCount);
-        // filtered self: entries should not contain fake's own entry
-        var entries = fake.AtLegendUpdateCalls[0].Item1;
-        // Since fake is not in Objects (only obj is), but ids equal, should be filtered
-        Assert.Empty(entries);
+        Assert.Equal(("@", "you", (2, 3)), Assert.Single(Assert.Single(listener.AtLegendUpdateCalls).Item1));
     }
 
     // --- Render 5 ---

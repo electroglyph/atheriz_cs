@@ -305,7 +305,6 @@ public partial class GameObject : IMessageTarget, ISessionProvider
                 {
                     ["map"] = mapStr,
                     ["pos"] = new List<int> { pos.relX, pos.relY },
-                    ["symbol"] = Symbol,
                     ["legend"] = ProjectLegendEntries(entries),
                     ["min_x"] = minX,
                     ["max_y"] = maxY,

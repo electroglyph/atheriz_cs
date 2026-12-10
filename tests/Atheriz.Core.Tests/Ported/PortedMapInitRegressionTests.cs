@@ -202,7 +202,10 @@ public class PortedMapInitRegressionTests
         var maxY = (int)payload["max_y"]!;
         Assert.Equal(4 - minX, pos![0]);
         Assert.Equal(maxY - 4, pos[1]);
-        Assert.Equal(hero.Symbol, payload["symbol"] as string);
+        var entry = Assert.Single(Assert.IsType<List<List<object?>>>(payload["legend"]));
+        Assert.Equal(hero.Symbol, entry[0]);
+        Assert.Equal("you", entry[1]);
+        Assert.Equal(new[] { 4, 4 }, Assert.IsType<List<int>>(entry[2]));
         mi.RemoveListener(hero);
         mi.RemoveMapable(hero);
     }

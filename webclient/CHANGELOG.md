@@ -6,7 +6,7 @@ Webclient (`webclient/`) release notes, split out from the engine `CHANGELOG.md`
 ## [1.13.5] - 2026-12-09
 
 - Undo and redo now follow tile selections, deselection with Escape, active layer changes, and layer visibility.
-- The map legend labels the player marker `you`.
+- The map renders the player marker from the legend supplied by the server.
 
 ## [1.13.4] - 2026-12-09
 

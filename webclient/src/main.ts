@@ -801,7 +801,7 @@ async function initApp() {
             mapErrorDialog.show(msg);
             return;
         }
-        legendEditor.open(legendEntries, playerSymbol);
+        legendEditor.open(legendEntries);
     });
     btnCreateRooms?.addEventListener('click', () => {
         if (!mapEditSession || !mapPayload || !mapEditOrigin || !requireSession()) return;

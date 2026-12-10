@@ -78,7 +78,7 @@ public class RenderSharedEntriesTests
     }
 
     [Fact]
-    public void Render_PresentListener_GetsPrivateFilteredCopy()
+    public void Render_ViewerSeesYouAndOtherListenersSeeCharacterName()
     {
         Reset();
         using var env = GlobalTestEnv.Enter();
@@ -89,7 +89,6 @@ public class RenderSharedEntriesTests
             mi.PreRender();
             MakePlaced("placedself", 7);
             mi.AddMapable(ObjectRegistry.Get(7)[0]);
-            // Same id as the placed object: its own entry is filtered out.
             var self = new RecListener();
             self.Id = 7;
             self.MapEnabled = true;
@@ -103,8 +102,8 @@ public class RenderSharedEntriesTests
             mi.Render(force: true);
             Assert.Single(self.Calls);
             Assert.Single(other.Calls);
-            Assert.Empty(self.Calls[0].entries);
-            Assert.NotEmpty(other.Calls[0].entries);
+            Assert.Equal(("@", "you", (0, 0)), Assert.Single(self.Calls[0].entries));
+            Assert.Equal(("@", "placedself", (0, 0)), Assert.Single(other.Calls[0].entries));
             Assert.NotSame(other.Calls[0].entries, self.Calls[0].entries);
         }
         finally { Reset(); }
