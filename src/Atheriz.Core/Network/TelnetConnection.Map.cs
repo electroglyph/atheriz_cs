@@ -115,7 +115,7 @@ public partial class TelnetConnection
         lock (_gmcpLock)
         {
             if (_supportsCommands && !(_lastCommandList?.SequenceEqual(names) ?? false)
-                && SendGmcpBody(MudProtocol.GmcpEncodeData(CommandsModule + ".List", names)))
+                && SendGmcpBody(MudProtocol.GmcpEncodeData(CommandsModule + ".List", names), commandList: true))
             {
                 _lastCommandList = names;
             }
@@ -160,12 +160,16 @@ public partial class TelnetConnection
         return true;
     }
 
-    private bool SendGmcpBody(byte[] body)
+    private bool SendGmcpBody(byte[] body, bool commandList = false)
     {
         int bytes = body.Length + 5;
         if (bytes > _settings.TelnetMaxPendingBytes || !_limiter.TryReserve(bytes)) return false;
-        if (IsOnLoopThread()) WriteGmcpAsync(body, bytes).GetAwaiter().GetResult();
-        else EnqueueOffloop(new WriteOp(WriteKind.Gmcp, "", 0, 0, bytes, body));
+        if (!IsOnLoopThread())
+        {
+            // Losing the login snapshot leaves hints empty. Keep it behind earlier writes and within the limiter's byte and send budgets.
+            return EnqueueOffloop(new WriteOp(WriteKind.Gmcp, "", 0, 0, bytes, body), useLimiterOnly: commandList);
+        }
+        WriteGmcpAsync(body, bytes).GetAwaiter().GetResult();
         return true;
     }
 

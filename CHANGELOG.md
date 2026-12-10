@@ -4,6 +4,12 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.59.0.3] - 2026-12-10
+
+### Server
+
+- Send Telnet command hints as soon as a character enters the game, before the first move.
+
 ## [0.59.0.2] - 2026-12-10
 
 ### Server

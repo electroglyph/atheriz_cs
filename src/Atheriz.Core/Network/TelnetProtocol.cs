@@ -218,7 +218,7 @@ public partial class TelnetConnection : BaseConnection
     // their order and at most one writer parks on a wedged peer. Loop-thread
     // sends stay inline for Python parity — see SendCommand.
     // _inflight lets Dispose wait for pending writes (bounded) before disposing.
-    private void EnqueueOffloop(WriteOp op)
+    private bool EnqueueOffloop(WriteOp op, bool useLimiterOnly = false)
     {
         int nb = op.Nb;
         // The close marker bypasses both gates below: it is what establishes
@@ -226,18 +226,18 @@ public partial class TelnetConnection : BaseConnection
         // the old off-loop close likewise ran unconditionally so close bytes
         // stay ordered behind prior writes instead of racing teardown.
         bool isClose = op.Kind == WriteKind.Close;
-        if (!isClose && (IsClosing || Volatile.Read(ref _disposeManaged) != 0)) { if (nb != 0) _limiter.ReleaseSync(nb); return; }
+        if (!isClose && (IsClosing || Volatile.Read(ref _disposeManaged) != 0)) { if (nb != 0) _limiter.ReleaseSync(nb); return false; }
         // Shed past the parked-write bound: the pump parks at most one task
         // up to WriteTimeout on a wedged peer, but the queue itself must stay
         // bounded (the limiter bounds bytes, not queued operations). Past the
         // bound the message is dropped for this peer — a healthy peer drains
         // in ms and never reaches it; a wedged one is closed by the
         // limiter/buffer checks anyway. The close marker is exempt (see above).
-        if (!isClose && Volatile.Read(ref _inflight) >= MaxScheduledWrites)
+        if (!isClose && !useLimiterOnly && Volatile.Read(ref _inflight) >= MaxScheduledWrites)
         {
             if (nb != 0) _limiter.ReleaseSync(nb);
             Atheriz.Core.AtherizLogger.LogDebug($"Suppressed TelnetProtocol.EnqueueOffloop: shed write for {ClientHost} ({MaxScheduledWrites} parked)", "TelnetProtocol");
-            return;
+            return false;
         }
         // Arm before counting: a Dispose snapshotting between the
         // increment and the arm would otherwise miss this write entirely.
@@ -245,6 +245,7 @@ public partial class TelnetConnection : BaseConnection
         Interlocked.Increment(ref _inflight);
         _outbound.Enqueue(op);
         StartPump();
+        return true;
     }
 
     private void StartPump()
@@ -480,6 +481,10 @@ Atheriz.Core.AtherizLogger.LogError($"[Telnet] write failed for {ClientHost}: {e
             // queue and drained FIFO by the pump.
             if (IsOnLoopThread()) OffloopWrite(text, nb);
             else EnqueueOffloop(new WriteOp(WriteKind.Text, text, 0, 0, nb));
+        }
+        else if (cmd == "player_commands")
+        {
+            RefreshCommandList();
         }
         else if (cmd == "prompt_masked")
         {

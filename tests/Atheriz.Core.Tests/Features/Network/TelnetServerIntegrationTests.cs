@@ -196,7 +196,7 @@ public sealed class TelnetServerIntegrationTests
         var choice = "Enter your choice:"u8.ToArray();
         Assert.True(Contains(await ReadUntilAsync(stream, [choice]), choice));
         await stream.WriteAsync("1\r\n"u8.ToArray());
-        var gameplay = await ReadCommandListAsync(stream, names => names.Contains("look"));
+        var gameplay = await ReadCommandListAsync(stream, names => names.Contains("look"), "You become "u8.ToArray());
         Assert.Contains("calibrate", gameplay);
         Assert.DoesNotContain("connect", gameplay);
         Assert.DoesNotContain("shutdown", gameplay);
@@ -212,7 +212,7 @@ public sealed class TelnetServerIntegrationTests
         public override string Key => "calibrate";
     }
 
-    private static async Task<string[]> ReadCommandListAsync(NetworkStream stream, Func<string[], bool> accept)
+    private static async Task<string[]> ReadCommandListAsync(NetworkStream stream, Func<string[], bool> accept, byte[]? before = null)
     {
         byte[] startMarker = [255, 250, 201, .. "Atheriz.Commands.List "u8];
         byte[] endMarker = [255, 240];
@@ -228,6 +228,9 @@ public sealed class TelnetServerIntegrationTests
             {
                 var input = pending.ToArray();
                 int start = input.AsSpan().IndexOf(startMarker);
+                int endBefore = before is null ? -1 : input.AsSpan().IndexOf(before);
+                Assert.True(endBefore < 0 || (start >= 0 && start < endBefore),
+                    "The gameplay command list must arrive before character-entry output.");
                 if (start < 0) break;
                 int jsonStart = start + startMarker.Length;
                 int length = input.AsSpan(jsonStart).IndexOf(endMarker);
