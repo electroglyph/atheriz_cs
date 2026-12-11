@@ -76,10 +76,9 @@ export class ColorPickerModal {
     private hue = 0;
     private sat = 100;
     private val = 100;
-    private dragging: 'sv' | 'hue' | null = null;
-
-    private boundWindowMouseMove = (e: MouseEvent) => this.onMouseMove(e);
-    private boundWindowMouseUp = () => this.onMouseUp();
+    private drag: { canvas: HTMLCanvasElement; pointerId: number } | null = null;
+    private pressedBackdrop = false;
+    private listeners = new AbortController();
 
     private resolve: ((color: Color | null) => void) | null = null;
 
@@ -95,38 +94,38 @@ export class ColorPickerModal {
         this.okBtn = document.getElementById('cp-ok')!;
         this.cancelBtn = document.getElementById('cp-cancel')!;
 
-        this.svCanvas.addEventListener('mousedown', (e) => this.onSvDown(e));
-        this.hueCanvas.addEventListener('mousedown', (e) => this.onHueDown(e));
-        window.addEventListener('mousemove', this.boundWindowMouseMove);
-        window.addEventListener('mouseup', this.boundWindowMouseUp);
+        this.bindDrag(this.svCanvas, (e) => this.pickSv(e));
+        this.bindDrag(this.hueCanvas, (e) => this.pickHue(e));
 
-        this.rInput.addEventListener('change', () => this.updateFromRgb());
-        this.gInput.addEventListener('change', () => this.updateFromRgb());
-        this.bInput.addEventListener('change', () => this.updateFromRgb());
-        this.hexInput.addEventListener('change', () => this.updateFromHex());
+        const options = { signal: this.listeners.signal };
+        this.rInput.addEventListener('change', () => this.updateFromRgb(), options);
+        this.gInput.addEventListener('change', () => this.updateFromRgb(), options);
+        this.bInput.addEventListener('change', () => this.updateFromRgb(), options);
+        this.hexInput.addEventListener('change', () => this.updateFromHex(), options);
 
         this.okBtn.addEventListener('click', () => {
             this.close(hsvToRgb(this.hue, this.sat, this.val));
-        });
-        this.cancelBtn.addEventListener('click', () => this.close(null));
+        }, options);
+        this.cancelBtn.addEventListener('click', () => this.close(null), options);
+        this.modal.addEventListener('pointerdown', (e) => {
+            this.pressedBackdrop = e.target === this.modal && e.button === 0;
+        }, options);
         this.modal.addEventListener('click', (e) => {
-            if (e.target === this.modal) this.close(null);
-        });
+            // A drag that ends outside the field can generate a backdrop click.
+            if (e.target === this.modal && this.pressedBackdrop) this.close(null);
+            this.pressedBackdrop = false;
+        }, options);
     }
 
     public destroy() {
-        window.removeEventListener('mousemove', this.boundWindowMouseMove);
-        window.removeEventListener('mouseup', this.boundWindowMouseUp);
+        this.close(null);
+        this.listeners.abort();
     }
 
     open(initialColor: Color): Promise<Color | null> {
         return new Promise((resolve) => {
             closeOtherModals('color-picker-modal');
-            if (this.resolve) {
-                const pending = this.resolve;
-                this.resolve = null;
-                pending(null);
-            }
+            this.close(null);
             this.resolve = resolve;
             const [h, s, v] = rgbToHsv(initialColor[0], initialColor[1], initialColor[2]);
             this.hue = h;
@@ -140,6 +139,8 @@ export class ColorPickerModal {
 
     private close(result: Color | null) {
         if (!this.resolve) return;
+        this.endDrag();
+        this.pressedBackdrop = false;
         const r = this.resolve;
         this.resolve = null;
         this.modal.classList.add('hidden');
@@ -255,24 +256,26 @@ export class ColorPickerModal {
         this.syncInputs();
     }
 
-    private onSvDown(e: MouseEvent) {
-        this.dragging = 'sv';
-        this.pickSv(e);
+    private bindDrag(canvas: HTMLCanvasElement, pick: (e: PointerEvent) => void) {
+        const options = { signal: this.listeners.signal };
+        canvas.addEventListener('pointerdown', (e) => {
+            if (e.button !== 0 || this.drag) return;
+            canvas.setPointerCapture(e.pointerId);
+            this.drag = { canvas, pointerId: e.pointerId };
+            pick(e);
+        }, options);
+        canvas.addEventListener('pointermove', (e) => {
+            if (this.drag?.canvas === canvas && this.drag.pointerId === e.pointerId) pick(e);
+        }, options);
+        canvas.addEventListener('lostpointercapture', (e) => {
+            if (this.drag?.canvas === canvas && this.drag.pointerId === e.pointerId) this.drag = null;
+        }, options);
     }
 
-    private onHueDown(e: MouseEvent) {
-        this.dragging = 'hue';
-        this.pickHue(e);
-    }
-
-    private onMouseMove(e: MouseEvent) {
-        if (!this.dragging) return;
-        if (this.dragging === 'sv') this.pickSv(e);
-        else this.pickHue(e);
-    }
-
-    private onMouseUp() {
-        this.dragging = null;
+    private endDrag() {
+        const drag = this.drag;
+        this.drag = null;
+        if (drag?.canvas.hasPointerCapture(drag.pointerId)) drag.canvas.releasePointerCapture(drag.pointerId);
     }
 
     private pickSv(e: MouseEvent) {

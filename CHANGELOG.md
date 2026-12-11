@@ -4,6 +4,12 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.59.0.5] - 2026-12-11
+
+### Webclient
+
+- The map editor’s foreground and background color picker stays open when a drag crosses the window edge.
+
 ## [0.59.0.4] - 2026-12-10
 
 ### Server

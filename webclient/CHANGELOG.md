@@ -3,6 +3,10 @@
 Webclient (`webclient/`) release notes, split out from the engine `CHANGELOG.md`
 2026-09-25. Versioning follows `webclient/package.json`.
 
+## [1.13.6] - 2026-12-11
+
+- The map editor’s foreground and background color picker stays open when a drag crosses the window edge.
+
 ## [1.13.5] - 2026-12-09
 
 - Undo and redo now follow tile selections, deselection with Escape, active layer changes, and layer visibility.
