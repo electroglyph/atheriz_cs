@@ -25,13 +25,11 @@ describe('RoomEditor', () => {
         expect(() => new RoomEditor('room-editor-container')).toThrow();
     });
 
-    it('shows an empty notice when there are no rooms', () => {
+    it('leaves the room panel blank on a map with no rooms', () => {
         mountContainer();
         const editor = new RoomEditor('room-editor-container');
         editor.setRooms([]);
-        expect(document.querySelector('.room-editor-empty')!.textContent).toBe(
-            'No rooms — re-run mapedit in-game.'
-        );
+        expect(document.getElementById('room-editor-container')!.textContent).toBe('');
         expect(editor.selected).toBeNull();
     });
 

@@ -3,6 +3,10 @@
 Webclient (`webclient/`) release notes, split out from the engine `CHANGELOG.md`
 2026-09-25. Versioning follows `webclient/package.json`.
 
+## [1.14.2] - 2026-12-11
+
+- The map editor leaves the Rooms panel blank on a fresh map and reports server session problems in the bottom status bar.
+
 ## [1.14.1] - 2026-12-11
 
 - Rectangle and Lasso selections fit the artwork and rooms they enclose. The Move preview shows where the tiles and selection will land, including at the map edge.

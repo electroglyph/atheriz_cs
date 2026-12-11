@@ -352,18 +352,18 @@ describe('MapEditSession', () => {
         vi.useRealTimers();
     });
 
-    it('emits an error and stops when reconnect attempts are exhausted', () => {
+    it('reports disconnection and stops when reconnect attempts are exhausted', () => {
         vi.useFakeTimers();
         vi.spyOn(Math, 'random').mockReturnValue(0);
         const sockets: FakeSocket[] = [];
-        const events: string[] = [];
+        const statuses: string[] = [];
         const canvas = makeCanvas();
         const session = new MapEditSession('K0', canvas, { originX: 0, originY: 0 }, (url) => {
             const socket = new FakeSocket();
             sockets.push(socket);
             return socket;
         });
-        session.onEvent((event) => events.push(event.type === 'error' ? `error:${event.message}` : event.type));
+        session.onConnectionStatus((status) => statuses.push(status));
         sockets[0].open();
         ack(sockets[0], 0, 'K1');
 
@@ -375,7 +375,7 @@ describe('MapEditSession', () => {
         vi.advanceTimersByTime(2000);
         sockets[3].drop();
 
-        expect(events).toEqual(['synced', 'error:Connection failed. The server may be full — close extra game tabs and run mapedit again.']);
+        expect(statuses).toEqual(['connecting', 'connected', 'reconnecting', 'disconnected']);
 
         canvas.setCell(0, 0, { char: 'X', fg: [0, 0, 0], bg: [-1, -1, -1] });
         session.scheduleSync();

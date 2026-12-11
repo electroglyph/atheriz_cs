@@ -105,6 +105,7 @@ function installStubs(): void {
     document.body.innerHTML = html;
     const markup = new DOMParser().parseFromString(editorHtml, 'text/html');
     document.getElementById('fill-mode-select')!.replaceWith(markup.getElementById('fill-mode-select')!);
+    document.getElementById('map-error-modal')!.classList.add('hidden');
     // ColorAdjustDialog drags its modal by .modal-content > h2.
     const colorModal = document.getElementById('color-adjust-modal');
     if (colorModal) colorModal.innerHTML = '<div class="modal-content"><h2>Color</h2></div>';
@@ -164,7 +165,7 @@ interface DrawSocket {
     receive(data: string): void;
 }
 
-async function bootWithRoom(instances: DrawSocket[] = []) {
+async function bootWithRoom(instances: DrawSocket[] = [], rooms = [{ x: 0, y: 0, desc: 'R', exits: [] }]) {
     // Fake draw socket: main constructs the session with `new
     // WebSocket(url)`, so stub the global and drive the wire by hand.
     vi.stubGlobal('WebSocket', class {
@@ -185,13 +186,13 @@ async function bootWithRoom(instances: DrawSocket[] = []) {
             this.onmessage?.(new MessageEvent('message', { data }));
         }
     });
-    // Seed the launch grant: one room with one glyph, no network.
+    // Seed the launch grant without going through the network.
     localStorage.setItem('atheriz_draw_grant', JSON.stringify({
         key: 'K0',
         payload: {
             area: 'T', z: 0,
-            grid: [[0, 0, 'A']],
-            rooms: [{ x: 0, y: 0, desc: 'R', exits: [] }],
+            grid: rooms.length > 0 ? [[0, 0, 'A']] : [],
+            rooms,
         },
     }));
     localStorage.setItem('atheriz_draw_grant_ts', String(Date.now()));
@@ -255,7 +256,7 @@ describe('draw boot wiring', () => {
         }
     });
 
-    it('keeps a warning after retries stop and the error dialog is dismissed', async () => {
+    it('reports exhausted retries in the status bar without opening a dialog', async () => {
         const sockets: DrawSocket[] = [];
         await bootWithRoom(sockets);
 
@@ -267,28 +268,44 @@ describe('draw boot wiring', () => {
                 await vi.advanceTimersByTimeAsync(delay);
             }
             sockets[3].close();
-            document.getElementById('map-error-modal-ok')!.click();
-
             await vi.advanceTimersByTimeAsync(30_000);
             expect(sockets).toHaveLength(4);
             expect(document.getElementById('map-connection-status')!.textContent).toMatch(/disconnected.*export ansi/i);
+            expect(document.getElementById('map-error-modal')!.classList.contains('hidden')).toBe(true);
         } finally {
             vi.useRealTimers();
             random.mockRestore();
         }
     });
 
-    it('keeps a warning after the server rejects the map edit session', async () => {
+    it('shows the server rejection reason in the status bar without opening a dialog', async () => {
         const socket = await bootWithRoom();
         socket.receive('["map_edit_reject",["expired"],{}]');
-        document.getElementById('map-error-modal-ok')!.click();
 
-        expect(document.getElementById('map-connection-status')!.textContent).toMatch(/disconnected/i);
+        expect(document.getElementById('map-connection-status')!.textContent).toContain('expired');
+        expect(document.getElementById('map-error-modal')!.classList.contains('hidden')).toBe(true);
+    });
+
+    it('allows creating rooms in a connected map with no existing rooms', async () => {
+        const socket = await bootWithRoom([], []);
+        expect(document.getElementById('map-connection-status')!.textContent).toBe('');
+        drawGesture('select', 0, 0, 1, 0);
+        const createButton = document.getElementById('btn-create-rooms')!;
+        expect(createButton.style.display).not.toBe('none');
+        createButton.click();
+        expect(socket.sent.map(message => JSON.parse(message)[0])).toContain('map_create_rooms');
     });
 
     it('leaves the connection status empty for a local drawing', async () => {
         await bootDrawApp();
         expect(document.getElementById('map-connection-status')!.textContent).toBe('');
+    });
+
+    it('reports a missing session in the status bar when saving a local drawing to the server', async () => {
+        await bootDrawApp();
+        document.getElementById('btn-save-server')!.click();
+        expect(document.getElementById('map-connection-status')!.textContent).toMatch(/no server session/i);
+        expect(document.getElementById('map-error-modal')!.classList.contains('hidden')).toBe(true);
     });
 
     it('undoes and redoes Escape once per deselection, including with another tool active', async () => {

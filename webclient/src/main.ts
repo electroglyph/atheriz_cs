@@ -43,7 +43,7 @@ import { RoomEditor } from './ui/RoomEditor';
 import { PreviewWindow } from './ui/PreviewWindow';
 import { GradientPicker } from './ui/GradientPicker';
 import { readDrawGrant, clearDrawGrant } from './webclient/launch';
-import { loadMapPayload, MapEditSession, MapEditPayload, MapEditOrigin, MapLegendEntry, MapRoom, MapExitEdit, RoomMove, logRoomData } from './mapedit';
+import { loadMapPayload, MapEditSession, MapEditConnectionStatus, MapEditPayload, MapEditOrigin, MapLegendEntry, MapRoom, MapExitEdit, RoomMove, logRoomData } from './mapedit';
 import { buildEditorSettings } from './editorSettings';
 import {
     planCreateRooms,
@@ -105,6 +105,13 @@ async function initApp() {
 
     let canvasState = new CanvasState(24, 24);
 
+    const connectionStatusLine = document.getElementById('map-connection-status');
+    function showConnectionStatus(status: MapEditConnectionStatus, message: string): void {
+        if (!connectionStatusLine) return;
+        connectionStatusLine.dataset.connectionStatus = status;
+        connectionStatusLine.textContent = message;
+    }
+
     const grant = readDrawGrant();
     let localMap = false;
     let mapEditSession: MapEditSession | null = null;
@@ -124,19 +131,13 @@ async function initApp() {
             return;
         }
         mapEditSession = new MapEditSession(grant.key, canvasState, mapEditOrigin);
-        const statusLine = document.getElementById('map-connection-status');
-        if (statusLine) {
-            const messages = {
-                connecting: 'Connecting to server…',
-                connected: '',
-                reconnecting: 'Server connection lost. Reconnecting…',
-                disconnected: 'Server disconnected. Export ANSI before reopening mapedit.',
-            };
-            mapEditSession.onConnectionStatus((status) => {
-                statusLine.dataset.connectionStatus = status;
-                statusLine.textContent = messages[status];
-            });
-        }
+        const messages = {
+            connecting: 'Connecting to server…',
+            connected: '',
+            reconnecting: 'Server connection lost. Reconnecting…',
+            disconnected: 'Server disconnected. Export ANSI to keep a local copy.',
+        };
+        mapEditSession.onConnectionStatus((status) => showConnectionStatus(status, messages[status]));
         roomCellSet = new Set(mapEditOrigin.roomCells);
         legendEntries = (payload.legend ?? []).map((e) => ({ ...e }));
         if (payload.playerSymbol) playerSymbol = payload.playerSymbol;
@@ -499,11 +500,9 @@ async function initApp() {
         mapEditSession.setExits(roomX, roomY, cloneExits(after));
     }
 
-    function requireSession(): boolean {
-        if (mapEditSession || localMap) return true;
-        const msg = 'No map edit session — re-run mapedit in-game.';
-        console.warn(msg);
-        mapErrorDialog.show(msg);
+    function requireSession(allowLocal = true): boolean {
+        if (mapEditSession || (allowLocal && localMap)) return true;
+        showConnectionStatus('disconnected', 'No server session is open for this map.');
         return false;
     }
 
@@ -806,22 +805,12 @@ async function initApp() {
     const mapErrorDialog = new MessageDialog('map-error-modal', { dismissable: false });
     const confirmDialog = new ConfirmDialog('confirm-modal');
     const legendEditor = new LegendEditorDialog((legend) => {
+        if (!requireSession()) return;
         legendEntries = legend.map((e) => ({ ...e }));
-        if (!mapEditSession && !localMap) {
-            const msg = 'No map edit session — re-run mapedit in-game.';
-            console.warn(msg);
-            mapErrorDialog.show(msg);
-            return;
-        }
         mapEditSession?.saveLegend(legendEntries);
     }, charMapDialog, () => appState.fontFamily);
     document.getElementById('btn-edit-legend')?.addEventListener('click', () => {
-        if (!mapEditSession && !localMap) {
-            const msg = 'No map edit session — re-run mapedit in-game.';
-            console.warn(msg);
-            mapErrorDialog.show(msg);
-            return;
-        }
+        if (!requireSession()) return;
         legendEditor.open(legendEntries);
     });
     btnCreateRooms?.addEventListener('click', () => {
@@ -961,8 +950,7 @@ async function initApp() {
     mapEditSession?.onEvent((event) => {
         if (!mapEditSession) return;
         if (event.type === 'reject') {
-            console.warn(`Map edit rejected (${event.reason}). Re-run 'mapedit' in-game.`);
-            mapErrorDialog.show(`Map edit rejected: ${event.reason}. Re-run 'mapedit' in-game.`);
+            showConnectionStatus('disconnected', `Server rejected the map edit session (${event.reason}). Export ANSI to keep a local copy.`);
         } else if (event.type === 'error') {
             console.warn(`Map edit failed: ${event.message}.`);
             mapErrorDialog.show(event.message);
@@ -1400,13 +1388,8 @@ async function initApp() {
 
     const btnSaveServer = document.getElementById('btn-save-server');
     btnSaveServer?.addEventListener('click', () => {
-        if (!mapEditSession) {
-            const msg = 'No map edit session — re-run mapedit in-game.';
-            console.warn(msg);
-            mapErrorDialog.show(msg);
-            return;
-        }
-        mapEditSession.saveToServer(currentSettings());
+        if (!requireSession(false)) return;
+        mapEditSession?.saveToServer(currentSettings());
     });
 
     ansiUpload?.addEventListener('change', () => {

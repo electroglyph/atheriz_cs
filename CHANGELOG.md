@@ -4,6 +4,12 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.60.0.2] - 2026-12-11
+
+### Webclient
+
+- The map editor leaves the Rooms panel blank on a fresh map and reports server session problems in the bottom status bar.
+
 ## [0.60.0.1] - 2026-12-11
 
 ### Webclient

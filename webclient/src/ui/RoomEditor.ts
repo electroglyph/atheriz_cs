@@ -172,20 +172,14 @@ export class RoomEditor {
             banner.textContent = 'Click a room for the exit to lead to… (Esc cancels)';
             this.container.appendChild(banner);
         }
-        if (this.rooms.length === 0) {
-            const empty = document.createElement('div');
-            empty.className = 'room-editor-empty';
-            empty.textContent = 'No rooms — re-run mapedit in-game.';
-            this.container.appendChild(empty);
-            this.container.appendChild(this.renderStatus());
-            return;
-        }
         const room = this.selected;
         if (!room) {
-            const empty = document.createElement('div');
-            empty.className = 'room-editor-empty';
-            empty.textContent = this.notice;
-            this.container.appendChild(empty);
+            if (this.rooms.length > 0) {
+                const notice = document.createElement('div');
+                notice.className = 'room-editor-empty';
+                notice.textContent = this.notice;
+                this.container.appendChild(notice);
+            }
             this.container.appendChild(this.renderStatus());
             return;
         }
