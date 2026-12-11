@@ -262,7 +262,7 @@ async function initApp() {
     // grown state's bounds, the room overlay rebuilds against the rebased
     // origin, and the selection outline translates with the content.
     // Previews are dropped — they were computed in the old frame.
-    context.onViewportShifted = (growth) => {
+    context.onViewportShifted = (growth, keepViewPosition) => {
         const { dx, dy } = originDeltaForGrowth(growth);
         if (mapEditOrigin) {
             mapEditOrigin.originX += dx;
@@ -273,6 +273,14 @@ async function initApp() {
         mapEditSession?.setServerBounds(canvasState.serverBounds);
         renderer.setServerBounds(canvasState.serverBounds);
         syncRoomCells();
+        // Keep a move's dropped cells under the pointer after left/top inserts.
+        if (keepViewPosition && canvasScroller && (growth.addedLeft || growth.addedTop)) {
+            const left = canvasScroller.scrollLeft + growth.addedLeft * metrics.width;
+            const top = canvasScroller.scrollTop + growth.addedTop * metrics.height;
+            renderer.ensureViewForViewport(left, top, canvasScroller.clientWidth, canvasScroller.clientHeight);
+            canvasScroller.scrollLeft = left;
+            canvasScroller.scrollTop = top;
+        }
         // Storage grew toward the view edge: re-cover it and the viewport.
         fitCanvasToViewport();
         if (growth.addedLeft !== 0 || growth.addedTop !== 0) {

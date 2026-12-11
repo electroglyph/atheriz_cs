@@ -137,6 +137,7 @@ export class GridRenderer {
     // Optional overlays for previewing tool actions
     private previewCells = new Map<string, { cell: Cell; overlayOnly?: boolean }>();
     private previewBounds: CellRect | null = null;
+    private movePreview: { selection: Set<string>; bounds?: ServerBounds; rooms?: Set<string> } | undefined;
     private selectedCells: Set<string> = new Set();
     private roomCells: Set<string> = new Set();
     private roomColor: string = '#00CCCC';
@@ -300,24 +301,39 @@ export class GridRenderer {
         return true;
     }
 
-    public setPreview(cells: {col: number, row: number, cell: Cell, overlayOnly?: boolean}[]) {
+    public setPreview(
+        cells: { col: number; row: number; cell: Cell; overlayOnly?: boolean }[],
+        move?: { selection: Set<string>; bounds?: ServerBounds; rooms?: Set<string> },
+    ) {
         const previous = this.previewBounds;
-        let next: CellRect | null = null;
+        const previousMove = this.movePreview;
+        this.movePreview = move;
+        const footprint: CellRect = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
         this.previewCells.clear();
+        const include = (col: number, row: number) => {
+            const x = this.offsetCol + col;
+            const y = this.offsetRow + row;
+            footprint.left = Math.min(footprint.left, x);
+            footprint.top = Math.min(footprint.top, y);
+            footprint.right = Math.max(footprint.right, x + 1);
+            footprint.bottom = Math.max(footprint.bottom, y + 1);
+        };
         for (const c of cells) {
             this.previewCells.set(`${c.col},${c.row}`, c);
-            const x = this.offsetCol + c.col;
-            const y = this.offsetRow + c.row;
-            next ??= { left: x, top: y, right: x + 1, bottom: y + 1 };
-            next.left = Math.min(next.left, x);
-            next.top = Math.min(next.top, y);
-            next.right = Math.max(next.right, x + 1);
-            next.bottom = Math.max(next.bottom, y + 1);
+            include(c.col, c.row);
         }
+        for (const key of move?.selection ?? []) {
+            const point = parseCellKey(key);
+            if (point) include(point.col, point.row);
+        }
+        const next = footprint.left === Infinity ? null : footprint;
         this.previewBounds = next;
         // Paint overlapping previews once. A jump across the map needs
         // only the old and new footprints.
-        if (previous && next && previous.left <= next.right && next.left <= previous.right &&
+        if (previousMove?.bounds || move?.bounds || previousMove?.rooms || move?.rooms ||
+            Boolean(previousMove) !== Boolean(move)) {
+            this.render();
+        } else if (previous && next && previous.left <= next.right && next.left <= previous.right &&
             previous.top <= next.bottom && next.top <= previous.bottom) {
             this.repaintPreview({
                 left: Math.min(previous.left, next.left), top: Math.min(previous.top, next.top),
@@ -351,7 +367,7 @@ export class GridRenderer {
     }
 
     public clearPreview() {
-        if (this.previewBounds) this.setPreview([]);
+        if (this.previewBounds || this.movePreview) this.setPreview([]);
     }
 
     public setSelection(cells: Set<string>) {
@@ -460,7 +476,7 @@ export class GridRenderer {
                 const preview = this.previewCells.get(`${scol},${srow}`);
                 const cell = preview?.cell ?? this.state.getCompositeCell(scol, srow);
                 if (!cell) continue;
-                const opacity = preview ? 0.7 : 1.0;
+                const opacity = preview && !this.movePreview ? 0.7 : 1.0;
 
                 // Resolve the transparent-background marker on the preview path
                 // exactly like getCompositeCell does, so a raw transparent
@@ -502,11 +518,11 @@ export class GridRenderer {
         this.ctx.stroke();
 
         // Violet server-grid outline, under the room and selection overlays.
-        if (this.serverBounds) {
-            const b = this.serverBounds;
+        const bounds = this.movePreview?.bounds ?? this.serverBounds;
+        if (bounds) {
             this.ctx.strokeStyle = SERVER_BOUNDS_COLOR;
             this.ctx.lineWidth = 2;
-            this.ctx.strokeRect(ox + b.col * width, oy + b.row * height, b.w * width, b.h * height);
+            this.ctx.strokeRect(ox + bounds.col * width, oy + bounds.row * height, bounds.w * width, bounds.h * height);
         }
 
         const cellsInPaint = (cells: Set<string>): Set<string> => {
@@ -541,13 +557,14 @@ export class GridRenderer {
             this.ctx.stroke();
         };
 
-        if (this.roomVisible && this.roomCells.size > 0) {
+        const roomCells = this.movePreview?.rooms ?? this.roomCells;
+        if (this.roomVisible && roomCells.size > 0) {
             // Subtle fill first, so every room cell — interior ones included —
             // reads as a room and a deletion visibly empties the square.
             this.ctx.save();
             this.ctx.globalAlpha = 0.16;
             this.ctx.fillStyle = this.roomColor;
-            const rooms = cellsInPaint(this.roomCells);
+            const rooms = cellsInPaint(roomCells);
             for (const key of rooms) {
                 const parsed = parseCellKey(key);
                 if (!parsed) continue;
@@ -566,10 +583,11 @@ export class GridRenderer {
             this.ctx.stroke();
         }
 
-        if (this.selectedCells.size > 0) {
+        const selection = this.movePreview?.selection ?? this.selectedCells;
+        if (selection.size > 0) {
             this.ctx.strokeStyle = '#FFCC00';
             this.ctx.lineWidth = 2;
-            strokeCellOutlines(cellsInPaint(this.selectedCells));
+            strokeCellOutlines(cellsInPaint(selection));
         }
 
         const baseFont = this.metrics.font;

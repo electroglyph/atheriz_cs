@@ -3,6 +3,10 @@
 Webclient (`webclient/`) release notes, split out from the engine `CHANGELOG.md`
 2026-09-25. Versioning follows `webclient/package.json`.
 
+## [1.14.1] - 2026-12-11
+
+- Rectangle and Lasso selections fit the artwork and rooms they enclose. The Move preview shows where the tiles and selection will land, including at the map edge.
+
 ## [1.14.0] - 2026-12-11
 
 - Using Alt as a map drawing modifier suppresses the browser menu shortcut.

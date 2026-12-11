@@ -134,8 +134,8 @@ export class CanvasController {
         const rect = this.canvas.getBoundingClientRect();
         if (e.target === this.canvas && e.clientX >= rect.left && e.clientX <= rect.right &&
             e.clientY >= rect.top && e.clientY <= rect.bottom) {
-            this.toolManager.onHover(cell);
-            this.lastCell = cell;
+            this.lastCell = this.getCellCoord(e);
+            this.toolManager.onHover(this.lastCell);
         } else {
             this.toolManager.onMouseLeave();
         }

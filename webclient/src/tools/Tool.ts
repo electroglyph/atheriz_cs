@@ -34,7 +34,7 @@ export interface ToolContext {
      * and surfaces a notice when points hit the 2048 cap. Absent in bare
      * unit-test contexts, where tools fall back to state-only growth.
      */
-    onViewportShifted?: (growth: ViewportGrowth) => void;
+    onViewportShifted?: (growth: ViewportGrowth, keepViewPosition?: boolean) => void;
 }
 
 export interface SelectionSync {

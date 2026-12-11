@@ -4,6 +4,12 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.60.0.1] - 2026-12-11
+
+### Webclient
+
+- Rectangle and Lasso selections fit the artwork and rooms they enclose. The Move preview shows where the tiles and selection will land, including at the map edge.
+
 ## [0.60.0.0] - 2026-12-11
 
 ### Webclient

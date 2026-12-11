@@ -49,6 +49,11 @@ export function cellEquals(a: Cell, b: Cell): boolean {
         && (a.underline ?? false) === (b.underline ?? false);
 }
 
+export function cellHasContent(cell: Cell, baseLayer: boolean): boolean {
+    return Boolean(cell.overlay || cell.char?.trim() ||
+        (cell.bg[0] !== -1 && (!baseLayer || !colorEquals(cell.bg, [0, 0, 0]))));
+}
+
 export function cssColor(color: Color): string {
     return `rgb(${clampChannel(color[0])}, ${clampChannel(color[1])}, ${clampChannel(color[2])})`;
 }

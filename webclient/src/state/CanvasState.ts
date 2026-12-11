@@ -233,8 +233,9 @@ export class CanvasState {
      * Resolves the final visible cell at (col, row) by blending layers from the top (foreground) 
      * to the bottom (background). Once an opaque background is found, lower layers are obscured.
      */
-    public getCompositeCell(col: number, row: number, activeLayerCell?: Cell): Cell | null {
-        if (col < 0 || col >= this.width || row < 0 || row >= this.height) return null;
+    public getCompositeCell(col: number, row: number, activeLayerCell?: Cell, includeOverflow = false): Cell | null {
+        const inStorage = col >= 0 && col < this.width && row >= 0 && row < this.height;
+        if (!inStorage && !includeOverflow) return null;
         
         let finalChar = '';
         let finalFg: [number, number, number] = [204, 204, 204];
@@ -250,7 +251,13 @@ export class CanvasState {
             const layer = this.layers[i];
             if (!layer.visible) continue;
             
-            const cell = (i === this.activeLayerIndex ? activeLayerCell : undefined) ?? layer.cells[row][col];
+            const cell = (i === this.activeLayerIndex ? activeLayerCell : undefined) ??
+                (inStorage ? layer.cells[row][col] : layer.overflowCells?.get(`${col},${row}`));
+            if (!cell) {
+                // Storage growth fills the base layer with opaque black.
+                if (i === 0) bgFound = true;
+                continue;
+            }
             overlay ??= cell.overlay;
 
             if (!charFound && cell.char && cell.char.trim() !== '') {

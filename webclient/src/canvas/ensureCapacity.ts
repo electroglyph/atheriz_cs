@@ -49,15 +49,15 @@ export function planCapacityFor(
             dropped: [],
         };
     }
-    // One corner per extreme side covers the full needed range: the
-    // planner takes max per side across both corners.
+    // Left/top inserts consume capacity first and shift the far corner.
     const lo = CanvasState.planViewportGrowth(width, height, minCol, minRow);
-    const hi = CanvasState.planViewportGrowth(width, height, maxCol, maxRow);
+    const hi = CanvasState.planViewportGrowth(width + lo.addedLeft, height + lo.addedTop,
+        maxCol + lo.addedLeft, maxRow + lo.addedTop);
     const growth = {
-        addedLeft: Math.max(lo.addedLeft, hi.addedLeft),
-        addedTop: Math.max(lo.addedTop, hi.addedTop),
-        addedRight: Math.max(lo.addedRight, hi.addedRight),
-        addedBottom: Math.max(lo.addedBottom, hi.addedBottom),
+        addedLeft: lo.addedLeft,
+        addedTop: lo.addedTop,
+        addedRight: hi.addedRight,
+        addedBottom: hi.addedBottom,
         capped: lo.capped || hi.capped,
     };
     const newWidth = width + growth.addedLeft + growth.addedRight;
@@ -101,7 +101,7 @@ export function originDeltaForGrowth(growth: Omit<ViewportGrowth, 'col' | 'row' 
 export function ensureToolCapacity(
     ctx: ToolContext,
     points: { col: number; row: number }[],
-    options?: { expandBounds?: boolean },
+    options?: { expandBounds?: boolean; keepViewPosition?: boolean },
 ): CapacityResult {
     const state = ctx.state;
     const expandBounds = options?.expandBounds ?? true;
@@ -122,12 +122,10 @@ export function ensureToolCapacity(
     if (needsStorage) {
         ctx.undoStack.push(state);
         pushed = true;
-        // Growth amounts were computed up front, so apply them with per-
-        // corner calls: the first call does the work, later ones no-op.
-        // Left/top inserts shift later points, so remap through each step.
+        // Insert left/top first, then append once at the far corner.
         const corners: { col: number; row: number }[] = [];
         if (planned.growth.addedLeft !== 0 || planned.growth.addedTop !== 0) {
-            corners.push({ col: minCoord(points, p => p.col), row: minCoord(points, p => p.row) });
+            corners.push({ col: -planned.growth.addedLeft, row: -planned.growth.addedTop });
         }
         if (planned.growth.addedRight !== 0 || planned.growth.addedBottom !== 0) {
             corners.push({ col: maxCoord(points, p => p.col), row: maxCoord(points, p => p.row) });
@@ -151,7 +149,7 @@ export function ensureToolCapacity(
         }
         remapped = planned.surviving;
         total.capped = total.capped || planned.dropped.length > 0;
-        ctx.onViewportShifted?.(total);
+        ctx.onViewportShifted?.(total, options?.keepViewPosition);
     }
     if (expandBounds && remapped.length > 0) {
         const bounds: ServerBounds = {

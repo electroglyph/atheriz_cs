@@ -181,8 +181,11 @@ export function findRoomIndex(rooms: MapRoom[], x: number, y: number): number {
  * batch merely happens to match its length. Returns the relocated count. */
 export function applyAcceptedMoves(rooms: MapRoom[], moves: RoomMove[]): number {
     let relocated = 0;
-    for (const m of moves) {
-        const index = findRoomIndex(rooms, m.fromX, m.fromY);
+    // Resolve sources before writing so a move onto another source does
+    // not cause the second move to pick up the first room again.
+    const indices = moves.map(m => findRoomIndex(rooms, m.fromX, m.fromY));
+    for (const [i, m] of moves.entries()) {
+        const index = indices[i];
         if (index < 0) continue;
         rooms[index].x = m.toX;
         rooms[index].y = m.toY;
@@ -197,8 +200,9 @@ export function applyAcceptedMoves(rooms: MapRoom[], moves: RoomMove[]): number 
  *  move it back. Rooms that no longer sit on a to-coord are untouched. */
 export function revertAcceptedMoves(rooms: MapRoom[], moves: RoomMove[]): number {
     let reverted = 0;
-    for (const m of moves) {
-        const index = findRoomIndex(rooms, m.toX, m.toY);
+    const indices = moves.map(m => findRoomIndex(rooms, m.toX, m.toY));
+    for (const [i, m] of moves.entries()) {
+        const index = indices[i];
         if (index < 0) continue;
         rooms[index].x = m.fromX;
         rooms[index].y = m.fromY;

@@ -1,6 +1,6 @@
 import { Tool, ToolContext, SelectionSync } from './Tool';
 import { Point, Cell, Color, SelectMode } from '../types';
-import { cellEquals } from '../utils/colors';
+import { cellEquals, cellHasContent } from '../utils/colors';
 import { LIGHT_CHARS, ROUNDED_CHARS, DOUBLE_CHARS, HEAVY_CHARS } from '../utils/characters';
 import { GridRenderer } from '../canvas/GridRenderer';
 import { getLinePoints } from '../utils/geometry';
@@ -123,15 +123,20 @@ export class SelectionTool implements Tool, SelectionSync {
         return (hasBg && bgLum > fgLum) ? [...cell.bg] as Color : [...cell.fg] as Color;
     }
 
-    private applyModifiers(ctx: ToolContext, newCells: Set<string>): void {
-        let next = newCells;
+    private selectionWithModifiers(ctx: ToolContext, cells: Set<string>): Set<string> {
         if (ctx.modifiers.altKey || ctx.modifiers.ctrlKey) {
-            next = this.getSelectedCells();
-            for (const cell of newCells) {
+            const next = this.getSelectedCells();
+            for (const cell of cells) {
                 if (ctx.modifiers.altKey) next.delete(cell);
                 else next.add(cell);
             }
+            return next;
         }
+        return cells;
+    }
+
+    private applyModifiers(ctx: ToolContext, cells: Set<string>): void {
+        const next = this.selectionWithModifiers(ctx, cells);
         if (next.size !== this.selectedCells.size || [...next].some(cell => !this.selectedCells.has(cell))) {
             this.recordSelection?.();
         }
@@ -186,25 +191,10 @@ export class SelectionTool implements Tool, SelectionSync {
         if (!this.anchor) return;
 
         if (mode === 'rectangle') {
-            const cells = this.getRectCells(this.anchor, to);
-            ctx.renderer.setSelection(cells);
+            ctx.renderer.setSelection(this.selectionWithModifiers(ctx, this.fitArea(ctx, this.getRectCells(this.anchor, to))));
         } else if (mode === 'lasso') {
-            const last = this.lassoPath[this.lassoPath.length - 1];
-            if (!last) {
-                // Defensive: path lost while the gesture is live — restart
-                // it here instead of dereferencing undefined.
-                this.lassoPath = [to];
-            } else if (to.x !== last.x || to.y !== last.y) {
-                const seg = getLinePoints(last, to);
-                for (let i = 1; i < seg.length; i++) {
-                    this.lassoPath.push(seg[i]);
-                }
-            }
-            const outline = new Set<string>();
-            for (const p of this.lassoPath) {
-                outline.add(key(p.x, p.y));
-            }
-            ctx.renderer.setSelection(outline);
+            this.extendLasso(to);
+            ctx.renderer.setSelection(this.selectionWithModifiers(ctx, this.fitArea(ctx, this.getLassoCells())));
         }
     }
 
@@ -219,37 +209,16 @@ export class SelectionTool implements Tool, SelectionSync {
             if (cell.x === anchor.x && cell.y === anchor.y) {
                 if (!ctx.modifiers.ctrlKey && !ctx.modifiers.altKey) {
                     this.deselect(ctx);
+                } else {
+                    ctx.renderer.setSelection(this.selectedCells);
                 }
             } else {
-                this.applyModifiers(ctx, this.getRectCells(anchor, cell));
+                this.applyModifiers(ctx, this.fitArea(ctx, this.getRectCells(anchor, cell)));
             }
             this.anchor = null;
         } else if (mode === 'lasso') {
-            if (this.lassoPath.length === 0) {
-                // No path (e.g. the mode changed between mousedown and
-                // mouseup before pendingMode existed): fall back to a
-                // rectangle from the anchor so we never dereference
-                // lassoPath[0].x on undefined.
-                this.applyModifiers(ctx, this.getRectCells(anchor, cell));
-            } else {
-                const last = this.lassoPath[this.lassoPath.length - 1];
-                if (last && (cell.x !== last.x || cell.y !== last.y)) {
-                    const seg = getLinePoints(last, cell);
-                    for (let i = 1; i < seg.length; i++) {
-                        this.lassoPath.push(seg[i]);
-                    }
-                }
-                const first = this.lassoPath[0];
-                const end = this.lassoPath[this.lassoPath.length - 1];
-                if (first && end && (first.x !== end.x || first.y !== end.y)) {
-                    const closing = getLinePoints(end, first);
-                    for (let i = 1; i < closing.length; i++) {
-                        this.lassoPath.push(closing[i]);
-                    }
-                }
-                const raw = this.scanlineFill(this.lassoPath);
-                this.applyModifiers(ctx, raw);
-            }
+            this.extendLasso(cell);
+            this.applyModifiers(ctx, this.fitArea(ctx, this.getLassoCells()));
             this.anchor = null;
             this.lassoPath = [];
         }
@@ -319,6 +288,47 @@ export class SelectionTool implements Tool, SelectionSync {
         return cells;
     }
 
+    private fitArea(ctx: ToolContext, cells: Set<string>): Set<string> {
+        if (ctx.modifiers.altKey) return cells;
+        const rooms = ctx.renderer.getRoomCells();
+        const baseLayer = ctx.state.activeLayerIndex === 0;
+        let minCol = Infinity, minRow = Infinity, maxCol = -Infinity, maxRow = -Infinity;
+        const coords = [];
+        for (const cellKey of cells) {
+            const point = parseCellKey(cellKey);
+            if (!point) continue;
+            const { col, row } = point;
+            coords.push({ col, row, cellKey });
+            const cell = ctx.state.getCell(col, row);
+            if (rooms.has(cellKey) || (cell && cellHasContent(cell, baseLayer))) {
+                minCol = Math.min(minCol, col);
+                minRow = Math.min(minRow, row);
+                maxCol = Math.max(maxCol, col);
+                maxRow = Math.max(maxRow, row);
+            }
+        }
+        // A wholly empty area can still be selected for painting or creating rooms.
+        if (minCol === Infinity) return cells;
+        return new Set(coords.filter(({ col, row }) =>
+            col >= minCol && col <= maxCol && row >= minRow && row <= maxRow).map(({ cellKey }) => cellKey));
+    }
+
+    private extendLasso(to: Point): void {
+        const last = this.lassoPath.at(-1);
+        if (last) {
+            const segment = getLinePoints(last, to);
+            for (let i = 1; i < segment.length; i++) this.lassoPath.push(segment[i]);
+        } else {
+            this.lassoPath = [to];
+        }
+    }
+
+    private getLassoCells(): Set<string> {
+        const first = this.lassoPath[0];
+        const last = this.lassoPath.at(-1)!;
+        return this.scanlineFill([...this.lassoPath, ...getLinePoints(last, first).slice(1)]);
+    }
+
     /**
      * Executes a polygon scanline fill algorithm using the Ray Casting method.
      * It scans the bounding box row by row, toggling whether cells are "inside" 
@@ -343,21 +353,19 @@ export class SelectionTool implements Tool, SelectionSync {
 
         const n = path.length;
         for (let row = minRow; row <= maxRow; row++) {
+            const intersections: number[] = [];
+            for (let i = 0, j = n - 1; i < n; j = i++) {
+                const { x: xi, y: yi } = path[i];
+                const { x: xj, y: yj } = path[j];
+                if ((yi > row) !== (yj > row)) {
+                    intersections.push(xi + (row - yi) / (yj - yi) * (xj - xi));
+                }
+            }
+            intersections.sort((a, b) => a - b);
+            let crossing = 0;
             for (let col = minCol; col <= maxCol; col++) {
-                let inside = false;
-                for (let i = 0, j = n - 1; i < n; j = i++) {
-                    const yi = path[i].y, yj = path[j].y;
-                    const xi = path[i].x, xj = path[j].x;
-                    if ((yi > row) !== (yj > row)) {
-                        const xIntersect = xi + (row - yi) / (yj - yi) * (xj - xi);
-                        if (col > xIntersect) {
-                            inside = !inside;
-                        }
-                    }
-                }
-                if (inside) {
-                    result.add(key(col, row));
-                }
+                while (crossing < intersections.length && col > intersections[crossing]) crossing++;
+                if (crossing % 2 !== 0) result.add(key(col, row));
             }
         }
 

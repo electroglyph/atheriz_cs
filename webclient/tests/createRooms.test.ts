@@ -347,6 +347,15 @@ describe('create rollback and resend helpers', () => {
 });
 
 describe('applyAcceptedMoves', () => {
+    it('moves each room once when a destination overlaps another source', () => {
+        const rooms = [room(0, 0), room(1, 0)];
+        applyAcceptedMoves(rooms, [
+            { fromX: 0, fromY: 0, toX: 1, toY: 0 },
+            { fromX: 1, fromY: 0, toX: 2, toY: 0 },
+        ]);
+        expect(rooms.map(r => r.x)).toEqual([1, 2]);
+    });
+
     it('relocates rooms by move identity and reports the count', () => {
         const rooms = [room(3, 3), room(10, 10)];
         const relocated = applyAcceptedMoves(rooms, [{ fromX: 3, fromY: 3, toX: 4, toY: 3 }]);
