@@ -3,6 +3,10 @@
 Webclient (`webclient/`) release notes, split out from the engine `CHANGELOG.md`
 2026-09-25. Versioning follows `webclient/package.json`.
 
+## [1.13.7] - 2026-12-11
+
+- The new Both fill mode applies the foreground and background swatches in one pass while preserving the selected tiles’ glyphs.
+
 ## [1.13.6] - 2026-12-11
 
 - The map editor’s foreground and background color picker stays open when a drag crosses the window edge.

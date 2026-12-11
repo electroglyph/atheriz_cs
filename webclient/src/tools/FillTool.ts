@@ -16,6 +16,11 @@ export class FillTool implements Tool {
     /** True when the gradient gesture already pushed undo for growth. */
     private gradientGrew = false;
 
+    private usesOverlay(ctx: ToolContext): boolean {
+        // Both colors belong to the base tile. An overlay only has a foreground.
+        return !!ctx.appState.drawOverlay && ctx.appState.fillMode !== 'both';
+    }
+
     private isEmptyCell(cell: Cell, overlayMode: boolean | undefined): boolean {
         if (overlayMode) return !cell.overlay;
         const hasChar = cell.char && cell.char.trim() !== '';
@@ -27,6 +32,7 @@ export class FillTool implements Tool {
 
     private floodFill(ctx: ToolContext, start: Point): Set<string> {
         const layer = ctx.state.getActiveLayer();
+        const overlayMode = this.usesOverlay(ctx);
         // Flood stays inside the violet server-grid rect, not the full
         // viewport: with default full-canvas bounds this matches the old
         // behavior exactly. The seed is expanded into the rect first (see
@@ -52,7 +58,7 @@ export class FillTool implements Tool {
             }
 
             const cell = layer.cells[p.y][p.x];
-            if (!this.isEmptyCell(cell, ctx.appState.drawOverlay)) continue;
+            if (!this.isEmptyCell(cell, overlayMode)) continue;
 
             visited.add(k);
 
@@ -71,6 +77,7 @@ export class FillTool implements Tool {
 
     private getOutsideEmptyCells(ctx: ToolContext): Set<string> {
         const layer = ctx.state.getActiveLayer();
+        const overlayMode = this.usesOverlay(ctx);
         const b = ctx.state.serverBounds;
         const minX = b.col;
         const minY = b.row;
@@ -100,7 +107,7 @@ export class FillTool implements Tool {
             visited.add(k);
 
             const cell = layer.cells[p.y][p.x];
-            if (!this.isEmptyCell(cell, ctx.appState.drawOverlay)) continue;
+            if (!this.isEmptyCell(cell, overlayMode)) continue;
 
             outside.add(k);
 
@@ -193,6 +200,7 @@ export class FillTool implements Tool {
     private applyFill(ctx: ToolContext, targets: Set<string>): { col: number, row: number, cell: Cell }[] {
         const mode = ctx.appState.fillMode;
         const layer = ctx.state.getActiveLayer();
+        const overlayMode = this.usesOverlay(ctx);
         const updates: { col: number, row: number, cell: Cell }[] = [];
 
         for (const k of targets) {
@@ -203,23 +211,21 @@ export class FillTool implements Tool {
             if (col < 0 || col >= ctx.state.width || row < 0 || row >= ctx.state.height) continue;
 
             const existing = layer.cells[row][col];
-            if (ctx.appState.drawOverlay) {
+            if (overlayMode) {
                 const char = mode === 'brush' ? ctx.appState.selectedChar : existing.overlay?.char ?? ctx.appState.selectedChar;
                 const fg = mode === 'background' ? ctx.appState.bgColor : ctx.appState.fgColor;
                 updates.push({ col, row, cell: paintCell(ctx, col, row, { ...existing, char, fg }) });
                 continue;
             }
-            const newCell: Cell = mode === 'brush'
-                ? { char: existing.char, fg: existing.fg, bg: existing.bg, ...(existing.overlay && { overlay: existing.overlay }) }
-                : { ...existing };
+            const newCell: Cell = { ...existing };
 
             if (mode === 'brush') {
                 newCell.char = ctx.appState.selectedChar;
+            }
+            if (mode === 'brush' || mode === 'foreground' || mode === 'both') {
                 newCell.fg = [...ctx.appState.fgColor] as Color;
-                newCell.bg = [...ctx.appState.bgColor] as Color;
-            } else if (mode === 'foreground') {
-                newCell.fg = [...ctx.appState.fgColor] as Color;
-            } else if (mode === 'background') {
+            }
+            if (mode === 'brush' || mode === 'background' || mode === 'both') {
                 newCell.bg = [...ctx.appState.bgColor] as Color;
             }
 

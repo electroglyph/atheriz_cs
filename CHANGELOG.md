@@ -4,6 +4,12 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.59.0.6] - 2026-12-11
+
+### Webclient
+
+- The new Both fill mode applies the foreground and background swatches in one pass while preserving the selected tiles’ glyphs.
+
 ## [0.59.0.5] - 2026-12-11
 
 ### Webclient

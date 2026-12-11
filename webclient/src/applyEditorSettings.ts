@@ -35,7 +35,7 @@ const TOOL_VALUE_SETS: { readonly [K in ToolStringKey]: readonly string[] } = {
     ovalMode: ['light', 'rounded', 'double', 'heavy', 'circle', 'custom'],
     lineMode: ['light', 'rounded', 'double', 'heavy', 'custom'],
     gradientTarget: ['foreground', 'background', 'both', 'luminance', 'inverse-luminance'],
-    fillMode: ['brush', 'foreground', 'background', 'gradient'],
+    fillMode: ['brush', 'foreground', 'background', 'both', 'gradient'],
     eyedropperTarget: ['fg-fg', 'fg-bg', 'bg-fg', 'bg-bg'],
     selectMode: ['single', 'rectangle', 'lasso', 'magic', 'color-match', 'color-fuzzy'],
     rotateMode: ['cw90', 'ccw90', '180', 'flip-h', 'flip-v', 'free'],

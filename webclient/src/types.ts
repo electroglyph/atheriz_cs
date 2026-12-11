@@ -24,7 +24,7 @@ export type GradientTarget = "foreground" | "background" | "both" | "luminance" 
 export type EyedropperTarget = "fg-fg" | "fg-bg" | "bg-fg" | "bg-bg";
 export type SelectMode = "single" | "rectangle" | "lasso" | "magic" | "color-match" | "color-fuzzy";
 export type RotateMode = "cw90" | "ccw90" | "180" | "flip-h" | "flip-v" | "free";
-export type FillMode = "brush" | "foreground" | "background" | "gradient";
+export type FillMode = "brush" | "foreground" | "background" | "both" | "gradient";
 
 export interface Layer {
   id: string;

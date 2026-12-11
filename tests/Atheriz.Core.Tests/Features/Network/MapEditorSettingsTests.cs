@@ -149,8 +149,10 @@ public sealed class MapEditorSettingsTests
         return conn.Sent[^1].Args[1] as string ?? throw new InvalidOperationException("no handshake key");
     }
 
-    [Fact]
-    public void MapEditHandler_SettingsSave_PersistsNormalizedJsonOnGrantingAccount()
+    [Theory]
+    [InlineData("gradient")]
+    [InlineData("both")]
+    public void MapEditHandler_SettingsSave_PersistsNormalizedJsonOnGrantingAccount(string fillMode)
     {
         using var env = GlobalTestEnv.Enter();
         ObjectRegistry.ClearAll();
@@ -167,13 +169,17 @@ public sealed class MapEditorSettingsTests
             editorConn.ClearSent();
 
             var cells = new List<object?> { new List<object?> { 0, 0, "X" } };
-            new InputFuncs().MapEditHandler(editorConn, [live, 1, cells, ValidSettings()], []);
+            var settings = ValidSettings();
+            Assert.IsType<Dictionary<string, object?>>(settings["tools"])["fillMode"] = fillMode;
+            new InputFuncs().MapEditHandler(editorConn, [live, 1, cells, settings], []);
 
             var ack = Assert.Single(editorConn.Sent);
             Assert.Equal("map_ack", ack.Cmd);
             var stored = ParseJson(account.MapEditorSettingsJson);
             Assert.Equal(204, stored.GetProperty("fgColor")[0].GetInt32());
-            Assert.Equal("brush", stored.GetProperty("tools").GetProperty("activeToolId").GetString());
+            var tools = stored.GetProperty("tools");
+            Assert.Equal("brush", tools.GetProperty("activeToolId").GetString());
+            Assert.Equal(fillMode, tools.GetProperty("fillMode").GetString());
             Assert.Equal(8, stored.GetProperty("fgSlots").GetArrayLength());
             Assert.True(account.IsModified);
         }

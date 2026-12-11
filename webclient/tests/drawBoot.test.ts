@@ -4,6 +4,7 @@
 // view grows to cover the viewport and the loaded grid is scrolled into
 // view instead of opening on empty margin.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import editorHtml from '../index.html?raw';
 
 const MAIN_IDS = [
     'ansi-upload',
@@ -101,12 +102,15 @@ function installStubs(): void {
         html += `<${tagFor(id)} id="${id}"></${tagFor(id)}>`;
     }
     document.body.innerHTML = html;
+    const markup = new DOMParser().parseFromString(editorHtml, 'text/html');
+    document.getElementById('fill-mode-select')!.replaceWith(markup.getElementById('fill-mode-select')!);
     // ColorAdjustDialog drags its modal by .modal-content > h2.
     const colorModal = document.getElementById('color-adjust-modal');
     if (colorModal) colorModal.innerHTML = '<div class="modal-content"><h2>Color</h2></div>';
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
         absorbing2DContext() as RenderingContext,
     );
+    vi.stubGlobal('Path2D', class { rect() {} });
     vi.stubGlobal('IntersectionObserver', class {
         observe(): void {}
         unobserve(): void {}
@@ -421,6 +425,40 @@ describe('draw boot wiring', () => {
         const [, normalPoint] = brushDown.mock.calls[1];
         expect(context.state.getCell(normalPoint.x, normalPoint.y)).toMatchObject({ char: '█' });
         expect(context.state.getCell(normalPoint.x, normalPoint.y)?.overlay).toBeUndefined();
+    });
+
+    it('fills both colors of selected tiles in one click and preserves their glyphs', async () => {
+        await bootDrawApp();
+        const { AnsiExporter } = await import('../src/export/AnsiExporter');
+        const download = vi.spyOn(AnsiExporter, 'download').mockImplementation(() => {});
+        drawGesture('brush', 1, 1, 3, 1);
+        const otherGlyph = Array.from(document.querySelectorAll<HTMLElement>('.char-cell'))
+            .find(cell => cell.textContent === '▓')!;
+        otherGlyph.click();
+        document.getElementById('toggle-overlay')!.click();
+        drawGesture('brush', 2, 1);
+        drawGesture('select', 1, 1, 2, 1);
+
+        for (const [channel, color] of [['fg', '#123456'], ['bg', '#654321']]) {
+            const input = document.querySelector<HTMLInputElement>(`#${channel}-picker-container .ci-hex`)!;
+            input.value = color;
+            input.dispatchEvent(new Event('change'));
+        }
+        document.getElementById('tool-fill')!.click();
+        const mode = document.querySelector<HTMLSelectElement>('#fill-mode-select')!;
+        const modes = Array.from(mode.options, option => option.text);
+        expect(modes.slice(modes.indexOf('Foreground'), modes.indexOf('Foreground') + 3))
+            .toEqual(['Foreground', 'Background', 'Both']);
+        mode.value = 'both';
+        mode.dispatchEvent(new Event('change'));
+        drawGesture('fill', 1, 1);
+
+        document.getElementById('btn-export')!.click();
+        const edited = download.mock.lastCall![0];
+        const recolored = { char: '█', fg: [18, 52, 86], bg: [101, 67, 33] };
+        expect(edited.getCell(1, 1)).toEqual(recolored);
+        expect(edited.getCell(2, 1)).toEqual({ ...recolored, overlay: { char: '▓', fg: [204, 204, 204] } });
+        expect(edited.getCell(3, 1)).toMatchObject({ char: '█', fg: [204, 204, 204], bg: [0, 0, 0] });
     });
 
     it('a rect dragged past storage grows it and mirrors the expanded grid', async () => {        await bootDrawApp();

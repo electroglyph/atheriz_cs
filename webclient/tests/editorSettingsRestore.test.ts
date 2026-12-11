@@ -125,12 +125,13 @@ describe('applyEditorSettings restores a saved snapshot', () => {
         expect(appState.fgColor[0]).toBe(204);
     });
 
-    it('round-trips save output back into default state', async () => {
+    it.each(['gradient', 'both'] as const)('round-trips save output with %s fill mode', async (fillMode) => {
         const saved = makeAppState();
         saved.activeToolId = 'line';
         saved.rectMode = 'double';
         saved.ovalMode = 'circle';
         saved.gradientTarget = 'both';
+        saved.fillMode = fillMode;
         saved.typeStyle = 'bold';
         saved.selectMode = 'lasso';
         saved.rotateMode = 'free';

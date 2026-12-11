@@ -58,7 +58,7 @@ public sealed record MapEditorSettings(
     private static readonly string[] OvalModes = ["light", "rounded", "double", "heavy", "circle", "custom"];
     private static readonly string[] LineModes = ["light", "rounded", "double", "heavy", "custom"];
     private static readonly string[] GradientTargets = ["foreground", "background", "both", "luminance", "inverse-luminance"];
-    private static readonly string[] FillModes = ["brush", "foreground", "background", "gradient"];
+    private static readonly string[] FillModes = ["brush", "foreground", "background", "both", "gradient"];
     private static readonly string[] EyedropperTargets = ["fg-fg", "fg-bg", "bg-fg", "bg-bg"];
     private static readonly string[] SelectModes = ["single", "rectangle", "lasso", "magic", "color-match", "color-fuzzy"];
     private static readonly string[] RotateModes = ["cw90", "ccw90", "180", "flip-h", "flip-v", "free"];
