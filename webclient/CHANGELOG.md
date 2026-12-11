@@ -3,6 +3,12 @@
 Webclient (`webclient/`) release notes, split out from the engine `CHANGELOG.md`
 2026-09-25. Versioning follows `webclient/package.json`.
 
+## [1.14.0] - 2026-12-11
+
+- Using Alt as a map drawing modifier suppresses the browser menu shortcut.
+- The map editor shows a persistent warning in the bottom toolbar when its server connection is lost.
+- The Select toolbar icon and map cursor show a plus while holding Ctrl to add tiles and a minus while holding Alt to remove tiles.
+
 ## [1.13.7] - 2026-12-11
 
 - The new Both fill mode applies the foreground and background swatches in one pass while preserving the selected tiles’ glyphs.

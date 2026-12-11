@@ -2,6 +2,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import editorHtml from '../index.html?raw';
+import { CanvasController } from '../src/canvas/CanvasController';
 import { GridRenderer } from '../src/canvas/GridRenderer';
 import { CanvasState } from '../src/state/CanvasState';
 import { Toolbar } from '../src/ui/Toolbar';
@@ -149,6 +150,23 @@ describe('Map editor gradient selection', () => {
     expect(renderer.getSelectedCells()).toEqual(new Set(['0,0', '2,0']));
   });
 
+  it('uses the modifier held at release for a rectangle selection', () => {
+    const canvas = document.getElementById('main-canvas');
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 24, 16));
+    const controller = new CanvasController(canvas, { width: 8, height: 16 }, tools);
+    try {
+      const mode = document.getElementById('select-mode-select');
+      mode.value = 'rectangle';
+      mode.dispatchEvent(new Event('change'));
+      canvas.dispatchEvent(new MouseEvent('mousedown', { clientX: 4, clientY: 8 }));
+      window.dispatchEvent(new MouseEvent('mousemove', { clientX: 12, clientY: 8 }));
+      window.dispatchEvent(new MouseEvent('mouseup', { clientX: 12, clientY: 8, altKey: true, ctrlKey: true }));
+      expect(renderer.getSelectedCells()).toEqual(new Set(['2,0']));
+    } finally {
+      controller.destroy();
+    }
+  });
+
   it('previews the gradient only on selected tiles', () => {
     document.getElementById('tool-gradient').click();
     const preview = vi.spyOn(renderer, 'setPreview');
@@ -207,6 +225,94 @@ describe('Map editor tool options', () => {
     document.getElementById('tool-select').click();
     expect(diagonal.hidden).toBe(true);
     expect(document.getElementById('select-mode-select').closest('label').hidden).toBe(false);
+  });
+
+  it('shows a plus beside the Select icon while Ctrl is held without moving the mouse', () => {
+    const select = document.getElementById('tool-select');
+    const badge = select.querySelector('.selection-modifier');
+    select.click();
+    expect(badge.hidden).toBe(true);
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Control', ctrlKey: true }));
+    expect(badge.hidden).toBe(false);
+    expect(badge.textContent).toBe('+');
+
+    window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Control' }));
+    expect(badge.hidden).toBe(true);
+  });
+
+  it('updates the Select cursor modifier on key changes without moving the mouse', () => {
+    document.getElementById('tool-select').click();
+    const modifier = () => document.body.dataset.selectionModifier;
+    expect(modifier()).toBeUndefined();
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Control', ctrlKey: true }));
+    expect(modifier()).toBe('add');
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Alt', altKey: true, ctrlKey: true }));
+    expect(modifier()).toBe('subtract');
+    window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Alt', ctrlKey: true }));
+    expect(modifier()).toBe('add');
+    window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Control' }));
+    expect(modifier()).toBeUndefined();
+  });
+
+  it('shows the selection subtraction badge when Alt and Ctrl are both held', () => {
+    const select = document.getElementById('tool-select');
+    const badge = select.querySelector('.selection-modifier');
+    select.click();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Alt', altKey: true, ctrlKey: true }));
+    expect(badge.hidden).toBe(false);
+    expect(badge.textContent).toBe('−');
+
+    window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Alt', ctrlKey: true }));
+    expect(badge.textContent).toBe('+');
+  });
+
+  it.each(['select', 'rect', 'oval'])('cancels both Alt events when using the %s tool', (tool) => {
+    document.getElementById('tool-' + tool).click();
+    const press = new KeyboardEvent('keydown', { key: 'Alt', altKey: true, cancelable: true });
+    const release = new KeyboardEvent('keyup', { key: 'Alt', cancelable: true });
+    expect(window.dispatchEvent(press)).toBe(false);
+    expect(window.dispatchEvent(release)).toBe(false);
+  });
+
+  it('cancels release of a drawing Alt press after switching tools', () => {
+    document.getElementById('tool-select').click();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Alt', altKey: true, cancelable: true }));
+    document.getElementById('tool-brush').click();
+    expect(window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Alt', cancelable: true }))).toBe(false);
+  });
+
+  it('allows Alt in editor controls and tools without an Alt action', () => {
+    const input = document.getElementById('color-adjust-hue');
+    const press = () => new KeyboardEvent('keydown', { key: 'Alt', altKey: true, bubbles: true, cancelable: true });
+    const release = () => new KeyboardEvent('keyup', { key: 'Alt', bubbles: true, cancelable: true });
+
+    expect(window.dispatchEvent(press())).toBe(true);
+    expect(window.dispatchEvent(release())).toBe(true);
+
+    document.getElementById('tool-select').click();
+    expect(input.dispatchEvent(press())).toBe(true);
+    expect(input.dispatchEvent(release())).toBe(true);
+    expect(window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', altKey: true, cancelable: true }))).toBe(true);
+  });
+
+  it('clears the selection badge on blur and hides it while another tool is active', () => {
+    const select = document.getElementById('tool-select');
+    const badge = select.querySelector('.selection-modifier');
+    select.click();
+    window.dispatchEvent(new MouseEvent('mousemove', { ctrlKey: true }));
+    expect(badge.hidden).toBe(false);
+
+    document.getElementById('tool-brush').click();
+    expect(badge.hidden).toBe(true);
+    expect(document.body.dataset.selectionModifier).toBeUndefined();
+    select.click();
+    expect(badge.hidden).toBe(false);
+
+    window.dispatchEvent(new Event('blur'));
+    expect(badge.hidden).toBe(true);
+    expect(document.body.dataset.selectionModifier).toBeUndefined();
   });
 
   it('shows gradient stops when fill uses a gradient', () => {

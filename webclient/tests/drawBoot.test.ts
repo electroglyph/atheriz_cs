@@ -26,6 +26,7 @@ const MAIN_IDS = [
     'bg-picker-container',
     'gradient-picker-container',
     'layer-manager-container',
+    'map-connection-status',
     'room-editor-container',
     'sidebar',
     'sidebar-resizer',
@@ -156,14 +157,16 @@ function drawGesture(tool: string, col: number, row: number, endCol = col, endRo
     window.dispatchEvent(new MouseEvent('mouseup', point(endCol, endRow)));
 }
 
-async function bootWithRoom() {
+interface DrawSocket {
+    sent: string[];
+    open(): void;
+    close(): void;
+    receive(data: string): void;
+}
+
+async function bootWithRoom(instances: DrawSocket[] = []) {
     // Fake draw socket: main constructs the session with `new
     // WebSocket(url)`, so stub the global and drive the wire by hand.
-    const instances: Array<{
-        sent: string[];
-        open(): void;
-        receive(data: string): void;
-    }> = [];
     vi.stubGlobal('WebSocket', class {
         readyState = 0;
         onopen: ((e: Event) => void) | null = null;
@@ -171,9 +174,12 @@ async function bootWithRoom() {
         onerror: ((e: Event) => void) | null = null;
         onmessage: ((e: MessageEvent) => void) | null = null;
         sent: string[] = [];
-        constructor() { instances.push(this as never); }
+        constructor() { instances.push(this); }
         send(data: string): void { this.sent.push(data); }
-        close(): void { this.readyState = 3; }
+        close(): void {
+            this.readyState = 3;
+            this.onclose?.(new CloseEvent('close'));
+        }
         open(): void { this.readyState = 1; this.onopen?.(new Event('open')); }
         receive(data: string): void {
             this.onmessage?.(new MessageEvent('message', { data }));
@@ -227,6 +233,62 @@ describe('draw boot wiring', () => {
         vi.restoreAllMocks();
         vi.resetModules();
         installStubs();
+    });
+
+    it('keeps the connection warning visible while reconnecting and clears it after the socket opens', async () => {
+        const sockets: DrawSocket[] = [];
+        const socket = await bootWithRoom(sockets);
+        const status = document.getElementById('map-connection-status')!;
+        expect(status.textContent).toBe('');
+
+        vi.useFakeTimers();
+        try {
+            socket.close();
+            expect(status.textContent).toMatch(/connection lost.*reconnecting/i);
+
+            await vi.advanceTimersByTimeAsync(650);
+            expect(status.textContent).toMatch(/reconnecting/i);
+            sockets[1].open();
+            expect(status.textContent).toBe('');
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('keeps a warning after retries stop and the error dialog is dismissed', async () => {
+        const sockets: DrawSocket[] = [];
+        await bootWithRoom(sockets);
+
+        vi.useFakeTimers();
+        const random = vi.spyOn(Math, 'random').mockReturnValue(0);
+        try {
+            for (const [index, delay] of [500, 1000, 2000].entries()) {
+                sockets[index].close();
+                await vi.advanceTimersByTimeAsync(delay);
+            }
+            sockets[3].close();
+            document.getElementById('map-error-modal-ok')!.click();
+
+            await vi.advanceTimersByTimeAsync(30_000);
+            expect(sockets).toHaveLength(4);
+            expect(document.getElementById('map-connection-status')!.textContent).toMatch(/disconnected.*export ansi/i);
+        } finally {
+            vi.useRealTimers();
+            random.mockRestore();
+        }
+    });
+
+    it('keeps a warning after the server rejects the map edit session', async () => {
+        const socket = await bootWithRoom();
+        socket.receive('["map_edit_reject",["expired"],{}]');
+        document.getElementById('map-error-modal-ok')!.click();
+
+        expect(document.getElementById('map-connection-status')!.textContent).toMatch(/disconnected/i);
+    });
+
+    it('leaves the connection status empty for a local drawing', async () => {
+        await bootDrawApp();
+        expect(document.getElementById('map-connection-status')!.textContent).toBe('');
     });
 
     it('undoes and redoes Escape once per deselection, including with another tool active', async () => {

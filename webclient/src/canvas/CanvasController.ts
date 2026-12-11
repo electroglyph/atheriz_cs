@@ -125,6 +125,7 @@ export class CanvasController {
         // controller stuck in isDragging. Only mousedown filters by button.
         if (!this.isDragging) return;
         this.isDragging = false;
+        this.toolManager.updateModifiers(e.shiftKey, e.altKey, e.ctrlKey);
         const cell = this.getCellCoord(e);
         this.lastCell = null;
         

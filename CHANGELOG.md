@@ -4,6 +4,14 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.60.0.0] - 2026-12-11
+
+### Webclient
+
+- Using Alt as a map drawing modifier suppresses the browser menu shortcut.
+- The map editor shows a persistent warning in the bottom toolbar when its server connection is lost.
+- The Select toolbar icon and map cursor show a plus while holding Ctrl to add tiles and a minus while holding Alt to remove tiles.
+
 ## [0.59.0.6] - 2026-12-11
 
 ### Webclient

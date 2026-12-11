@@ -4,6 +4,8 @@ import { UndoStack } from '../state/UndoStack';
 import { CanvasState } from '../state/CanvasState';
 import { sanitizeFontList } from '../utils/cssFont';
 
+type SelectionModifier = '' | '+' | '−';
+
 export class Toolbar {
     private appState: AppState;
     private undoStack: UndoStack;
@@ -23,6 +25,9 @@ export class Toolbar {
     private btnFill: HTMLButtonElement;
     private btnEyedropper: HTMLButtonElement;
     private btnSelect: HTMLButtonElement;
+    private selectionBadge: HTMLElement | null;
+    private selectionModifier: SelectionModifier = '';
+    private drawingAltHeld = false;
     private btnMove: HTMLButtonElement;
     private btnRotate: HTMLButtonElement;
     
@@ -47,10 +52,40 @@ export class Toolbar {
     public clearSelectionCallback: (() => void) | null = null;
     public onRotateAction?: (mode: Exclude<RotateMode, 'free'>) => void;
 
+    private boundSelectionModifier = (e: KeyboardEvent | MouseEvent) => {
+        this.setSelectionModifier(e.altKey ? '−' : e.ctrlKey ? '+' : '');
+    };
+    private resetModifiers = () => {
+        this.drawingAltHeld = false;
+        this.setSelectionModifier('');
+    };
+
+    private boundKeyUp = (e: KeyboardEvent) => {
+        this.boundSelectionModifier(e);
+        if (e.key === 'Alt' && this.drawingAltHeld) {
+            this.drawingAltHeld = false;
+            e.preventDefault();
+            e.stopPropagation();
+        }
+    };
+
     private boundKeyDown = (e: KeyboardEvent) => {
+        this.boundSelectionModifier(e);
         if (e.target instanceof HTMLInputElement ||
             e.target instanceof HTMLSelectElement ||
             e.target instanceof HTMLTextAreaElement) return;
+
+        const tool = this.appState.activeToolId;
+        if (e.key === 'Alt' && !e.getModifierState('AltGraph') &&
+            (tool === 'select' || tool === 'rect' || tool === 'oval') &&
+            !(e.target instanceof HTMLElement && e.target.isContentEditable) &&
+            !document.querySelector('.modal:not(.hidden)')) {
+            // The browser menu can activate on keyup, so consume both ends of the gesture.
+            this.drawingAltHeld = true;
+            e.preventDefault();
+            e.stopPropagation();
+            return;
+        }
 
         if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 'z') {
             const s = this.undoStack.undo();
@@ -89,6 +124,7 @@ export class Toolbar {
         this.btnFill = document.getElementById('tool-fill') as HTMLButtonElement;
         this.btnEyedropper = document.getElementById('tool-eyedropper') as HTMLButtonElement;
         this.btnSelect = document.getElementById('tool-select') as HTMLButtonElement;
+        this.selectionBadge = this.btnSelect.querySelector('.selection-modifier');
         this.btnMove = document.getElementById('tool-move') as HTMLButtonElement;
         this.btnRotate = document.getElementById('tool-rotate') as HTMLButtonElement;
 
@@ -261,10 +297,35 @@ export class Toolbar {
         });
 
         window.addEventListener('keydown', this.boundKeyDown);
+        window.addEventListener('keyup', this.boundKeyUp);
+        window.addEventListener('mousemove', this.boundSelectionModifier);
+        window.addEventListener('blur', this.resetModifiers);
     }
 
     public destroy() {
         window.removeEventListener('keydown', this.boundKeyDown);
+        window.removeEventListener('keyup', this.boundKeyUp);
+        window.removeEventListener('mousemove', this.boundSelectionModifier);
+        window.removeEventListener('blur', this.resetModifiers);
+        this.resetModifiers();
+    }
+
+    private setSelectionModifier(modifier: SelectionModifier) {
+        if (this.selectionModifier === modifier) return;
+        this.selectionModifier = modifier;
+        this.refreshSelectionIndicators();
+    }
+
+    private refreshSelectionIndicators() {
+        const modifier = this.appState.activeToolId === 'select' ? this.selectionModifier : '';
+        if (modifier) {
+            document.body.dataset.selectionModifier = modifier === '+' ? 'add' : 'subtract';
+        } else {
+            delete document.body.dataset.selectionModifier;
+        }
+        if (!this.selectionBadge) return;
+        this.selectionBadge.textContent = this.selectionModifier;
+        this.selectionBadge.hidden = !modifier;
     }
 
     /** Push appState back into the selects, tool buttons, and font select
@@ -307,6 +368,7 @@ export class Toolbar {
 
     public refreshToolDisplay() {
         const tool = this.appState.activeToolId;
+        this.refreshSelectionIndicators();
         const activeButton = document.getElementById('tool-' + tool);
         for (const button of Array.from(document.querySelectorAll<HTMLButtonElement>('button[id^="tool-"]'))) {
             const active = button === activeButton;

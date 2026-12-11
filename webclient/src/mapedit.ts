@@ -106,6 +106,8 @@ export type MapEditEvent =
 
 export type MapEditListener = (event: MapEditEvent) => void;
 
+export type MapEditConnectionStatus = 'connecting' | 'connected' | 'reconnecting' | 'disconnected';
+
 const SYNC_DELAY_MS = 200;
 
 /**
@@ -266,6 +268,9 @@ export class MapEditSession {
     private queue: QueueItem[] = [];
     private inFlight: { seq: number; item: QueueItem } | null = null;
     private handshakeSent = false;
+    private handshakeAccepted = false;
+    private connectionStatus: MapEditConnectionStatus = 'connecting';
+    private connectionListener: ((status: MapEditConnectionStatus) => void) | null = null;
     private syncTimer: ReturnType<typeof setTimeout> | null = null;
     private stopped = false;
     private listener: MapEditListener | null = null;
@@ -296,6 +301,11 @@ export class MapEditSession {
 
     public onEvent(listener: MapEditListener): void {
         this.listener = listener;
+    }
+
+    public onConnectionStatus(listener: (status: MapEditConnectionStatus) => void): void {
+        this.connectionListener = listener;
+        listener(this.connectionStatus);
     }
 
     /** Rebind the session to the live canvas after a host-side swap
@@ -708,8 +718,15 @@ export class MapEditSession {
         }
     }
 
+    private setConnectionStatus(status: MapEditConnectionStatus): void {
+        if (status === this.connectionStatus) return;
+        this.connectionStatus = status;
+        this.connectionListener?.(status);
+    }
+
     private handleStateChange(state: ConnectionState): void {
         if (state === 'open') {
+            if (this.handshakeAccepted) this.setConnectionStatus('connected');
             if (!this.handshakeSent) {
                 this.handshakeSent = true;
                 this.inFlight = { seq: 0, item: { kind: 'edit', cells: [], isSave: false } };
@@ -728,8 +745,11 @@ export class MapEditSession {
             } else {
                 this.flush();
             }
+        } else if (state === 'closed') {
+            this.setConnectionStatus(this.stopped ? 'disconnected' : 'reconnecting');
         } else if (state === 'failed') {
             this.stopped = true;
+            this.setConnectionStatus('disconnected');
             // Retries are spent: the socket never went open (server full,
             // unreachable, or gone). Name the likeliest in-game cause first
             // so the next step is obvious.
@@ -742,6 +762,10 @@ export class MapEditSession {
         if (message.command === 'map_ack') {
             if (typeof args[0] !== 'number' || typeof args[1] !== 'string') return;
             if (this.inFlight && args[0] === this.inFlight.seq) {
+                if (!this.handshakeAccepted) {
+                    this.handshakeAccepted = true;
+                    this.setConnectionStatus('connected');
+                }
                 if (this.inFlight.item.kind === 'legend' || this.inFlight.item.kind === 'room' || this.inFlight.item.kind === 'exits') {
                     const kind = this.inFlight.item.kind;
                     const saved = kind === 'legend' ? { type: 'legend_saved' } as const

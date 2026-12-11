@@ -124,6 +124,19 @@ async function initApp() {
             return;
         }
         mapEditSession = new MapEditSession(grant.key, canvasState, mapEditOrigin);
+        const statusLine = document.getElementById('map-connection-status');
+        if (statusLine) {
+            const messages = {
+                connecting: 'Connecting to server…',
+                connected: '',
+                reconnecting: 'Server connection lost. Reconnecting…',
+                disconnected: 'Server disconnected. Export ANSI before reopening mapedit.',
+            };
+            mapEditSession.onConnectionStatus((status) => {
+                statusLine.dataset.connectionStatus = status;
+                statusLine.textContent = messages[status];
+            });
+        }
         roomCellSet = new Set(mapEditOrigin.roomCells);
         legendEntries = (payload.legend ?? []).map((e) => ({ ...e }));
         if (payload.playerSymbol) playerSymbol = payload.playerSymbol;

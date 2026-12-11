@@ -8,11 +8,11 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <!-- We link the custom font CSS directly, vite will inline it -->
-    <script type="module" crossorigin src="/static/assets/draw-4hZd7xSC.js"></script>
+    <script type="module" crossorigin src="/static/assets/draw-J1wbf2OZ.js"></script>
     <link rel="modulepreload" crossorigin href="/static/assets/launch-CjswYnJC.js">
     <link rel="modulepreload" crossorigin href="/static/assets/xterm-BRhC5bRq.js">
     <link rel="stylesheet" crossorigin href="/static/assets/launch-BnH_iaEk.css">
-    <link rel="stylesheet" crossorigin href="/static/assets/draw-C3tFxImq.css">
+    <link rel="stylesheet" crossorigin href="/static/assets/draw-T02IjkNq.css">
   </head>
   <body>
     <div id="app">
@@ -39,7 +39,10 @@
           <button id="tool-gradient" class="tool-btn" title="Apply Gradient" aria-label="Gradient"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v16H3z M6 5v14 M9 5v14 M13 5v14"/></svg></button>
           <button id="tool-fill" class="tool-btn" title="Fill" aria-label="Fill"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12l8-8 9 9-8 8z M6 2l8 8 M4 13h15 M21 16q-4 5 0 5 3 0 0-5Z"/></svg></button>
           <button id="tool-eyedropper" class="tool-btn" title="Eyedropper" aria-label="Eyedropper"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20l2-6L17 3l4 4L10 18z M13 6l5 5"/></svg></button>
-          <button id="tool-select" class="tool-btn" title="Select" aria-label="Select"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9V4h5 M12 4h4 M20 4h1v5 M21 13v6h-5 M12 19H8 M4 19H3v-6"/></svg></button>
+          <button id="tool-select" class="tool-btn" title="Select" aria-label="Select">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9V4h5 M12 4h4 M20 4h1v5 M21 13v6h-5 M12 19H8 M4 19H3v-6"/></svg>
+            <span class="selection-modifier" aria-hidden="true" hidden></span>
+          </button>
           <button id="tool-move" class="tool-btn" title="Move" aria-label="Move"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2v20 M2 12h20 M8 6l4-4 4 4 M8 18l4 4 4-4 M6 8l-4 4 4 4 M18 8l4 4-4 4"/></svg></button>
           <button id="tool-rotate" class="tool-btn" title="Rotate / Transform" aria-label="Rotate"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1 8 M4 4v6h6"/></svg></button>
         </div>
@@ -163,6 +166,7 @@
             </div>
             <button id="btn-zoom-out" title="Zoom Out (Decrease Font Size)" aria-label="Zoom out"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10a7 7 0 1 1 14 0 7 7 0 1 1-14 0Z M15 15l6 6 M6 10h8"/></svg></button>
             <button id="btn-zoom-in" title="Zoom In (Increase Font Size)" aria-label="Zoom in"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10a7 7 0 1 1 14 0 7 7 0 1 1-14 0Z M15 15l6 6 M6 10h8 M10 6v8"/></svg></button>
+            <span id="map-connection-status" role="status"></span>
             <label class="room-outlines"><input type="checkbox" id="btn-room-toggle" checked> Room outlines</label>
             <button id="btn-room-color" title="Room outline color" aria-label="Room outline color"><span id="room-color-swatch"></span></button>
             <button id="btn-preview" title="Preview in terminal" aria-label="Preview"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12q10-16 20 0-10 16-20 0Z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z"/></svg>Preview</button>
