@@ -335,4 +335,55 @@ public class CheckpointResilienceTests
         else
             Assert.Contains(caller.PeekMessages(), message => message.Contains("gate failed", StringComparison.Ordinal));
     }
+
+    private sealed class EditingMap : MapHandler
+    {
+        public EditingMap() : base(autoLoad: false) { }
+        public Action? AfterSnapshot { get; set; }
+
+        protected override string SerializeSnapshot(object dto)
+        {
+            AfterSnapshot?.Invoke();
+            return base.SerializeSnapshot(dto);
+        }
+    }
+
+    [Fact]
+    public void MapEditDuringSerializationStaysDirtyUntilItsOwnCommit()
+    {
+        using var env = GlobalTestEnv.Enter();
+        var maps = new EditingMap();
+        var map = maps.EnsureMapInfo("river", 0);
+        map.UpdateGrid((1, 0), "a");
+        maps.AfterSnapshot = () => map.UpdateGrid((1, 0), "b");
+        var settings = Settings.AtherizSettings.Global;
+        Assert.Empty(CheckpointWriter.WriteCheckpoint(settings, "first", maps, includeTime: false));
+        Assert.True(map.IsModified);
+        Assert.Equal("a", new MapHandler().EnsureMapInfo("river", 0).PreGrid[(1, 0)]);
+        maps.AfterSnapshot = null;
+        Assert.Empty(CheckpointWriter.WriteCheckpoint(settings, "second", maps, includeTime: false));
+        Assert.False(map.IsModified);
+        Assert.Equal("b", new MapHandler().EnsureMapInfo("river", 0).PreGrid[(1, 0)]);
+    }
+
+    private sealed class UnavailableTime : GameTime
+    {
+        public UnavailableTime() : base(null, autoLoad: false) { }
+        public override void Save(AtherizDbContext db) => throw new InvalidOperationException("clock unavailable");
+    }
+
+    [Fact]
+    public void MapSaveRemainsPendingWhenALaterCheckpointSectionRollsBack()
+    {
+        using var env = GlobalTestEnv.Enter();
+        var maps = new MapHandler(false);
+        var map = maps.EnsureMapInfo("ridge", 0);
+        map.UpdateGrid((0, 0), "x");
+        var settings = Settings.AtherizSettings.Global;
+        Assert.Single(CheckpointWriter.WriteCheckpoint(settings, "rollback", maps, time: new UnavailableTime()));
+        Assert.True(map.IsModified);
+        Assert.Null(new MapHandler().GetMapInfo("ridge", 0));
+        Assert.Empty(CheckpointWriter.WriteCheckpoint(settings, "retry", maps, includeTime: false));
+        Assert.Equal("x", new MapHandler().EnsureMapInfo("ridge", 0).PreGrid[(0, 0)]);
+    }
 }

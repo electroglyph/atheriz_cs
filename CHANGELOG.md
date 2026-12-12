@@ -31,6 +31,7 @@ Webclient release notes live in `webclient/CHANGELOG.md`.
 
 - Checkpoints store inventory membership on the child. Startup rebuilds each inventory from saved locations, including transfers during a save.
 - Crowded rooms restore their occupants in one batch at startup.
+- Rendered drawings, door glyphs and legends survive incremental saves. Open batches stay pending until complete and later edits survive commit.
 
 ## [0.60.0.3] - 2026-12-11
 

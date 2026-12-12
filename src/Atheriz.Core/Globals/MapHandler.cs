@@ -43,12 +43,15 @@ public class MapHandler
         // holding the handler read lock across O(N) info locks starves writers.
         List<MapInfo> infos;
         Lock.EnterReadLock();
-        try { infos = _data.Values.ToList(); }
+        try
+        {
+            infos = [.. _data.Values];
+        }
         finally { Lock.ExitReadLock(); }
         foreach (var mi in infos)
         {
             mi.Lock.EnterReadLock();
-            try { if (mi.MapChanged || mi.IsModified) return true; }
+            try { if (mi.IsModified) return true; }
             finally { mi.Lock.ExitReadLock(); }
         }
         return false;
@@ -118,14 +121,13 @@ public class MapHandler
 
     public virtual void Save(bool force = false)
     {
-        try { Save(AtherizDbContextFactory.CreateForSettings(_settings), force); }
+        try
+        {
+            using var db = AtherizDbContextFactory.CreateForSettings(_settings);
+            Save(db, force);
+        }
         catch (Exception ex)
         {
-            // Python: catches Exception around get_database and around save, restores flags
-            // If Create throws (DB closed), ensure flags remain dirty (not cleared) – since we cleared optimistically inside Save(db), we need to restore
-            // But if Create throws before Save(db) is entered, flags were not yet cleared, so nothing to restore
-            // log instead of swallowing (map.py logs save errors),
-            // so "skipped, still dirty" is distinguishable from "failed".
             try { AtherizLogger.LogWarning($"MapHandler.Save failed, flags left dirty: {ex.GetType().Name}: {ex.Message}"); } catch (Exception logEx) { AtherizLogger.LogDebug($"Suppressed MapHandler.Save: {logEx.Message}", "MapHandler"); }
         }
     }
@@ -147,61 +149,20 @@ public class MapHandler
             deletes.ExceptWith(_data.Keys);
         }
 
-        List<((string Area, int Z) Key, MapInfo.MapInfoPersistDto Dto, MapInfo Original)> snapshot = [];
-        List<MapInfo> cleared = [];
-        List<((string Area, int Z) Key, string json)> jsons = [];
-
-        void RestoreCleared()
+        bool saveAll = force || _settings.AlwaysSaveAll || ObjectRegistry.AlwaysSaveAll;
+        List<((string Area, int Z) Key, MapInfo Info, long Generation, string Json)> pending = [];
+        foreach (var (key, info) in refs)
         {
-            foreach (var mi in cleared)
-            {
-                using (mi.WriteScope()) { mi.MapChanged = true; mi.IsModified = true; }
-            }
+            var dto = info.CaptureSave(saveAll, out long generation);
+            if (dto is not null) pending.Add((key, info, generation, SerializeSnapshot(dto)));
         }
-
-        try
-        {
-            foreach (var (k, mi) in refs)
-            {
-                bool wasChanged;
-                using (mi.WriteScope())
-                {
-                    wasChanged = mi.MapChanged || mi.IsModified;
-                    if (wasChanged)
-                    {
-                        mi.MapChanged = false;
-                        mi.IsModified = false;
-                        cleared.Add(mi);
-                    }
-                }
-
-                // Skip unchanged maps before paying for the DTO snapshot.
-                if (!force && !wasChanged && !_settings.AlwaysSaveAll && !ObjectRegistry.AlwaysSaveAll) continue;
-                var dto = MapInfo.MapInfoPersistDto.FromDomain(mi);
-                // if not changed we still snapshot for write if force? For non-force we only write changed.
-                snapshot.Add((k, dto, mi));
-            }
-
-            if (snapshot.Count == 0 && deletes.Count == 0) return;
-
-            // Serialize outside DB gate
-            foreach (var (key, dto, _) in snapshot)
-            {
-                var json = SerializeSnapshot(dto);
-                jsons.Add((key, json));
-            }
-        }
-        catch
-        {
-            RestoreCleared();
-            throw;
-        }
+        if (pending.Count == 0 && deletes.Count == 0) return;
 
         try
         {
             DbTransactionHelper.WithGateAndTransaction(db, ctx =>
             {
-                foreach (var (key, json) in jsons)
+                foreach (var (key, _, _, json) in pending)
                 {
                     DbTransactionHelper.UpsertJson(ctx.MapData, () => ctx.MapData.Find(key.Area, key.Z), () => new MapDataRow { Area = key.Area, Z = key.Z }, json);
                 }
@@ -213,8 +174,9 @@ public class MapHandler
                     var row = ctx.MapData.Find(key.Area, key.Z);
                     if (row is not null) ctx.MapData.Remove(row);
                 }
-            }, onRollback: RestoreCleared, onCommit: () =>
+            }, onRollback: null, onCommit: () =>
             {
+                foreach (var (_, info, generation, _) in pending) info.AcknowledgeSave(generation);
                 using (WriteScope()) { _removedSinceSave.ExceptWith(deletes); }
             });
         }
@@ -224,7 +186,6 @@ public class MapHandler
             // closed-DB races only — anything else propagates.
             if (!AtherizDbContext.IsClosed) throw;
             AtherizLogger.LogWarning($"database closed; skipping map save: {ex.Message}");
-            RestoreCleared();
             return;
         }
     }

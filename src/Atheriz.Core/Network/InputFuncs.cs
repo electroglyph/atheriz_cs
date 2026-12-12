@@ -635,7 +635,6 @@ public class InputFuncs
                         mi.SetPreCell((x,y), wrapped);
                     }
                 }
-                mi.MapChanged = true;
             }
         }
         List<((int X,int Y) src,(int X,int Y) dst)> roomMoves = [];

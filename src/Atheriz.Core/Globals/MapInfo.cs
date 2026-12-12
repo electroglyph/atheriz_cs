@@ -22,7 +22,35 @@ public class MapInfo
         get;
         set { if (value) System.Threading.Interlocked.Increment(ref _mapGen); field = value; }
     } = true;
-    public bool IsModified { get; set; } = false; // for parity with Python getattr is_modified
+    private long _saveGeneration;
+    public bool IsModified
+    {
+        get;
+        set
+        {
+            if (value) Interlocked.Increment(ref _saveGeneration);
+            field = value;
+        }
+    } = true;
+
+    internal MapInfoPersistDto? CaptureSave(bool force, out long generation)
+    {
+        using (ReadScope())
+        {
+            generation = _saveGeneration;
+            // An open editor batch stays dirty until its last scope closes.
+            if (_batchUpdate > 0 || (!force && !IsModified)) return null;
+            return MapInfoPersistDto.CopyLocked(this);
+        }
+    }
+
+    internal void AcknowledgeSave(long generation)
+    {
+        using (WriteScope())
+        {
+            if (_saveGeneration == generation) IsModified = false;
+        }
+    }
     // Snapshot copies: the getters return copies under the read lock, so a
     // reader enumerating the copy never races a concurrent mutator. The lock
     // is NoRecursion, so lock-held internals below touch _preGrid/_postGrid/
@@ -578,13 +606,15 @@ public class MapInfo
     }
 
     // Locked cell mutators for external writers that used to mutate the live
-    // grid dicts under their own mi scope (a snapshot getter cannot serve
-    // them: the NoRecursion lock forbids re-entry). Each takes its own scope;
-    // flag semantics match the old direct writes (none — render scheduling
-    // and dirty tracking stay with the caller, as before).
+    // grid dictionaries. Each mutation records its own persistence state.
     public void SetPreCell((int X, int Y) coord, string symbol)
     {
-        using (WriteScope()) { _preGrid[coord] = symbol; }
+        using (WriteScope())
+        {
+            _preGrid[coord] = symbol;
+            MapChanged = true;
+            IsModified = true;
+        }
     }
     // Room-creation stamp: check and set under one scope so a concurrent
     // draw cannot slip between them (a lost race would overwrite drawn
@@ -604,11 +634,20 @@ public class MapInfo
     }
     public void RemovePreCell((int X, int Y) coord)
     {
-        using (WriteScope()) { _preGrid.Remove(coord); }
+        using (WriteScope())
+        {
+            if (!_preGrid.Remove(coord)) return;
+            MapChanged = true;
+            IsModified = true;
+        }
     }
     public void SetPostCell((int X, int Y) coord, string symbol)
     {
-        using (WriteScope()) { _postGrid[coord] = symbol; }
+        using (WriteScope())
+        {
+            _postGrid[coord] = symbol;
+            IsModified = true;
+        }
     }
     // Door glyph repaint: post cell always, pre cell only when the pre grid
     // is populated, plus map-dirty. One scope — the old manual mi.Lock block
@@ -619,6 +658,7 @@ public class MapInfo
         using (WriteScope())
         {
             _postGrid[coord] = glyph;
+            IsModified = true;
             if (_preGrid.Count > 0) { _preGrid[coord] = glyph; MapChanged = true; }
         }
     }
@@ -627,7 +667,13 @@ public class MapInfo
     public void ReplaceLegendEntries(List<LegendEntry> newEntries)
     {
         ArgumentNullException.ThrowIfNull(newEntries);
-        using (WriteScope()) { _legendEntries.Clear(); _legendEntries.AddRange(newEntries); MapChanged = true; }
+        using (WriteScope())
+        {
+            _legendEntries.Clear();
+            _legendEntries.AddRange(newEntries);
+            MapChanged = true;
+            IsModified = true;
+        }
     }
     // Hot-reload rewire core: swap stale listener/mapable instances for the
     // replacement (same id) under one scope.
@@ -659,17 +705,16 @@ public class MapInfo
 
         public static MapInfoPersistDto FromDomain(MapInfo mi)
         {
-            using (mi.ReadScope())
-            {
-                return new MapInfoPersistDto
-                {
-                    Name = mi.Name,
-                    PreGrid = mi._preGrid.ToDictionary(kv => $"{kv.Key.X},{kv.Key.Y}", kv => kv.Value),
-                    PostGrid = mi._postGrid.ToDictionary(kv => $"{kv.Key.X},{kv.Key.Y}", kv => kv.Value),
-                    LegendEntries = mi._legendEntries.Select(LegendEntryDto.FromDomain).ToList(),
-                };
-            }
+            using (mi.ReadScope()) return CopyLocked(mi);
         }
+
+        internal static MapInfoPersistDto CopyLocked(MapInfo mi) => new()
+        {
+            Name = mi.Name,
+            PreGrid = mi._preGrid.ToDictionary(kv => $"{kv.Key.X},{kv.Key.Y}", kv => kv.Value),
+            PostGrid = mi._postGrid.ToDictionary(kv => $"{kv.Key.X},{kv.Key.Y}", kv => kv.Value),
+            LegendEntries = mi._legendEntries.Select(LegendEntryDto.FromDomain).ToList(),
+        };
 
         public MapInfo ToDomain(AtherizSettings settings)
         {

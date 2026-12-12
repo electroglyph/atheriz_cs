@@ -36,4 +36,32 @@ public class MapRenderTests
         Assert.Equal(2, lines.Length);
         Assert.Equal(3, lines[0].Length);
     }
+
+    [Fact]
+    public void RenderedBatchSurvivesAnIncrementalCheckpoint()
+    {
+        using var env = GlobalTestEnv.Enter();
+        var handler = new MapHandler(false);
+        var map = handler.EnsureMapInfo("drawing", 0);
+        var settings = AtherizSettings.Global;
+        map.UpdateGrid((0, 0), "a");
+        Assert.Empty(CheckpointWriter.WriteCheckpoint(settings, "seed", handler, includeTime: false));
+        using (map.BatchUpdate())
+        {
+            map.SetPreCell((0, 0), "b");
+            Assert.Empty(CheckpointWriter.WriteCheckpoint(settings, "open", handler, includeTime: false));
+            var previous = new MapHandler();
+            Assert.Equal("a", previous.EnsureMapInfo("drawing", 0).PreGrid[(0, 0)]);
+        }
+        map.ReplaceLegendEntries([new LegendEntry("x", "dock", (0, 0))]);
+        map.PaintSymbol((1, 0), "+");
+        map.Render(true);
+        Assert.True(handler.IsDirty());
+        Assert.Empty(CheckpointWriter.WriteCheckpoint(settings, "edit", handler, includeTime: false));
+        Assert.False(handler.IsDirty());
+        var restored = new MapHandler().EnsureMapInfo("drawing", 0);
+        Assert.Equal("b", restored.PreGrid[(0, 0)]);
+        Assert.Equal("+", restored.PostGrid[(1, 0)]);
+        Assert.Equal("dock", Assert.Single(restored.LegendEntries).Desc);
+    }
 }
