@@ -24,6 +24,10 @@ Webclient release notes live in `webclient/CHANGELOG.md`.
 
 - Stopping the clock unregisters the active ticker even after an explicit ticker override or a rapid restart.
 
+### Persistence
+
+- Checkpoints store inventory membership on the child. Startup rebuilds each inventory from saved locations, including transfers during a save.
+
 ## [0.60.0.3] - 2026-12-11
 
 ### Thread pool

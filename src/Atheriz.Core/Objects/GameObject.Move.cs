@@ -61,7 +61,7 @@ public partial class GameObject
             try
             {
                 if (_flags.IsDeleted) return;
-                _contents.Add(obj.Id); _flags.IsModified = true;
+                AddLocatedChild(obj.Id); _flags.IsModified = true;
             }
             finally { _lock.ExitWriteLock(); }
             return;
@@ -79,10 +79,13 @@ public partial class GameObject
                 // with a dangling location at a deleted parent. The child is left
                 // untouched at its previous location.
                 if (_flags.IsDeleted) return;
-                _contents.Add(obj.Id); _flags.IsModified = true;
+                AddLocatedChild(obj.Id); _flags.IsModified = true;
                 // Own write locks are held, so assign directly — no nested acquire.
                 if (!obj.IsNode)
-                    obj._location = new LocationRef.ObjectLocation(this.Id);
+                {
+                    obj._location = new LocationRef.ObjectLocation(Id);
+                    obj._flags.IsModified = true;
+                }
             }
             finally { second.SyncRoot.ExitWriteLock(); }
         }
@@ -97,7 +100,7 @@ public partial class GameObject
         if (ReferenceEquals(obj, this))
         {
             _lock.EnterWriteLock();
-            try { _contents.Remove(obj.Id); _flags.IsModified = true; }
+            try { RemoveChild(obj.Id); _flags.IsModified = true; }
             finally { _lock.ExitWriteLock(); }
             return;
         }
@@ -109,12 +112,15 @@ public partial class GameObject
             second.SyncRoot.EnterWriteLock();
             try
             {
-                _contents.Remove(obj.Id); _flags.IsModified = true;
+                RemoveChild(obj.Id); _flags.IsModified = true;
                 // Mirror AddObject: Location was pointed at this container, so clear
                 // it (base_obj.py leaves location alone, but C# maintains Location on
                 // add — leaving it would resolve a stale location via the registry).
                 if (!obj.IsNode && obj._location is LocationRef.ObjectLocation ol && ol.ObjectId == this.Id)
+                {
                     obj._location = LocationRef.NullLocation.Instance;
+                    obj._flags.IsModified = true;
+                }
             }
             finally { second.SyncRoot.ExitWriteLock(); }
         }
@@ -210,7 +216,7 @@ public partial class GameObject
                     // instead of removing from a stale room. Record
                     // value-compare against the pre-acquire snapshot.
                     if (!Equals(_location, nullSnap)) return false;
-                    locObj._contents.Remove(this.Id); locObj._flags.IsModified = true;
+                    locObj.RemoveChild(this.Id); locObj._flags.IsModified = true;
                     _location = LocationRef.NullLocation.Instance; _flags.IsModified = true;
                     changed = true;
                 }
@@ -431,8 +437,8 @@ public partial class GameObject
             // safe there — the unregistered stale copy has no other holders.
             if (oldLoc is not null && !ReferenceEquals(destObj, oldLoc))
             {
-                oldLoc._contents.Remove(this.Id);
-                destObj._contents.Add(this.Id);
+                oldLoc.RemoveChild(this.Id);
+                destObj.AddLocatedChild(this.Id);
                 oldLoc.IsModified = true;
                 destObj.IsModified = true;
                 changed = true;
@@ -440,7 +446,7 @@ public partial class GameObject
             else if (oldLoc is null)
             {
                 // No old loc — just add to destination
-                destObj._contents.Add(this.Id);
+                destObj.AddLocatedChild(this.Id);
                 destObj.IsModified = true;
                 changed = true;
             }

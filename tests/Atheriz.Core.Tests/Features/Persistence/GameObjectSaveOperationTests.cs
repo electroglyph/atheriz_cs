@@ -165,4 +165,83 @@ public sealed class GameObjectSaveOperationTests
         ObjectRegistry.SaveObjects(probe);
         Assert.Empty(probe.Objects);
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void IncrementalCheckpointRestoresInventoryAfterDirectMembershipChange(bool add)
+    {
+        using var env = GlobalTestEnv.Enter();
+        var bag = GameObject.Create("bag", isContainer: true);
+        var item = GameObject.Create("coin");
+        ObjectRegistry.AddObject(bag);
+        ObjectRegistry.AddObject(item);
+        if (!add) bag.AddObject(item);
+        var settings = Settings.AtherizSettings.Global;
+        Assert.Empty(CheckpointWriter.WriteCheckpoint(settings, "seed", includeTime: false));
+        if (add) bag.AddObject(item);
+        else bag.RemoveObject(item);
+        Assert.Empty(CheckpointWriter.WriteCheckpoint(settings, "inventory", includeTime: false));
+        using var db = new AtherizDbContext(env.TempPath);
+        ObjectRegistry.LoadObjects(db);
+        var restored = ObjectRegistry.GetSingle(bag.Id);
+        var child = ObjectRegistry.GetSingle(item.Id);
+        Assert.NotNull(restored);
+        Assert.NotNull(child);
+        Assert.Equal(add, restored.ContentsSnapshot.Contains(item.Id));
+        Assert.Same(add ? restored : null, child.ResolveLocationObject());
+    }
+
+    [Fact]
+    public void TransferDuringCheckpointRestoresExactlyOneContainer()
+    {
+        using var env = GlobalTestEnv.Enter();
+        var source = GameObject.Create("source", isContainer: true);
+        var destination = GameObject.Create("destination", isContainer: true);
+        var item = GameObject.Create("item");
+        ObjectRegistry.AddObject(source);
+        ObjectRegistry.AddObject(destination);
+        ObjectRegistry.AddObject(item);
+        source.AddObject(item);
+        bool moved = false;
+        GameObjectDtoSerializer.ToJsonHook = dto =>
+        {
+            if (dto.Id == source.Id) moved = item.MoveTo(destination, force: true);
+            return System.Text.Json.JsonSerializer.Serialize(dto, JsonOptions.Default);
+        };
+        try
+        {
+            Assert.Empty(CheckpointWriter.WriteCheckpoint(Settings.AtherizSettings.Global, "transfer", includeTime: false));
+        }
+        finally { GameObjectDtoSerializer.ToJsonHook = null; }
+        Assert.True(moved);
+        using var db = new AtherizDbContext(env.TempPath);
+        ObjectRegistry.LoadObjects(db);
+        var child = ObjectRegistry.GetSingle(item.Id);
+        Assert.NotNull(child);
+        var parent = Assert.Single(ObjectRegistry.FilterBy(o => o.ContentsSnapshot.Contains(item.Id)));
+        Assert.Same(child.ResolveLocationObject(), parent);
+    }
+
+    [Fact]
+    public void ParentOnlyLinkSurvivesRepeatedCheckpointsUntilRemoved()
+    {
+        using var env = GlobalTestEnv.Enter();
+        var parent = GameObject.Create("parent");
+        var child = GameObject.Create("child");
+        ObjectRegistry.AddObject(parent);
+        ObjectRegistry.AddObject(child);
+        parent.AddContent(child.Id);
+        for (int i = 0; i < 3; i++)
+        {
+            Assert.Empty(CheckpointWriter.WriteCheckpoint(Settings.AtherizSettings.Global, "contents", includeTime: false));
+            using var db = new AtherizDbContext(env.TempPath);
+            ObjectRegistry.LoadObjects(db);
+            var restored = ObjectRegistry.GetSingle(parent.Id);
+            Assert.NotNull(restored);
+            Assert.Equal(i < 2, restored.ContentsSnapshot.Contains(child.Id));
+            if (i == 1) restored.RemoveContent(child.Id);
+            else restored.IsModified = true;
+        }
+    }
 }

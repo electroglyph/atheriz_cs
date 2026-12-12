@@ -47,6 +47,8 @@ public partial class GameObject : IMessageTarget, ISessionProvider
     private LocationRef _location = LocationRef.NullLocation.Instance;
     private LocationRef _home = LocationRef.NullLocation.Instance;
     private HashSet<int> _contents = [];
+    // AddContent can record a link without assigning a location to the child.
+    private HashSet<int>? _explicitContents;
     private HashSet<int> _scripts = [];
     private List<int> _channels = [];
     private HashSet<int> _followers = [];
@@ -493,8 +495,40 @@ public partial class GameObject : IMessageTarget, ISessionProvider
     }
 
     // --- contents ops ---
-    public void AddContent(int id) => Write(() => { _contents.Add(id); _flags.IsModified = true; });
-    public void RemoveContent(int id) => Write(() => { _contents.Remove(id); _flags.IsModified = true; });
+    // Only used on the private, unpublished startup buffer.
+    internal void PrepareLoadedContents(Dictionary<int, GameObject> objects)
+    {
+        _contents.RemoveWhere(id => objects.TryGetValue(id, out var child)
+            && child._location is not LocationRef.NullLocation);
+        if (_contents.Count > 0) _explicitContents = new(_contents);
+    }
+
+    internal void KeepExplicitContents(HashSet<int> snapshot)
+    {
+        if (_explicitContents is null) snapshot.Clear();
+        else snapshot.IntersectWith(_explicitContents);
+    }
+
+    private void AddLocatedChild(int id)
+    {
+        _explicitContents?.Remove(id);
+        _contents.Add(id);
+    }
+
+    private void RemoveChild(int id)
+    {
+        _explicitContents?.Remove(id);
+        _contents.Remove(id);
+    }
+
+    internal void RestoreLoadedChild(int id) => _contents.Add(id);
+
+    public void AddContent(int id) => Write(() =>
+    {
+        if (_contents.Add(id)) (_explicitContents ??= []).Add(id);
+        _flags.IsModified = true;
+    });
+    public void RemoveContent(int id) => Write(() => { RemoveChild(id); _flags.IsModified = true; });
 
     // Listener-holding dispatch: only holders (Channel) keep a listener set.
     // The base is a no-op so teardown and unsubscribe paths never name

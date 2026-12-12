@@ -410,6 +410,16 @@ public static class ObjectRegistry
             try { AtherizLogger.LogWarning("[Load] object load yielded no usable rows; preserving live registry"); } catch (Exception logEx) { AtherizLogger.LogDebug($"Suppressed BoundedDictionary.LoadObjects: {logEx.Message}", "BoundedDictionary"); }
             return;
         }
+        // Reconstruct the inverse index before publishing objects or running
+        // initialization hooks. Older rows can list a child in two containers.
+        foreach (var obj in objects.Values) obj.PrepareLoadedContents(objects);
+        foreach (var obj in objects.Values)
+        {
+            if (obj.Location is LocationRef.ObjectLocation parent && parent.ObjectId != obj.Id
+                && objects.TryGetValue(parent.ObjectId, out var container))
+                container.RestoreLoadedChild(obj.Id);
+        }
+
         // Swap + id watermark atomically under both locks: a concurrent
         // GetUniqueId between the swap and SetId could otherwise hand out an
         // id that a row then overwrites.

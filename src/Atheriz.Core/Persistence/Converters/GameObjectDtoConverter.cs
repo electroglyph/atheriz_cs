@@ -524,7 +524,14 @@ internal static class GameObjectDtoConverter
         try
         {
             dto = snapshotUnderLock();
-            if (clearing) dto.IsModified = false;
+            if (clearing)
+            {
+                dto.IsModified = false;
+                // A checkpoint can span a transfer between two container snapshots.
+                // Store each relationship once, on the child. Standalone DTOs
+                // still carry the full contents for live object replacement.
+                obj.KeepExplicitContents(dto.Contents);
+            }
             snapshotOk = true;
         }
         finally
