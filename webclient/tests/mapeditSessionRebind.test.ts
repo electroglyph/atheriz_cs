@@ -192,37 +192,33 @@ describe('MapEditSession chained room moves', () => {
         return { holder, session };
     }
 
-    it('keeps same-batch hops unfolded so dense rooms keep their own origins', () => {
-        const { holder, session } = makeRoomSession();
-        session.validateRoomMoves([
-            { fromX: 3, fromY: 3, toX: 4, toY: 3 },
-            { fromX: 4, fromY: 3, toX: 5, toY: 3 },
-        ]);
-        expect(holder.socket.sent[1]).toBe(
-            '["map_validate_moves",["K1",1,[[3,3,4,3],[4,3,5,3]],[]],{}]'
-        );
-        // Same-batch hops stay unfolded (folding across rooms of one batch
-        // steals origins on dense maps); the server judges each hop
-        // against occupancy and the wire above is unchanged.
-        expect(session.pendingMoves).toEqual([
-            { fromX: 3, fromY: 3, toX: 4, toY: 3 },
-            { fromX: 4, fromY: 3, toX: 5, toY: 3 },
-        ]);
+    it('preserves separate sources through validation and save for adjacent rooms', () => {
+        const holder = makeSocketHolder();
+        const session = new MapEditSession('K0', new CanvasState(2, 1, false), {
+            originX: 0, originY: 0, roomCells: new Set(['3,3', '4,3']),
+            rooms: [3, 4].map(x => ({ x, y: 3, desc: 'Hall', exits: [] })),
+        }, holder.createSocket);
+        holder.socket.open();
+        ack(holder.socket, 0, 'K1');
+        session.validateRoomMoves([3, 4].map(fromX => ({ fromX, fromY: 3, toX: fromX + 1, toY: 3 })));
+        expect(JSON.parse(holder.socket.sent[1])[1][2]).toEqual([[3,3,4,3],[4,3,5,3]]);
+        holder.socket.onmessage?.(new MessageEvent('message', { data: '["moves_ok",[1,"K2"],{}]' }));
+        session.saveToServer();
+        expect(JSON.parse(holder.socket.sent[2])[1][2]).toEqual([['room',3,3,4,3],['room',4,3,5,3]]);
         session.dispose();
     });
 
     it('unfolds multi-hop priors back to the original coord', () => {
         const { holder, session } = makeRoomSession();
-        session.pendingMoves = [
-            { fromX: 1, fromY: 3, toX: 2, toY: 3 },
-            { fromX: 2, fromY: 3, toX: 3, toY: 3 },
-        ];
-        session.validateRoomMoves([{ fromX: 3, fromY: 3, toX: 4, toY: 3 }]);
-        // Both priors fold into the batch, so neither rides as context:
-        // sending them would delete the unfolded source from the server's
-        // occupancy and fail the move.
-        expect(holder.socket.sent[1]).toBe('["map_validate_moves",["K1",1,[[1,3,4,3]],[]],{}]');
-        expect(session.pendingMoves).toEqual([{ fromX: 1, fromY: 3, toX: 4, toY: 3 }]);
+        for (const [i, fromX] of [3, 4, 5].entries()) {
+            session.validateRoomMoves([{ fromX, fromY: 3, toX: fromX + 1, toY: 3 }]);
+            holder.socket.onmessage?.(new MessageEvent('message', {
+                data: JSON.stringify(['moves_ok', [i + 1, 'K' + (i + 2)], {}]),
+            }));
+        }
+        expect(JSON.parse(holder.socket.sent[3])[1].slice(2)).toEqual([[[3,3,6,3]], []]);
+        session.saveToServer();
+        expect(JSON.parse(holder.socket.sent[4])[1][2]).toEqual([['room',3,3,6,3]]);
         session.dispose();
     });
 

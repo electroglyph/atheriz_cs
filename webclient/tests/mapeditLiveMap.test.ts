@@ -146,3 +146,83 @@ describe('live map room moves', () => {
         session.dispose();
     });
 });
+
+describe('successive room drags', () => {
+    function start() {
+        const { canvas, origin } = makeLiveMap();
+        const holder = makeHolder();
+        const session = new MapEditSession('K0', canvas, origin, holder.createSocket);
+        const socket = holder.socket;
+        socket.open();
+        ack(socket, 0, 'K1');
+        const drag = (fromX: number, toX: number) => session.validateRoomMoves([
+            { fromX, fromY: -10, toX, toY: -10 },
+        ]);
+        const ops = () => JSON.parse(socket.sent.at(-1)!)[1][2];
+        return { session, socket, drag, ops, canvas };
+    }
+
+    it('leaves later painting out of a save waiting on validation', () => {
+        const { session, socket, drag, ops, canvas } = start();
+        drag(3, 4);
+        session.saveToServer();
+        canvas.setCell(0, 5, { char: 'X', fg: [1, 2, 3], bg: [0, 0, 0] });
+        feed(socket, '["moves_ok",[1,"K2"],{}]');
+        expect(ops()).toEqual([['room', 3, -10, 4, -10]]);
+        ack(socket, 2, 'K3');
+        session.saveToServer();
+        expect(ops()[0].slice(0, 3)).toEqual([-2, -10, 'X']);
+        session.dispose();
+    });
+
+    it('keeps the first drag when a second drag is rejected', () => {
+        const { session, socket, drag, ops } = start();
+        drag(3, 4);
+        feed(socket, '["moves_ok",[1,"K2"],{}]');
+        drag(4, 2);
+        feed(socket, '["moves_denied",[2,"K3",[0]],{}]');
+        session.saveToServer();
+        expect(ops()).toEqual([['room', 3, -10, 4, -10]]);
+        session.dispose();
+    });
+
+    it('validates a fast second drag from the first destination', () => {
+        const { session, socket, drag, ops } = start();
+        drag(3, 4);
+        drag(4, 5);
+        feed(socket, '["moves_ok",[1,"K2"],{}]');
+        expect(ops()).toEqual([[3, -10, 5, -10]]);
+        session.dispose();
+    });
+
+    it('keeps both origins when dragging the leading room of a shifted pair', () => {
+        const { session, socket, drag, ops } = start();
+        session.validateRoomMoves([2, 3].map(fromX => ({ fromX, fromY: -10, toX: fromX + 1, toY: -10 })));
+        feed(socket, '["moves_ok",[1,"K2"],{}]');
+        drag(4, 5);
+        feed(socket, '["moves_ok",[2,"K3"],{}]');
+        session.saveToServer();
+        expect(ops()).toEqual([['room', 2, -10, 3, -10], ['room', 3, -10, 5, -10]]);
+        session.dispose();
+    });
+
+    it('omits rejected moves from a save requested during validation', () => {
+        const { session, socket, drag } = start();
+        drag(3, 2);
+        session.saveToServer();
+        feed(socket, '["moves_denied",[1,"K2",[0]],{}]');
+        expect(socket.sent.map(frame => JSON.parse(frame)[0])).toEqual(['map_edit', 'map_validate_moves']);
+        session.dispose();
+    });
+
+    it('uses the saved source when dragging during a save', () => {
+        const { session, socket, drag, ops } = start();
+        drag(3, 4);
+        feed(socket, '["moves_ok",[1,"K2"],{}]');
+        session.saveToServer();
+        drag(4, 5);
+        ack(socket, 2, 'K3');
+        expect(ops()).toEqual([[4, -10, 5, -10]]);
+        session.dispose();
+    });
+});

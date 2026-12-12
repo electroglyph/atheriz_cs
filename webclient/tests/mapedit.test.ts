@@ -804,12 +804,11 @@ describe('MapEditSession room moves', () => {
         expect(holder.socket.sent.length).toBe(2);
 
         // Deny batch 1: batch 2 touches a denied square (3,3) and drops;
-        // batch 3 is disjoint and sends (its pre-deny context is stale but
-        // benign: none of its squares intersect the denied set).
+        // batch 3 is disjoint and sends without the rejected context.
         feed(holder.socket, '["moves_denied",[1,"K2",[0]],{}]');
         expect(holder.socket.sent.length).toBe(3);
         expect(holder.socket.sent[2]).toBe(
-            '["map_validate_moves",["K2",2,[[5,5,6,5]],[[3,3,4,3],[3,3,9,9]]],{}]'
+            '["map_validate_moves",["K2",2,[[5,5,6,5]],[]],{}]'
         );
         expect(events).toContain('moves_denied');
         expect(events).toContain('moves_dropped');

@@ -238,9 +238,15 @@ function cellAttrs(cell: Cell | null): string[] {
     return attrs;
 }
 
+type DeferredSave = {
+    kind: 'save';
+    settings?: EditorSettings;
+    cells: Map<string, Cell | null>;
+};
+
 type QueueItem =
     | { kind: 'edit'; cells: MapEditOp[]; isSave: boolean; settings?: EditorSettings; roomMoves?: RoomMove[] }
-    | { kind: 'validate'; serverMoves: RoomMove[]; clientMoves: RoomMove[]; context: RoomMove[] }
+    | { kind: 'validate'; clientMoves: RoomMove[] }
     | { kind: 'legend'; legend: MapLegendEntry[] }
     | { kind: 'room'; x: number; y: number; name: string | null; desc: string | null }
     | { kind: 'exits'; x: number; y: number; exits: MapExitEdit[] }
@@ -265,7 +271,7 @@ export class MapEditSession {
      * sweep consults this (not string parsing) so empties never emit
      * and a '|' glyph still counts as content. */
     private nonEmptyBaseline = new Set<string>();
-    private queue: QueueItem[] = [];
+    private queue: (QueueItem | DeferredSave)[] = [];
     private inFlight: { seq: number; item: QueueItem } | null = null;
     private handshakeSent = false;
     private handshakeAccepted = false;
@@ -276,8 +282,6 @@ export class MapEditSession {
     private listener: MapEditListener | null = null;
     /** original world coord -> current world coord for every known room */
     private roomPositions = new Map<string, string>();
-    /** validated room moves (in server coords) not yet persisted */
-    private pendingMoves: RoomMove[] = [];
 
     constructor(key: string, canvas: CanvasState, origin: MapEditOrigin, createSocket?: (url: string) => WebSocketLike) {
         this.key = key;
@@ -358,54 +362,88 @@ export class MapEditSession {
         }, SYNC_DELAY_MS);
     }
 
-    /** Queue room moves for server-side validation. Moves are expressed in
-     * client (current) coords and folded back through pending moves so the
-     * server — which has not yet received any save — sees its own state. */
     public validateRoomMoves(moves: RoomMove[]): void {
-        if (this.stopped || moves.length === 0) return;
+        if (this.stopped || !moves.length) return;
         const known = new Set(this.roomPositions.values());
-        const clientMoves: RoomMove[] = [];
-        const serverMoves: RoomMove[] = [];
-        // Pre-batch pendings, stable for the whole loop. Unfolding matches
-        // ONLY these: matching moves pushed by this same batch steals
-        // origins across rooms — on a dense map every room sits on its
-        // neighbor's destination, so intra-batch folding corrupts the batch
-        // (duplicate sources the server rejects, plus eaten pendings).
-        const prior = this.pendingMoves.slice();
-        const consumed = new Set<RoomMove>();
-        for (const move of moves) {
-            if (!known.has(coordKey(move.fromX, move.fromY))) continue;
-            // Unfold the full chain back to the original server-side coord.
-            let fromX = move.fromX;
-            let fromY = move.fromY;
-            for (;;) {
-                const prev = prior.find((p) => !consumed.has(p) && p.toX === fromX && p.toY === fromY);
-                if (!prev) break;
-                fromX = prev.fromX;
-                fromY = prev.fromY;
-                consumed.add(prev);
-            }
-            clientMoves.push(move);
-            serverMoves.push({ fromX, fromY, toX: move.toX, toY: move.toY });
-            // Track client-side occupancy within the batch so a room
-            // arriving on an already-vacated square is not dropped.
-            known.delete(coordKey(move.fromX, move.fromY));
-            known.add(coordKey(move.toX, move.toY));
+        // The canvas already shows the destinations of unanswered drags.
+        for (const item of [this.inFlight?.item, ...this.queue]) {
+            if (item?.kind !== 'validate') continue;
+            for (const m of item.clientMoves) known.add(coordKey(m.toX, m.toY));
         }
-        if (clientMoves.length === 0) return;
-        // New folded moves join the pending list; consumed hops leave it,
-        // so save sends one op per room. Context = surviving pre-batch
-        // pendings: a consumed hop's original coord is this batch's source,
-        // so sending it as context would delete that source from the
-        // server's occupancy and fail every re-touched room. The moves
-        // being sent now are not their own context either.
-        this.pendingMoves = [
-            ...prior.filter((p) => !consumed.has(p)),
-            ...serverMoves,
-        ];
-        const context = prior.filter((p) => !consumed.has(p));
-        this.queue.push({ kind: 'validate', serverMoves, clientMoves, context });
+        const clientMoves = moves.filter(m => {
+            if (!known.has(coordKey(m.fromX, m.fromY))) return false;
+            known.add(coordKey(m.toX, m.toY));
+            return true;
+        });
+        if (!clientMoves.length) return;
+        this.queue.push({ kind: 'validate', clientMoves });
         this.flush();
+    }
+
+    // Each key identifies one room at the last save. Adjacent rooms can
+    // occupy each other's old squares, so never walk a chain of coordinates.
+    private commitPositions(): void {
+        this.roomPositions = new Map([...this.roomPositions.values()].map(position => [position, position]));
+    }
+
+    private pendingMoves(): RoomMove[] {
+        const moves: RoomMove[] = [];
+        for (const [original, current] of this.roomPositions) {
+            if (original === current) continue;
+            const [fromX, fromY] = original.split(',').map(Number);
+            const [toX, toY] = current.split(',').map(Number);
+            moves.push({ fromX, fromY, toX, toY });
+        }
+        return moves;
+    }
+
+    private acceptMoves(moves: RoomMove[]): void {
+        const destinations = new Map(moves.map(m => [coordKey(m.fromX, m.fromY), coordKey(m.toX, m.toY)]));
+        const occupied = new Set(destinations.values());
+        for (const [original, current] of this.roomPositions) {
+            const dest = destinations.get(current);
+            if (dest !== undefined) this.roomPositions.set(original, dest);
+            else if (occupied.has(current)) this.roomPositions.delete(original);
+        }
+    }
+
+    private rollback(type: 'moves_denied' | 'moves_dropped', moves: RoomMove[]): void {
+        this.listener?.({ type, moves });
+        // The host just restored these squares. Update only those cells in
+        // queued snapshots, retaining unrelated artwork as of each click.
+        for (const item of this.queue) {
+            if (item.kind !== 'save') continue;
+            const restore = (x: number, y: number) => {
+                const key = coordKey(x, y);
+                if (item.cells.has(key)) item.cells.set(key, this.canvas.getCompositeCell(
+                    x - this.originX, this.canvas.height - 1 - (y - this.originY)));
+            };
+            for (const m of moves) {
+                restore(m.fromX, m.fromY);
+                restore(m.toX, m.toY);
+            }
+        }
+    }
+
+    private dropDependentMoves(denied: RoomMove[]): void {
+        const squares = new Set<string>();
+        const mark = (moves: RoomMove[]) => {
+            for (const m of moves) {
+                squares.add(coordKey(m.fromX, m.fromY));
+                squares.add(coordKey(m.toX, m.toY));
+            }
+        };
+        mark(denied);
+        const dropped: RoomMove[][] = [];
+        this.queue = this.queue.filter(item => {
+            if (item.kind !== 'validate' || !item.clientMoves.some(m =>
+                squares.has(coordKey(m.fromX, m.fromY)) || squares.has(coordKey(m.toX, m.toY)))) return true;
+            mark(item.clientMoves);
+            dropped.push(item.clientMoves);
+            return false;
+        });
+        // Undo dependent drags newest first, then restore the denied drag.
+        for (const moves of dropped.reverse()) this.rollback('moves_dropped', moves);
     }
 
     /** Send all unsnapshotted glyph changes plus every validated room move
@@ -419,23 +457,39 @@ export class MapEditSession {
      * (settings-only save). The server is only updated here. */
     public saveToServer(settings?: EditorSettings): void {
         if (this.stopped) return;
-        const cells = this.computeDiff();
-        const roomMoves = [...this.pendingMoves];
+        if ([this.inFlight?.item, ...this.queue].some(item =>
+            item?.kind === 'validate' || item?.kind === 'delete' || item?.kind === 'save' || (item?.kind === 'edit' && item.isSave))) {
+            // Capture what was visible at the click. Keep the save in FIFO
+            // order so subsequent drags belong to the next save.
+            const cells = new Map<string, Cell | null>();
+            const b = this.serverBounds;
+            for (let row = b.row; row < b.row + b.h; row++) {
+                for (let col = b.col; col < b.col + b.w; col++) {
+                    const { x, y } = this.toWorld(col, row);
+                    cells.set(coordKey(x, y), this.canvas.getCompositeCell(col, row));
+                }
+            }
+            this.queue.push({ kind: 'save', settings, cells });
+        } else {
+            this.queue.push(...this.saveItems(settings));
+        }
+        this.flush();
+    }
+
+    private saveItems(settings?: EditorSettings, snapshot?: DeferredSave['cells']): QueueItem[] {
+        const roomMoves = this.pendingMoves();
         const moves = roomMoves.map((m) => ['room', m.fromX, m.fromY, m.toX, m.toY] as MapEditOp);
+        const cells = this.computeDiff(snapshot);
         if (cells.length === 0 && moves.length === 0 && settings === undefined) {
             this.listener?.({ type: 'error', message: 'Nothing to save.' });
-            return;
+            return [];
         }
         const chunks = chunkEditOps(cells);
-        if (chunks.length === 0) chunks.push([]);
-        chunks[chunks.length - 1] = [...chunks[chunks.length - 1], ...moves];
-        chunks.forEach((chunk, i) => {
-            const last = i === chunks.length - 1;
-            this.queue.push(last
-                ? { kind: 'edit', cells: chunk, isSave: true, settings, roomMoves }
-                : { kind: 'edit', cells: chunk, isSave: false });
-        });
-        this.flush();
+        if (!chunks.length) chunks.push([]);
+        chunks[chunks.length - 1].push(...moves);
+        return chunks.map((chunk, i) => i === chunks.length - 1
+            ? { kind: 'edit', cells: chunk, isSave: true, settings, roomMoves }
+            : { kind: 'edit', cells: chunk, isSave: false });
     }
 
     public saveLegend(legend: MapLegendEntry[]): void {
@@ -581,31 +635,36 @@ export class MapEditSession {
         }
     }
 
-    private computeDiff(): MapEditCell[] {
+    private computeDiff(snapshot?: DeferredSave['cells']): MapEditCell[] {
         const cells: MapEditCell[] = [];
         const seen = new Set<string>();
-        const b = this.serverBounds;
-        // Violet rect only: the grid sent back to the server.
-        for (let row = b.row; row < b.row + b.h; row++) {
-            for (let col = b.col; col < b.col + b.w; col++) {
-                const composite = this.canvas.getCompositeCell(col, row);
-                const { x, y } = this.toWorld(col, row);
-                const key = `${x},${y}`;
-                seen.add(key);
-                const serialized = serializeCell(composite);
-                if (this.baseline.get(key) !== serialized) {
-                    const symbol = mapCellSymbol(composite);
-                    cells.push([
-                        x,
-                        y,
-                        symbol,
-                        composite ? [...composite.fg] : [204, 204, 204],
-                        composite ? [...composite.bg] : [0, 0, 0],
-                        cellAttrs(composite),
-                    ]);
-                    this.baseline.set(key, serialized);
-                    if (symbol) this.nonEmptyBaseline.add(key);
-                    else this.nonEmptyBaseline.delete(key);
+        const visit = (x: number, y: number, composite: Cell | null) => {
+            const key = coordKey(x, y);
+            seen.add(key);
+            const serialized = serializeCell(composite);
+            if (this.baseline.get(key) === serialized) return;
+            const symbol = mapCellSymbol(composite);
+            cells.push([
+                x, y, symbol,
+                composite ? [...composite.fg] : [204, 204, 204],
+                composite ? [...composite.bg] : [0, 0, 0],
+                cellAttrs(composite),
+            ]);
+            this.baseline.set(key, serialized);
+            if (symbol) this.nonEmptyBaseline.add(key);
+            else this.nonEmptyBaseline.delete(key);
+        };
+        if (snapshot) {
+            for (const [key, cell] of snapshot) {
+                const [x, y] = key.split(',').map(Number);
+                visit(x, y, cell);
+            }
+        } else {
+            const b = this.serverBounds;
+            for (let row = b.row; row < b.row + b.h; row++) {
+                for (let col = b.col; col < b.col + b.w; col++) {
+                    const { x, y } = this.toWorld(col, row);
+                    visit(x, y, this.canvas.getCompositeCell(col, row));
                 }
             }
         }
@@ -626,9 +685,14 @@ export class MapEditSession {
     }
 
     private flush(): void {
-        if (this.stopped || this.inFlight || this.queue.length === 0) return;
+        if (this.stopped || this.inFlight) return;
         if (this.conn.getState() !== 'open') return;
-        const item = this.queue.shift()!;
+        let item = this.queue.shift();
+        while (item?.kind === 'save') {
+            this.queue.unshift(...this.saveItems(item.settings, item.cells));
+            item = this.queue.shift();
+        }
+        if (!item) return;
         this.inFlight = { seq: this.seq, item };
         this.seq += 1;
         if (!this.sendItem(this.inFlight.seq, item)) {
@@ -646,15 +710,26 @@ export class MapEditSession {
      * boolean so callers can requeue when the socket is no longer open. */
     private sendItem(seq: number, item: QueueItem): boolean {
         if (item.kind === 'validate') {
-            return this.conn.send(
-                'map_validate_moves',
-                [
-                    this.key,
-                    seq,
-                    item.serverMoves.map((m) => [m.fromX, m.fromY, m.toX, m.toY]),
-                    item.context.map((m) => [m.fromX, m.fromY, m.toX, m.toY]),
-                ]
-            );
+            // Resolve only at dispatch: preceding validations and saves
+            // determine which coordinates the server currently knows.
+            const pending = this.pendingMoves();
+            const byDestination = new Map(pending.map(m => [coordKey(m.toX, m.toY), m]));
+            const folded = item.clientMoves.map(m => {
+                const prior = byDestination.get(coordKey(m.fromX, m.fromY));
+                if (!prior) return m;
+                byDestination.delete(coordKey(m.fromX, m.fromY));
+                return { ...m, fromX: prior.fromX, fromY: prior.fromY };
+            });
+            const context = [...byDestination.values()];
+            // When a neighbor moved onto a folded source, the server must
+            // apply the entire previous shift before checking this drag.
+            const overlap = folded.some(m => byDestination.has(coordKey(m.fromX, m.fromY)));
+            const wire = (m: RoomMove) => [m.fromX, m.fromY, m.toX, m.toY];
+            const args = [
+                this.key, seq, (overlap ? item.clientMoves : folded).map(wire),
+                (overlap ? pending : context).map(wire),
+            ];
+            return this.conn.send('map_validate_moves', args);
         } else if (item.kind === 'legend') {
             return this.conn.send('map_edit_legend', [this.key, seq, item.legend.map((e) => {
                 const fg = (Array.isArray(e.fg) && e.fg.length === 3 ? e.fg as Color : DEFAULT_FG);
@@ -790,8 +865,6 @@ export class MapEditSession {
                     const deleted = this.inFlight.item.rooms.map((r) => ({ x: r.x, y: r.y }));
                     this.key = args[1];
                     this.inFlight = null;
-                    // The rooms are gone server-side: stop tracking them so
-                    // moves validate and coord sync stay aligned.
                     this.forgetRooms(deleted);
                     this.listener?.({ type: 'deleted', rooms: deleted });
                     this.listener?.({ type: 'synced' });
@@ -802,8 +875,7 @@ export class MapEditSession {
                 this.key = args[1];
                 this.inFlight = null;
                 if (item.kind === 'edit' && item.isSave) {
-                    const saved = new Set(item.roomMoves);
-                    this.pendingMoves = this.pendingMoves.filter((move) => !saved.has(move));
+                    this.commitPositions();
                     this.listener?.({ type: 'saved' });
                 }
                 this.listener?.({ type: 'synced' });
@@ -904,46 +976,7 @@ export class MapEditSession {
                 const { clientMoves } = this.inFlight.item;
                 this.key = args[1];
                 this.inFlight = null;
-                // Sources of this same accepted batch are exempt from the
-                // sweep below: on a dense map every destination is another
-                // room's original square, and sweeping those entries would
-                // corrupt rooms the batch itself relocates on later moves.
-                const batchSources = new Set(clientMoves.map((m) => coordKey(m.fromX, m.fromY)));
-                for (const move of clientMoves) {
-                    // Prefer the entry that began at the move's source: by
-                    // now several entries can point at that square (an
-                    // earlier move of this batch already relocated there),
-                    // and first-match would hijack the wrong room's tracking
-                    // — corrupting every later drag of a whole-map shift.
-                    // Only a room that never left its source still has
-                    // orig == from; a chained room falls back to first
-                    // match, which is then unambiguous.
-                    let original: string | null = null;
-                    for (const [orig, current] of this.roomPositions.entries()) {
-                        if (current === coordKey(move.fromX, move.fromY) && orig === coordKey(move.fromX, move.fromY)) {
-                            original = orig;
-                            break;
-                        }
-                    }
-                    if (original === null) {
-                        for (const [orig, current] of this.roomPositions.entries()) {
-                            if (current === coordKey(move.fromX, move.fromY)) {
-                                original = orig;
-                                break;
-                            }
-                        }
-                    }
-                    if (original === null) original = coordKey(move.fromX, move.fromY);
-                    const dest = coordKey(move.toX, move.toY);
-                    // Keep values unique: drop any other entry already
-                    // pointing at the destination so overlapping acks cannot
-                    // leave two rooms on one coord — except entries this
-                    // batch itself relocates (see batchSources above).
-                    for (const [orig, current] of Array.from(this.roomPositions.entries())) {
-                        if (orig !== original && current === dest && !batchSources.has(orig)) this.roomPositions.delete(orig);
-                    }
-                    this.roomPositions.set(original, dest);
-                }
+                this.acceptMoves(clientMoves);
                 this.listener?.({ type: 'moves_accepted', moves: clientMoves });
                 this.flush();
             }
@@ -952,6 +985,7 @@ export class MapEditSession {
             if (this.inFlight?.seq === args[0] && this.inFlight.item.kind === 'edit') {
                 const rejected = new Set(args[2]);
                 const denied = (this.inFlight.item.roomMoves ?? []).filter((_, index) => rejected.has(index));
+                this.dropDependentMoves(denied);
                 for (const move of denied) {
                     const origin = coordKey(move.fromX, move.fromY);
                     this.roomPositions.set(origin, origin);
@@ -961,49 +995,15 @@ export class MapEditSession {
                 return;
             }
             if (this.inFlight && this.inFlight.item.kind === 'validate' && args[0] === this.inFlight.seq) {
-                const { serverMoves, clientMoves } = this.inFlight.item;
+                const { clientMoves } = this.inFlight.item;
                 this.key = args[1];
                 this.inFlight = null;
-                // roll back pending entries for denied moves; allowed ones stay
-                const deniedIdx = new Set(args[2].filter((i): i is number => typeof i === 'number'));
-                for (let i = 0; i < serverMoves.length; i++) {
-                    if (!deniedIdx.has(i)) continue;
-                    const denied = serverMoves[i];
-                    this.pendingMoves = this.pendingMoves.filter(
-                        (p) => !(p.fromX === denied.fromX && p.fromY === denied.fromY && p.toX === denied.toX && p.toY === denied.toY)
-                    );
-                }
-                const deniedClientMoves = clientMoves.filter((_, i) => deniedIdx.has(i));
-                if (deniedClientMoves.length > 0) {
-                    this.listener?.({ type: 'moves_denied', moves: deniedClientMoves });
-                }
-                // Queued validates built on the optimistic canvas the deny
-                // just invalidated go stale: drop the ones touching denied
-                // squares (their coords assume positions the server never
-                // applied) plus their pending entries, and tell the host so
-                // it restores their optimistic canvas effects too. Disjoint
-                // batches proceed — their canvas is untouched.
-                const deniedSquares = new Set<string>();
-                for (const m of deniedClientMoves) {
-                    deniedSquares.add(coordKey(m.fromX, m.fromY));
-                    deniedSquares.add(coordKey(m.toX, m.toY));
-                }
-                const kept: typeof this.queue = [];
-                for (const item of this.queue) {
-                    const overlap = item.kind === 'validate' && item.clientMoves.some((m) =>
-                        deniedSquares.has(coordKey(m.fromX, m.fromY)) ||
-                        deniedSquares.has(coordKey(m.toX, m.toY)));
-                    if (!overlap) {
-                        kept.push(item);
-                        continue;
-                    }
-                    if (item.kind === 'validate') {
-                        const ids = new Set(item.serverMoves);
-                        this.pendingMoves = this.pendingMoves.filter((p) => !ids.has(p));
-                        this.listener?.({ type: 'moves_dropped', moves: item.clientMoves });
-                    }
-                }
-                this.queue = kept;
+                const rejected = new Set(args[2]);
+                const denied = clientMoves.filter((_, i) => rejected.has(i));
+                this.acceptMoves(clientMoves.filter((_, i) => !rejected.has(i)));
+                this.dropDependentMoves(denied);
+                if (denied.length) this.rollback('moves_denied', denied);
+                else this.listener?.({ type: 'moves_accepted', moves: clientMoves });
                 this.flush();
             }
         } else if (message.command === 'map_edit_reject') {
