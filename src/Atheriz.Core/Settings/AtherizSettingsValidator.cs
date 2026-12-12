@@ -62,8 +62,8 @@ public sealed class AtherizSettingsValidator : IValidateOptions<AtherizSettings>
             failures.Add($"ThreadpoolReliefLimit must be null or >=1 (was {options.ThreadpoolReliefLimit}).");
         if (options.ThreadpoolWatchdogSeconds <= 0)
             failures.Add($"ThreadpoolWatchdogSeconds must be >0 (was {options.ThreadpoolWatchdogSeconds}).");
-        if (options.ThreadpoolWatchdogInterval <= 0)
-            failures.Add($"ThreadpoolWatchdogInterval must be >0 (was {options.ThreadpoolWatchdogInterval}).");
+        if (!Concurrency.AsyncThreadPool.IsValidWatchdogInterval(options.ThreadpoolWatchdogInterval))
+            failures.Add($"ThreadpoolWatchdogInterval must be between 0.001 and 4294967.294 seconds (was {options.ThreadpoolWatchdogInterval}).");
         if (options.FuncparserMaxNesting <= 0)
             failures.Add($"FuncparserMaxNesting must be >0 (was {options.FuncparserMaxNesting}).");
         if (options.MapeditMaxChains <= 0)

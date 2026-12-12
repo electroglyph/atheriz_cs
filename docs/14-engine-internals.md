@@ -17,57 +17,29 @@ Two rules: mutate through `GameObject`/command APIs (they take the right locks),
 
 ## 2. AsyncThreadPool: bounded workers, relief, watchdog
 
-`AsyncThreadPool` (`src/Atheriz.Core/Concurrency/AsyncThreadPool.cs:8`)
-is a bounded worker pool with relief threads and a watchdog:
+The server shares one `AsyncThreadPool` across commands, hooks and scheduled
+work. Configure it through [Hosting and configuration](08-hosting-configuration.md).
 
-- Sizing: construct with worker, relief, and watchdog options. The relief
-  limit defaults to the processor count
-  (`AsyncThreadPool.cs:55-57`); relief spawns are spaced by a cooldown of
-  1.0 second (`ReliefSpawnCooldownSeconds`, `AsyncThreadPool.cs:10`), so a
-  burst of slow handlers adds help without fork-bombing the host.
-- Relief rule: when every worker is busy, the pool spawns a relief worker
-  (`MaybeSpawnReliefWorker`, `AsyncThreadPool.cs:292`) to keep the queue
-  draining. A relief worker with no work exits after its idle bound —
-  relief is elastic in both directions, and losing relief threads to
-  idleness is normal, not an error.
-- Watchdog: a `Timer` (not a dedicated thread) ticks on an interval and
-  flags work items that overrun a threshold (30-second threshold and
-  5-second interval by default). An `Interlocked` guard keeps slow ticks
-  from overlapping each other (`AsyncThreadPool.cs:40`). The watchdog
-  reports; it never kills game code. When a flag names your handler,
-  treat it as a bearing, not a verdict: confirm whether the handler is
-  slow (needs splitting, with follow-up work queued back to the pool) or
-  merely unlucky (a burst chained several slow items onto one worker).
-  Repeated flags on the same handler mean slow; scattered flags across
-  handlers mean load.
-- Clock: ages and thresholds read the monotonic clock (`GameClock`, §5),
-  so wall-clock jumps never promote or demote a worker decision.
-- Double-dispose guard: disposal is idempotent (`_disposed`,
-  `AsyncThreadPool.cs:41,623`) — stopping twice is safe, and shutdown
-  paths rely on that.
-- Scheduling extras: `Delay` overloads (`AsyncThreadPool.cs:509-532`)
-  run an `Action` or `Func<Task>` after a `TimeSpan` or a number of
-  seconds; `Stop(wait, timeout)` (`:545`) stops accepting new work. With `wait: true` it waits for accepted work, bounded by the shared shutdown timeout for fixed and relief workers.
-
-One-shot game work belongs on `Delay`, repeating work on the ticker (§3).
-`Delay` with a short span replaces every hand-rolled "wait then act"
-pattern — and because the pool owns the wait, game code never blocks a
-thread holding one. `Stop` is called once by the shutdown path; the
-double-dispose guard makes a repeated call during overlapping shutdown
-signals a no-op rather than an exception.
-
-Sizing guidance: the defaults suit a small live game (bounded workers for
-steady command load, relief up to processor count for bursts, watchdog at
-30 seconds over a 5-second interval). Raise worker counts only when the
-watchdog repeatedly flags healthy-but-slow handlers — and read the flags
-as a symptom first: a handler that always overruns usually needs
-splitting (queue follow-up work back to the pool) rather than a bigger
-pool around it.
-
-Tune the pool through settings (threadpool entries in the settings table,
-→ [Hosting and configuration](08-hosting-configuration.md)), not by
-constructing pools in game code. There is exactly one pool; game code
-borrows it.
+- The FIFO queue has a configurable limit. The pool starts
+  `max(1, ThreadpoolLimit - 1)` fixed workers. There is no dedicated async
+  thread. Each queued callback starts with a clean execution context.
+- When every slot is busy and work is queued, the pool can start one relief
+  worker per second up to `ThreadpoolReliefLimit`. Idle relief workers
+  retire after half a second. The watchdog retries relief and reports
+  sustained saturation using a monotonic clock. It checks every five
+  seconds by default and reports after 30 seconds.
+- An asynchronous callback holds a slot while awaiting its task. After
+  30 seconds the pool logs the callback name and releases the slot. The
+  callback can still finish or report a fault. `Busy` counts all running
+  callbacks, including those that have released their slots.
+- Use `Delay` for one-shot work and the ticker for repeating work. A delay
+  that expires while the queue is full runs on the CLR thread pool and
+  counts toward `Busy`. Pending delays are skipped after shutdown.
+- `Stop()` closes admission and drains accepted work. External callers
+  wait up to a shared timeout (ten seconds by default) for workers and
+  outstanding callbacks. A callback calling `Stop()` requests shutdown
+  without waiting. An external caller can still wait by calling `Stop()`
+  again. The timeout does not cancel game code.
 
 ## 3. AsyncTicker: repeating work and coroutine slots
 

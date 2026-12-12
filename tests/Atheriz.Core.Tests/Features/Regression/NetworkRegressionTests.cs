@@ -112,8 +112,6 @@ public class NetworkRegressionTests
     }
 
     // normal pool shutdown logs at info (asyncthreadpool.py:307), not error.
-    // (Threads index-alignment dummy stays: pinned by ThreadPoolSizingTests;
-    // QueueCount stays O(n): no production callers.)
     [Fact]
     public void PoolStop_LogsInfo()
     {
@@ -200,13 +198,10 @@ public class NetworkRegressionTests
         Assert.DoesNotContain("GetMethods", region);
     }
 
-    // workers must not block unboundedly; the gate take must be async.
+    // The worker timeout is exercised by ThreadPoolExecutionTests.
     [Fact]
-    public void PoolWaits_AreBounded()
+    public void DatabaseWriteGate_AcquiresAsynchronously()
     {
-        var pool = SourceScan.Read("src", "Atheriz.Core", "Concurrency", "AsyncThreadPool.cs");
-        var run = SourceScan.Region(pool, "private static void RunInternal(");
-        Assert.Contains("task.Wait(TimeSpan", run);
         var gate = SourceScan.Read("src", "Atheriz.Core", "Persistence", "DbWriteGate.cs");
         Assert.Contains("WaitAsync", gate);
     }

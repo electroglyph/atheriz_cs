@@ -14,18 +14,14 @@ using Atheriz.Server.Infrastructure;
 
 namespace Atheriz.Core.Tests.Features.Concurrency;
 
-// Thread-pool sizing matches Python's async-plus-workers layout.
 [Collection("Ported")]
 public class ThreadPoolSizingTests
 {
     // --- AsyncThreadPool worker count ---
 
     [Fact]
-    public void ThreadPool_FixedThreads_MatchPythonLayout()
+    public void ThreadPool_FixedWorkers_ReserveOneProcessor()
     {
-        // maxThreads counts the async slot plus (maxThreads-1) fixed workers,
-        // mirroring Python's threads[0] async + threads[1:] workers layout.
-        // Existing saturation tests pin this contract; this pins it explicitly.
         var pool = new AsyncThreadPool(maxThreads: 3);
         try
         {

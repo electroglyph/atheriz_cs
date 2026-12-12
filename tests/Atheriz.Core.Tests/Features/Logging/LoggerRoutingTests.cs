@@ -116,7 +116,7 @@ public class LoggerRoutingTests
         new object[] { "src/Atheriz.Server/Hosting/WebSocketHandler.cs", 2 },
         new object[] { "src/Atheriz.Core/Globals/StartStop.cs", 1 },
         new object[] { "src/Atheriz.Core/InitialSetup.cs", 2 },
-        new object[] { "src/Atheriz.Core/Concurrency/AsyncThreadPool.cs", 5 },
+        new object[] { "src/Atheriz.Core/Concurrency/AsyncThreadPool.cs", 1 },
         new object[] { "src/Atheriz.Core/Concurrency/AsyncTicker.cs", 1 },
     };
 

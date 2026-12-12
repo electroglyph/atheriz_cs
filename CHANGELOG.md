@@ -4,6 +4,15 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.60.0.3] - 2026-12-11
+
+### Thread pool
+
+- Workers isolate callback context so one command cannot pass its local state to another.
+- Async callbacks submitted through any queue overload hold a slot without blocking a worker. Slow callbacks release the slot after 30 seconds and remain visible until completion.
+- Shutdown waits for running callbacks, including delayed work that bypassed a full queue. Callbacks can request shutdown without waiting on each other.
+- Invalid watchdog intervals fail before workers start. Partial startup failures stop workers already running.
+
 ## [0.60.0.2] - 2026-12-11
 
 ### Webclient
