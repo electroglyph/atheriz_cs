@@ -523,6 +523,17 @@ public partial class GameObject : IMessageTarget, ISessionProvider
 
     internal void RestoreLoadedChild(int id) => _contents.Add(id);
 
+    internal void AddMissingContents(List<int> ids)
+    {
+        _lock.EnterWriteLock();
+        try
+        {
+            foreach (int id in ids)
+                if (_contents.Add(id)) _flags.IsModified = true;
+        }
+        finally { _lock.ExitWriteLock(); }
+    }
+
     public void AddContent(int id) => Write(() =>
     {
         if (_contents.Add(id)) (_explicitContents ??= []).Add(id);

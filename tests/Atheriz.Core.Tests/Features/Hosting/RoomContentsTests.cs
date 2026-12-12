@@ -83,4 +83,24 @@ public class RoomContentsTests
         }
         finally { try { ObjectRegistry.RemoveObject(obj); } catch { } }
     }
+
+    [Fact]
+    public void RestoringACrowdedRoomTwiceKeepsTheSecondPassClean()
+    {
+        using var env = GlobalTestEnv.Enter();
+        var handler = new NodeHandler(autoLoad: false);
+        var room = new Node(new Coord("crowd", 1, 2, 0));
+        handler.AddNode(room);
+        for (int i = 0; i < 1000; i++)
+        {
+            var item = GameObject.Create("item");
+            item.Location = LocationRef.FromCoord(room.Coord);
+            ObjectRegistry.AddObject(item);
+        }
+        handler.RestoreRoomContents();
+        Assert.Equal(1000, room.ContentsSnapshot.Count);
+        room.IsModified = false;
+        handler.RestoreRoomContents();
+        Assert.False(room.IsModified);
+    }
 }

@@ -27,6 +27,7 @@ Webclient release notes live in `webclient/CHANGELOG.md`.
 ### Persistence
 
 - Checkpoints store inventory membership on the child. Startup rebuilds each inventory from saved locations, including transfers during a save.
+- Crowded rooms restore their occupants in one batch at startup.
 
 ## [0.60.0.3] - 2026-12-11
 

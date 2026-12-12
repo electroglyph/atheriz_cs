@@ -339,26 +339,24 @@ public partial class NodeHandler
     /// </summary>
     public void RestoreRoomContents()
     {
-        List<(int Id, Coord Coord)> placed = [];
+        Dictionary<Coord, List<int>> placed = [];
         foreach (var o in ObjectRegistry.FilterBy(static _ => true))
         {
             int id;
             LocationRef loc;
             try { id = o.Id; loc = o.Location; }
             catch (Exception logEx) { try { AtherizLogger.LogDebug($"Suppressed NodeHandler.RestoreRoomContents: skipping object, could not read its id/location: {logEx.Message}", "NodeHandler"); } catch (Exception) { } continue; }
-            if (loc is LocationRef.CoordLocation cl) placed.Add((id, cl.Coord));
+            if (loc is not LocationRef.CoordLocation cl) continue;
+            if (!placed.TryGetValue(cl.Coord, out var members)) placed[cl.Coord] = members = [];
+            members.Add(id);
         }
-        foreach (var (id, coord) in placed)
+        foreach (var (coord, members) in placed)
         {
-            Node? node;
-            try { node = TryGetNodeAt(coord); }
-            catch (Exception logEx) { try { AtherizLogger.LogDebug($"Suppressed NodeHandler.RestoreRoomContents: skipping room lookup at {coord}: {logEx.Message}", "NodeHandler"); } catch (Exception) { } continue; }
-            if (node is null) continue;
-            try
+            try { TryGetNodeAt(coord)?.AddMissingContents(members); }
+            catch (Exception ex)
             {
-                if (!node.ContentsSnapshot.Contains(id)) node.AddContent(id);
+                AtherizLogger.LogDebug($"Could not restore room contents at {coord}: {ex.Message}", "NodeHandler");
             }
-            catch (Exception logEx) { try { AtherizLogger.LogDebug($"Suppressed NodeHandler.RestoreRoomContents: could not return object {id} to its room: {logEx.Message}", "NodeHandler"); } catch (Exception) { } }
         }
     }
 
