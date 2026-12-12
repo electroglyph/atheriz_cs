@@ -275,6 +275,7 @@ function installInputHandlers(): void {
                 history.isNavigating(),
             )) {
                 event.preventDefault();
+                commandSubmitted = false;
                 elements.input.value = history.navigate(event.key === 'ArrowUp' ? 'up' : 'down', elements.input.value);
                 elements.input.setSelectionRange(elements.input.value.length, elements.input.value.length);
                 history.findCompletions(elements.input.value);
