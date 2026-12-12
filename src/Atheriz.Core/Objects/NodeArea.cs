@@ -178,7 +178,11 @@ public sealed class NodeArea
     public List<List<Node>> GetRaysInSphere(Coord center, int radius, bool ignoreCenter = true)
         => GetRaysInSphere((center.X, center.Y, center.Z), radius, ignoreCenter);
 
-    private static int Gcd(int a, int b) { while (b != 0) { int t = b; b = a % b; a = t; } return a == 0 ? 1 : a; }
+    private static int Gcd(int a, int b)
+    {
+        while (b != 0) (a, b) = (b, a % b);
+        return a;
+    }
 
     // Six face-neighbor offsets shared by every GetNeighbors call. Private and
     // never exposed: the method builds a fresh result list from it per call,

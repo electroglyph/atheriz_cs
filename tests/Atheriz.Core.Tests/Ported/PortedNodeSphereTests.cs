@@ -137,4 +137,20 @@ public class PortedNodeSphereTests
         Assert.Equal(8, FuncParserHelpers.SafeArithEval("2**3"));
         Assert.Equal(3.0, FuncParserHelpers.SafeArithEval("9**0.5"));
     }
+
+    [Fact]
+    public void VerticalRaysGroupEachDirectionNearestFirst()
+    {
+        var area = new NodeArea("tower");
+        foreach (var z in new[] { -2, -1, 1, 2 })
+        {
+            var grid = new NodeGrid(area.Name, z);
+            grid.AddNode(new Node(new Coord(area.Name, 0, 0, z)));
+            area.AddGrid(grid);
+        }
+        var rays = area.GetRaysInSphere((0, 0, 0), 2);
+        Assert.Equal(2, rays.Count);
+        Assert.Contains(rays, ray => ray.Select(n => n.Coord.Z).SequenceEqual([1, 2]));
+        Assert.Contains(rays, ray => ray.Select(n => n.Coord.Z).SequenceEqual([-1, -2]));
+    }
 }
