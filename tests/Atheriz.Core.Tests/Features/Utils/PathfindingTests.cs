@@ -58,4 +58,20 @@ public class PathfindingTests
         Assert.True(Pathfind.AStar(a, b, handler: world).Found);
         Assert.False(Pathfind.AStar(new Node(a.Coord), b, handler: world).Found);
     }
+
+    [Fact]
+    public void ExitSnapshotRetainsTheOriginalTargetAcrossRoomEdits()
+    {
+        var grid = new NodeGrid("road", 0);
+        var start = new Node(new Coord(grid.Area, 0, 0, 0));
+        var end = new Node(new Coord(grid.Area, 1, 0, 0));
+        grid.AddNode(start);
+        grid.AddNode(end);
+        var before = end.Coord;
+        start.AddLink(new NodeLink("east", before));
+        var snapshot = start.SnapshotExits();
+        Assert.Empty(grid.ApplyMoves([((1, 0), (2, 0))]));
+        Assert.Equal(before, Assert.Single(snapshot).Coord);
+        Assert.Equal(end.Coord, Assert.Single(start.SnapshotExits()).Coord);
+    }
 }

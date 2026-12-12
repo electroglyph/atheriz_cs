@@ -60,6 +60,20 @@ public partial class Node
     public override List<GameObject> Search(string query, bool recursive = true, GameObject? looker = null)
         => ContentUtils.Search(this, query, static id => ObjectRegistry.GetSingle(id), recursive, looker ?? this);
 
+    internal (string Name, Coord Coord)[] SnapshotExits()
+    {
+        SyncRoot.EnterReadLock();
+        try
+        {
+            if (_links.Count == 0) return [];
+            var exits = new (string, Coord)[_links.Count];
+            for (int i = 0; i < exits.Length; i++)
+                exits[i] = (_links[i].Name, _links[i].Coord);
+            return exits;
+        }
+        finally { SyncRoot.ExitReadLock(); }
+    }
+
     public List<NodeLink> GetLinks()
     {
         SyncRoot.EnterReadLock();

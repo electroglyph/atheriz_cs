@@ -18,6 +18,7 @@ Webclient release notes live in `webclient/CHANGELOG.md`.
 
 - Pathfinding uses the supplied world even when the global node handler is absent or different.
 - Vertical rays group rooms by direction and order them by distance.
+- Path searches copy each room’s exit names and coordinates once so edits cannot change an in-progress expansion.
 
 ## [0.60.0.3] - 2026-12-11
 

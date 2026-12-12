@@ -17,16 +17,6 @@ public static class Pathfind
         return path;
     }
 
-    // Shared NodeLock snapshot + resolve core for both GetLinkNodes variants.
-    // Door filtering stays on the caller path — the two variants filter
-    // differently, so only the snapshot + resolve is shared.
-    private static List<NodeLink> SnapshotLinks(Node node)
-    {
-        node.NodeLock.EnterReadLock();
-        try { return node.Links is not null ? new List<NodeLink>(node.Links) : []; }
-        finally { node.NodeLock.ExitReadLock(); }
-    }
-
     // Shared override-or-global-or-50000 cap resolution for AStar + FindPath.
     private static int ResolveMaxIterations(int? maxIterationsOverride)
     {
@@ -37,7 +27,7 @@ public static class Pathfind
 
     private static List<Node> GetLinkNodes(Node node, NodeHandler handler)
     {
-        var links = SnapshotLinks(node);
+        var links = node.SnapshotExits();
         List<Node> result = [];
         foreach (var l in links)
         {
@@ -49,8 +39,8 @@ public static class Pathfind
 
     private static List<Node> GetLinkNodesCaller(Node node, NodeHandler handler, GameObject? caller)
     {
-        var links = SnapshotLinks(node);
-        if (links.Count == 0) return [];
+        var links = node.SnapshotExits();
+        if (links.Length == 0) return [];
         var doors = handler.GetDoors(node.Coord);
         List<Node> result = [];
         foreach (var l in links)
