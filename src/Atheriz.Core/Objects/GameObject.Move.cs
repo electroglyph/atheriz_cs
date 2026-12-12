@@ -171,28 +171,14 @@ public partial class GameObject
     public bool MoveTo(object? destination, GameObject? caller, bool force, bool announce, string? toExit, out bool changed)
     {
         changed = false;
-        // Normalize destination to GameObject? (Node is subclass of GameObject)
-        GameObject? destObj = destination as GameObject;
-        // Handle LocationRef or Coord destination for Node moves (allow Coord)
-        if (destination is Coord coord)
+        var destObj = destination switch
         {
-            // O(1) handler index first, registry scan only for ungridded nodes.
-            destObj = ObjectRegistry.FindNodeByCoord(coord);
-            if (destObj is null) return false; // destination Node not found
-        }
-        else if (destination is LocationRef locRef)
-        {
-            if (locRef is LocationRef.ObjectLocation ol2)
-            {
-                destObj = ObjectRegistry.GetSingle(ol2.ObjectId);
-            }
-            else if (locRef is LocationRef.CoordLocation cl2)
-            {
-                // O(1) handler index first, registry scan only for ungridded nodes.
-                destObj = ObjectRegistry.FindNodeByCoord(cl2.Coord);
-            }
-            else if (locRef is LocationRef.NullLocation) destObj = null;
-        }
+            GameObject obj => obj,
+            Coord coord => ObjectRegistry.FindNodeByCoord(coord),
+            LocationRef location => ResolveLocationObject(location),
+            _ => null
+        };
+        if (destObj is null && destination is not (null or LocationRef.NullLocation)) return false;
 
         return MoveToResolved(destObj, caller, force, announce, toExit, ref changed);
     }

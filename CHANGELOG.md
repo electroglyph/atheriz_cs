@@ -10,6 +10,10 @@ Webclient release notes live in `webclient/CHANGELOG.md`.
 
 - Room edits reject blocked chains while preserving valid swaps and independent moves.
 
+### Movement
+
+- Missing homes and unresolved destinations leave the mover at its current location.
+
 ## [0.60.0.3] - 2026-12-11
 
 ### Thread pool

@@ -45,7 +45,7 @@ public sealed class MoveToSingleFetchTests
     }
 
     [Fact]
-    public void MoveTo_BogusObjectLocation_DetachesToNull()
+    public void MoveTo_BogusObjectLocation_PreservesMembership()
     {
         using var env = GlobalTestEnv.Enter();
         var bag = GameObject.Create("bag", isContainer: true);
@@ -54,11 +54,9 @@ public sealed class MoveToSingleFetchTests
         ObjectRegistry.AddObject(coin);
         coin.MoveTo(bag);
 
-        // An unresolvable destination reference resolves to null, which the
-        // established detach path treats as "remove from location".
-        Assert.True(coin.MoveTo(new LocationRef.ObjectLocation(-999)));
-        Assert.IsType<LocationRef.NullLocation>(coin.Location);
-        Assert.DoesNotContain(coin.Id, bag.ContentsSnapshot);
+        Assert.False(coin.MoveTo(new LocationRef.ObjectLocation(-999)));
+        Assert.Same(bag, coin.ResolveLocationObject());
+        Assert.Contains(coin.Id, bag.ContentsSnapshot);
     }
 
     [Fact]
@@ -156,5 +154,23 @@ public sealed class MoveToSingleFetchTests
         var got = ContentUtils.FilterContents(bag, _ => true);
         Assert.Single(got);
         Assert.Same(gem, got[0]);
+    }
+
+    [Fact]
+    public void MissingDestinationsPreserveTheCurrentContainer()
+    {
+        using var env = GlobalTestEnv.Enter();
+        var bag = GameObject.Create("bag", isContainer: true);
+        var item = GameObject.Create("item");
+        ObjectRegistry.AddObject(bag);
+        ObjectRegistry.AddObject(item);
+        Assert.True(item.MoveTo(bag, force: true));
+        Assert.False(item.MoveToLocation(LocationRef.FromCoord(new Coord("missing", 0, 0, 0)), force: true));
+        Assert.False(item.MoveToLocation(new LocationRef.ObjectLocation(int.MaxValue), force: true));
+        Assert.False(item.MoveTo(new object(), force: true));
+        Assert.Same(bag, item.ResolveLocationObject());
+        Assert.Contains(item.Id, bag.ContentsSnapshot);
+        Assert.True(item.MoveToLocation(LocationRef.NullLocation.Instance, force: true));
+        Assert.DoesNotContain(item.Id, bag.ContentsSnapshot);
     }
 }
