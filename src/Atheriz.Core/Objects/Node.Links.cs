@@ -280,6 +280,17 @@ public partial class Node
             foreach (var o in GetContents()) try { AddExits(o); } catch (Exception logEx) { AtherizLogger.LogDebug($"Suppressed Node.RemoveLink: {logEx.Message}", "Node"); }
     }
 
+    internal bool HasExit(string name, Coord destination)
+    {
+        SyncRoot.EnterReadLock();
+        try
+        {
+            return _links.Any(link => link.Coord == destination &&
+                link.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        }
+        finally { SyncRoot.ExitReadLock(); }
+    }
+
     public void AddExits(GameObject obj)
     {
         obj.InternalCmdSet?.RemoveByTag("exits");
@@ -291,7 +302,7 @@ public partial class Node
         List<Command> cmds = [];
         foreach (var n in snap)
         {
-            var ec = new ExitCommand();
+            var ec = new ExitCommand { Installed = true };
             ec.SetKey(n.Name);
             ec.CallerId = obj.Id;
             ec.Location = Coord;

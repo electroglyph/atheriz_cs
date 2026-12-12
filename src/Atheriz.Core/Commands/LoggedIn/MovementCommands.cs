@@ -278,6 +278,7 @@ public sealed class LoggedInExitCommand : Command
     public override bool Hide => true;
     public override bool UseParser => false;
     public int CallerId { get; set; } = -1;
+    internal ExitCommand? InstalledExit { get; init; }
     public Coord? Location { get; set; }
     public Coord? Destination { get; set; }
     public string ExitName { get; set; } = "";
@@ -332,6 +333,7 @@ public sealed class LoggedInExitCommand : Command
                 catch { break; }
             }
             if (room is not Node current || !current.Coord.Equals(Location.Value)) return;
+            if (InstalledExit is not null && !current.HasExit(ExitName, Destination.Value)) return;
         }
         catch { return; }
         var dest = nh.GetNode(Destination.Value);
@@ -340,6 +342,10 @@ public sealed class LoggedInExitCommand : Command
             AtherizLogger.LogError($"Error getting destination node for: {Destination}");
             return;
         }
+        bool Traverse() => InstalledExit is null
+            ? c.MoveTo(dest, toExit: ExitName)
+            : c.MoveThroughExit(dest, InstalledExit);
+
         var doors = nh.GetDoors(Location.Value);
         if (doors is not null)
         {
@@ -354,7 +360,7 @@ public sealed class LoggedInExitCommand : Command
                     // walked through.
                     if (door.Closed) { RestoreClosedDoor(door, c); return; }
                     bool moved = false;
-                    try { moved = c.MoveTo(dest, null, false, true, lookup); }
+                    try { moved = Traverse(); }
                     catch
                     {
                         RestoreClosedDoor(door, c);
@@ -375,7 +381,7 @@ public sealed class LoggedInExitCommand : Command
                     ClearFollowing(c);
                     // Same re-validation as the TryOpen path.
                     if (door.Closed) return;
-                    c.MoveTo(dest, null, false, true, lookup);
+                    Traverse();
                     return;
                 }
                 else
@@ -386,7 +392,7 @@ public sealed class LoggedInExitCommand : Command
             }
         }
         ClearFollowing(c);
-        c.MoveTo(dest, null, false, true, ExitName);
+        Traverse();
     }
 
     // Legacy overload: delegates to the single DoMove core (no test callers

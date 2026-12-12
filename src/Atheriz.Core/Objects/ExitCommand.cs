@@ -3,6 +3,7 @@ namespace Atheriz.Core.Objects;
 
 public sealed class ExitCommand : Command
 {
+    internal bool Installed { get; init; }
     public int CallerId { get; set; }
     public Coord Location { get; set; }
     public Coord Destination { get; set; }
@@ -35,6 +36,7 @@ public sealed class ExitCommand : Command
             // traverse, not refuse.
             var twin = new Commands.LoggedIn.LoggedInExitCommand
             {
+                InstalledExit = Installed ? this : null,
                 Location = Location,
                 Destination = Destination,
                 ExitName = ExitName,

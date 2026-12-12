@@ -228,7 +228,14 @@ public partial class GameObject
         return MoveToResolved(destObj, caller, force, announce, toExit, ref changed);
     }
 
-    private bool MoveToResolved(GameObject? destObj, GameObject? caller, bool force, bool announce, string? toExit, ref bool changed)
+    internal bool MoveThroughExit(Node destination, ExitCommand exit)
+    {
+        bool changed = false;
+        return MoveToResolved(destination, null, false, true, exit.ExitName, ref changed, exit);
+    }
+
+    private bool MoveToResolved(GameObject? destObj, GameObject? caller, bool force, bool announce,
+        string? toExit, ref bool changed, ExitCommand? exit = null)
     {
         if (!force)
         {
@@ -355,6 +362,11 @@ public partial class GameObject
             // AtPostPuppet re-MoveTo(force:true) and any racing thread
             // would otherwise plant a ghost member in a live room.
             if (destObj.IsDeleted || IsDeleted) return false;
+            // Hooks can edit either endpoint after dispatch. Both rooms are
+            // locked here, so validation and the membership change are atomic.
+            if (exit is not null && (oldLoc is not Node origin || origin.Coord != exit.Location
+                || destObj is not Node target || target.Coord != exit.Destination
+                || !origin.HasExit(exit.ExitName, exit.Destination))) return false;
             if (parents is not null)
                 foreach (var (obj, location) in parents)
                     if (obj._location != location || obj._flags.IsDeleted) return false;
