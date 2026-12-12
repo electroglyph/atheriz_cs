@@ -13,6 +13,6 @@ public class GameTimeLogScopeTests
         var src = SourceScan.Read("src", "Atheriz.Core", "Globals", "GameTime.cs");
         Assert.Contains("private const string LogScope = \"GameTime\";", src);
         Assert.Equal(0, SourceScan.Count(src, "\"GameTimePersistDto\""));
-        Assert.Equal(9, SourceScan.Count(src, ", LogScope)"));
+        Assert.Equal(8, SourceScan.Count(src, ", LogScope)"));
     }
 }

@@ -393,14 +393,15 @@ public class GameTime
     private AsyncThreadPool OwnedPoolLocked() => _poolOverride ?? (_ownedPool ??= new());
     private AsyncTicker OwnedTicker() { lock (_ownedLock) return _ownedTicker ??= new(OwnedPoolLocked()); }
 
-    public void Start() => StartCore(_tickerOverride ?? GlobalServices.TryGetTicker() ?? OwnedTicker());
+    public void Start() => StartCore(null);
     public void Start(AsyncTicker ticker) => StartCore(ticker);
 
-    private void StartCore(AsyncTicker ticker)
+    private void StartCore(AsyncTicker? ticker)
     {
         lock (_startLock)
         {
             if (Started) return;
+            ticker ??= _tickerOverride ?? GlobalServices.TryGetTicker() ?? OwnedTicker();
             double iv = _settings.TimeUpdateSeconds;
             if (double.IsNaN(iv) || double.IsInfinity(iv) || iv <= 0) iv = 1;
             ticker.AddCoro(OnTick, iv);
@@ -410,52 +411,43 @@ public class GameTime
         }
     }
 
-    public void Stop()
+    public void Stop() => StopCore(null);
+
+    public void Stop(AsyncTicker ticker)
     {
-        AsyncTicker? ticker;
-        double iv;
+        StopCore(ticker);
+    }
+
+    private void StopCore(AsyncTicker? requested)
+    {
+        AsyncTicker? ownedTicker;
+        AsyncThreadPool? ownedPool;
         lock (_startLock)
         {
-            ticker = _tickerOverride ?? _runningTicker ?? GlobalServices.TryGetTicker();
-            iv = _runningInterval > 0 ? _runningInterval : _settings.TimeUpdateSeconds;
+            if (requested is not null && _runningTicker is not null && requested != _runningTicker) return;
+            _runningTicker?.RemoveCoro(OnTick, _runningInterval);
             _runningTicker = null;
             _runningInterval = 0;
             Started = false;
+            lock (_ownedLock)
+            {
+                ownedTicker = _ownedTicker;
+                ownedPool = _ownedPool;
+                _ownedTicker = null;
+                _ownedPool = null;
+            }
         }
-        ticker?.RemoveCoro(OnTick, iv);
-        StopOwnedFallbacks();
-        // see Stop(ticker) above — settings path, not ambient.
-        try { Save(AtherizDbContextFactory.CreateForSettings(_settings)); } catch (Exception logEx) { AtherizLogger.LogDebug($"Suppressed GameTimePersistDto.Stop: {logEx.Message}", LogScope); }
-    }
-    public void Stop(AsyncTicker ticker)
-    {
-        // Same lock discipline as Start/Stop: only clear state when stopping
-        // the ticker this instance runs on, so concurrent Start(t)/Stop(other)
-        // cannot orphan the coro.
-        bool ours;
-        double iv;
-        lock (_startLock)
-        {
-            ours = _runningTicker is null || ReferenceEquals(_runningTicker, ticker);
-            iv = _runningInterval > 0 ? _runningInterval : _settings.TimeUpdateSeconds;
-            if (ours) { _runningTicker = null; _runningInterval = 0; Started = false; }
-        }
-        if (ours) ticker.RemoveCoro(OnTick, iv);
-        // owned fallbacks die only with our own run. A foreign
-        // Stop (or a concurrent Start/OnTick) must not destroy the live pool
-        // out from under this instance.
-        if (ours) StopOwnedFallbacks();
-        // persist to this instance's settings path, not the ambient
-        // Global (DoShutdown may run under explicit settings).
-        try { Save(AtherizDbContextFactory.CreateForSettings(_settings)); } catch (Exception logEx) { AtherizLogger.LogDebug($"Suppressed GameTimePersistDto.Stop: {logEx.Message}", LogScope); }
-    }
 
-    private void StopOwnedFallbacks()
-    {
-        var t = Interlocked.Exchange(ref _ownedTicker, null);
-        if (t is not null) try { t.Stop(); } catch (Exception logEx) { AtherizLogger.LogDebug($"Suppressed GameTimePersistDto.StopOwnedFallbacks: {logEx.Message}", LogScope); }
-        var p = Interlocked.Exchange(ref _ownedPool, null);
-        if (p is not null) try { p.Stop(wait: false); } catch (Exception logEx) { AtherizLogger.LogDebug($"Suppressed GameTimePersistDto.StopOwnedFallbacks: {logEx.Message}", LogScope); }
+        try { ownedTicker?.Stop(); }
+        catch (Exception ex) { AtherizLogger.LogDebug($"Could not stop game time ticker: {ex.Message}", LogScope); }
+        try { ownedPool?.Stop(wait: false); }
+        catch (Exception ex) { AtherizLogger.LogDebug($"Could not stop game time workers: {ex.Message}", LogScope); }
+        try
+        {
+            using var db = AtherizDbContextFactory.CreateForSettings(_settings);
+            Save(db);
+        }
+        catch (Exception ex) { AtherizLogger.LogDebug($"Could not save game time: {ex.Message}", LogScope); }
     }
 
     public bool SunUp()

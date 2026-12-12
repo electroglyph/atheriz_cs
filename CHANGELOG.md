@@ -20,6 +20,10 @@ Webclient release notes live in `webclient/CHANGELOG.md`.
 - Vertical rays group rooms by direction and order them by distance.
 - Path searches copy each room’s exit names and coordinates once so edits cannot change an in-progress expansion.
 
+### Game time
+
+- Stopping the clock unregisters the active ticker even after an explicit ticker override or a rapid restart.
+
 ## [0.60.0.3] - 2026-12-11
 
 ### Thread pool

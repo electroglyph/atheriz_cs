@@ -83,4 +83,33 @@ public class GameTimeStartCoreTests
             try { ticker.Stop(); } catch { }
         }
     }
+
+    [Fact]
+    public void StopRemovesTheExplicitRegistrationAndAllowsRestartOnDefaultTicker()
+    {
+        using var env = GlobalTestEnv.Enter();
+        var settings = new AtherizSettings { SavePath = env.TempPath, TimeUpdateSeconds = 600 };
+        using var pool = new AsyncThreadPool(maxThreads: 2);
+        var fallback = new AsyncTicker(pool);
+        var active = new AsyncTicker(pool);
+        var time = new GameTime(settings, fallback, pool, autoLoad: false);
+        try
+        {
+            time.Start(active);
+            time.Stop(fallback);
+            Assert.True(time.Started);
+            Assert.Equal(1, active.GetSlot(600)?.CoroCount);
+            time.Stop();
+            Assert.False(time.Started);
+            Assert.Equal(0, active.GetSlot(600)?.CoroCount ?? 0);
+            time.Start();
+            Assert.Equal(1, fallback.GetSlot(600)?.CoroCount);
+        }
+        finally
+        {
+            time.Stop();
+            active.Stop();
+            fallback.Stop();
+        }
+    }
 }
