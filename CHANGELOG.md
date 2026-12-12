@@ -6,6 +6,10 @@ Webclient release notes live in `webclient/CHANGELOG.md`.
 
 ## [0.61.0.0] - 2026-12-11
 
+### World editing
+
+- Room edits reject blocked chains while preserving valid swaps and independent moves.
+
 ## [0.60.0.3] - 2026-12-11
 
 ### Thread pool

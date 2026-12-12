@@ -63,4 +63,28 @@ public class ValidateMovesTests
         var failed = grid.CheckMoves([((0, 0), (1, 0)), ((1, 0), (2, 0))]);
         Assert.Empty(failed);
     }
+
+    [Fact]
+    public void BlockedChainPreservesAllRoomsAndAllowsIndependentMoves()
+    {
+        var grid = Setup(out var a, out var b);
+        var blocker = new Node(new Coord(grid.Area, 2, 0, 0));
+        var free = new Node(new Coord(grid.Area, 3, 0, 0));
+        grid.AddNode(blocker);
+        grid.AddNode(free);
+        List<((int, int), (int, int))> moves = [((0, 0), (1, 0)), ((1, 0), (2, 0)), ((3, 0), (4, 0))];
+        Assert.Equal([0, 1], grid.CheckMoves(moves).Order());
+        Assert.Equal([0, 1], grid.ApplyMoves(moves).Order());
+        Assert.Same(a, grid.GetNode(0, 0));
+        Assert.Same(b, grid.GetNode(1, 0));
+        Assert.Same(blocker, grid.GetNode(2, 0));
+        Assert.Same(free, grid.GetNode(4, 0));
+    }
+
+    [Fact]
+    public void PreviewKeepsBothCellsOccupiedAfterSwap()
+    {
+        var grid = Setup(out _, out _);
+        Assert.Empty(grid.CheckMoves([((1, 0), (2, 0))], [((0, 0), (1, 0)), ((1, 0), (0, 0))]));
+    }
 }

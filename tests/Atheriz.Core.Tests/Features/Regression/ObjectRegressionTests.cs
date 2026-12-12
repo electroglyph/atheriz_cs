@@ -704,10 +704,10 @@ public class ObjectRegressionTests
                 ((0, 0), (2, 0)), // ok: unique, occupied, free dest
                 ((1, 0), (7, 7)), // occupied dest, never vacated
                 ((5, 5), (6, 6)), // empty source
-                ((4, 4), (1, 0)), // chain: dest vacated by move 1's source
+                ((4, 4), (1, 0)), // move 1 failed, so its source remains occupied
             };
             var failed = g.CheckMoves(moves);
-            Assert.Equal(new HashSet<int> { 1, 2 }, failed);
+            Assert.Equal(new HashSet<int> { 1, 2, 3 }, failed);
             var applied = g.ApplyMoves(moves);
             Assert.Equal(failed.OrderBy(i => i), applied.OrderBy(i => i));
         }

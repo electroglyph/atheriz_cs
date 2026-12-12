@@ -205,10 +205,6 @@ public sealed class NodeGrid
         HashSet<(int, int)> occupied)
     {
         HashSet<int> failed = [];
-        // Counts built straight from moves: the old sources.Take(i) arm could
-        // only fire when a duplicate source existed, which already implies
-        // sourceCounts[src] > 1, so it never decided anything on its own.
-        // sourceSet stays: it backs the dst-occupied check below.
         Dictionary<(int, int), int> sourceCounts = [];
         foreach (var m in moves)
             sourceCounts[m.src] = sourceCounts.TryGetValue(m.src, out var n) ? n + 1 : 1;
@@ -219,14 +215,25 @@ public sealed class NodeGrid
         Dictionary<(int, int), int> destCounts = [];
         foreach (var m in moves)
             destCounts[m.dst] = destCounts.TryGetValue(m.dst, out var dn) ? dn + 1 : 1;
-        var sourceSet = new HashSet<(int, int)>(moves.Select(m => m.src));
+        Dictionary<(int, int), int> incoming = [];
         for (int i = 0; i < moves.Count; i++)
         {
             var (src, dst) = moves[i];
             if (sourceCounts[src] > 1) { failed.Add(i); continue; }
             if (destCounts[dst] > 1) { failed.Add(i); continue; }
             if (!occupied.Contains(src)) { failed.Add(i); continue; }
-            if (occupied.Contains(dst) && !sourceSet.Contains(dst)) failed.Add(i);
+            if (!occupied.Contains(dst)) continue;
+            if (!sourceCounts.ContainsKey(dst)) failed.Add(i);
+            else incoming[dst] = i;
+        }
+
+        // A rejected move leaves its source occupied. Propagate that fact
+        // backwards through the chain while allowing independent cycles.
+        Queue<int> blocked = new(failed);
+        while (blocked.TryDequeue(out int index))
+        {
+            if (incoming.TryGetValue(moves[index].src, out int dependent) && failed.Add(dependent))
+                blocked.Enqueue(dependent);
         }
         return failed;
     }
@@ -238,7 +245,13 @@ public sealed class NodeGrid
         {
             var occupied = new HashSet<(int, int)>(_nodes.Keys);
             if (context is not null)
-                foreach (var (cs, cd) in context) { occupied.Remove(cs); occupied.Add(cd); }
+            {
+                var rejected = ValidateMoves(context, occupied);
+                for (int i = 0; i < context.Count; i++)
+                    if (!rejected.Contains(i)) occupied.Remove(context[i].src);
+                for (int i = 0; i < context.Count; i++)
+                    if (!rejected.Contains(i)) occupied.Add(context[i].dst);
+            }
             return ValidateMoves(moves, occupied);
         }
         finally { Lock.ExitReadLock(); }
