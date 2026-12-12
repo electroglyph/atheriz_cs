@@ -4,6 +4,15 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.62.0.1] - 2026-12-12
+
+### Server lifecycle
+
+- Gateway hosting is now the default. In gateway mode, CLI and in-game `reload` and `restart` both rebuild changed server and game code while WebSocket and Telnet clients stay connected.
+- Use `start --gateway false` for direct hosting. Direct servers reload plugins in place and stay in direct mode across a full restart.
+- Generated game launchers let the running gateway handle the build for both commands.
+- Stopping the gateway now removes its server PID file.
+
 ## [0.62.0.0] - 2026-12-12
 
 ### Server lifecycle
