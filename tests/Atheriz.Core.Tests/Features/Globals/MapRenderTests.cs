@@ -6,6 +6,7 @@ using Atheriz.Core.Globals;
 using Atheriz.Core.Network;
 using Atheriz.Core.Objects;
 using Atheriz.Core.Persistence;
+using Atheriz.Core.Persistence.Dto;
 using Atheriz.Core.Persistence.Entities;
 using Atheriz.Core.Settings;
 using Atheriz.Core.Tests;
@@ -14,19 +15,12 @@ using Atheriz.Server.Infrastructure;
 
 namespace Atheriz.Core.Tests.Features.Globals;
 
-// Map grid rendering matches Python's full bounding box.
 [Collection("Ported")]
 public class MapRenderTests
 {
-    // --- RenderGrid unbounded ---
-
     [Fact]
-    public void RenderGrid_RendersFullBoundingBox_LikePython()
+    public void RenderGridPreservesTheBoundingBoxForSmallMaps()
     {
-        // Python parity (map.py:164-183 render_grid renders the full bounding
-        // box with no cap): capping would diverge from Python output for large
-        // legitimate maps; sparse-grid blowup requires build rights, which is
-        // a bigger problem already.
         var grid = new Dictionary<(int X, int Y), string> { [(0, 0)] = "#", [(2, 1)] = "#" };
         var (rendered, minX, maxY) = MapInfo.RenderGrid(grid);
         Assert.Equal(0, minX);
@@ -81,5 +75,29 @@ public class MapRenderTests
         Assert.NotNull(restored);
         Assert.Empty(restored.PostGrid);
         Assert.Empty(restored.PreGrid);
+    }
+
+    private sealed class Viewer : GameObject
+    {
+        public (string Text, int Left, int Top) View { get; private set; }
+
+        public override void AtMapUpdate(string mapStr,
+            List<(string sym, string desc, (int x, int y) coord)> entries,
+            int minX, int maxY, bool showLegend, string name)
+            => View = (mapStr, minX, maxY);
+    }
+
+    [Fact]
+    public void SparseGridClipsAtTheViewerEvenAtCoordinateLimits()
+    {
+        var map = new MapInfo { Settings = new() { MapSizeMaxWidth = 3, MapSizeMaxHeight = 2 } };
+        var viewer = new Viewer { Location = LocationRef.FromCoord(new Coord("edge", int.MaxValue, int.MinValue, 0)) };
+        map.AddListener(viewer);
+        using (map.BatchUpdate())
+        {
+            map.UpdateGrid((int.MinValue, int.MaxValue), "a");
+            map.UpdateGrid((int.MaxValue, int.MinValue), "b");
+        }
+        Assert.Equal(("   \n  b", int.MaxValue - 2, int.MinValue + 1), viewer.View);
     }
 }

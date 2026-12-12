@@ -211,25 +211,57 @@ public class MapInfo
     }
 
     public static (string Rendered, int MinX, int MaxY) RenderGrid(Dictionary<(int X, int Y), string> grid)
+        => new Terrain(grid, AtherizSettings.Global).Render(null);
+
+    private sealed class Terrain
     {
-        if (grid.Count == 0) return ("", 0, 0);
-        int minX = int.MaxValue, maxX = int.MinValue, minY = int.MaxValue, maxY = int.MinValue;
-        foreach (var k in grid.Keys)
+        private const int MaxCells = 1_000_000;
+        private readonly Dictionary<(int X, int Y), string> _cells;
+        private readonly int _minX;
+        private readonly int _maxX;
+        private readonly int _minY;
+        private readonly int _maxY;
+        private readonly int _width;
+        private readonly int _height;
+
+        public Terrain(Dictionary<(int X, int Y), string> cells, AtherizSettings settings)
         {
-            if (k.X < minX) minX = k.X;
-            if (k.X > maxX) maxX = k.X;
-            if (k.Y < minY) minY = k.Y;
-            if (k.Y > maxY) maxY = k.Y;
+            _cells = cells;
+            if (cells.Count == 0) return;
+            _minX = _minY = int.MaxValue;
+            _maxX = _maxY = int.MinValue;
+            foreach (var (x, y) in cells.Keys)
+            {
+                _minX = Math.Min(_minX, x);
+                _maxX = Math.Max(_maxX, x);
+                _minY = Math.Min(_minY, y);
+                _maxY = Math.Max(_maxY, y);
+            }
+            long width = (long)_maxX - _minX + 1;
+            long height = (long)_maxY - _minY + 1;
+            _width = (int)Math.Min(width, Math.Clamp(settings.MapSizeMaxWidth, 1, MaxCells));
+            _height = (int)Math.Min(height, Math.Clamp(settings.MapSizeMaxHeight, 1, MaxCells / _width));
         }
-        List<string> lines = [];
-        for (int y = maxY; y >= minY; y--)
+
+        public (string Rendered, int MinX, int MaxY) Render(GameObject? viewer)
         {
-            var row = new System.Text.StringBuilder();
-            for (int x = minX; x <= maxX; x++)
-                row.Append(grid.TryGetValue((x, y), out var v) ? v : " ");
-            lines.Add(row.ToString());
+            if (_cells.Count == 0) return ("", 0, 0);
+            int left = _minX;
+            int top = _maxY;
+            if (viewer is not null && TryGetLocationCoord(viewer, out var center))
+            {
+                left = (int)Math.Clamp((long)center.x - _width / 2, _minX, (long)_maxX - _width + 1);
+                top = (int)Math.Clamp((long)center.y + _height / 2, (long)_minY + _height - 1, _maxY);
+            }
+            var text = new System.Text.StringBuilder(_width * _height + _height - 1);
+            for (int row = 0; row < _height; row++)
+            {
+                if (row != 0) text.Append('\n');
+                for (int column = 0; column < _width; column++)
+                    text.Append(_cells.GetValueOrDefault((left + column, top - row), " "));
+            }
+            return (text.ToString(), left, top);
         }
-        return (string.Join("\n", lines), minX, maxY);
     }
 
     // The List<string> overload was removed; callers pass HashSet<string> directly
@@ -559,7 +591,7 @@ public class MapInfo
                 ? gridSnapshot
                 : new Dictionary<(int X, int Y), string>(gridSnapshot);
             gridCopy = Suppress(() => l.AtPreMapRender(gridCopy), gridCopy, "AtPreMapRender");
-            var (mapStr, minX, maxY) = RenderGrid(gridCopy);
+            var (mapStr, minX, maxY) = new Terrain(gridCopy, Settings).Render(l);
             Suppress(() => { l.AtMapUpdate(mapStr, entries, minX, maxY, showLegend, Name); }, "AtMapUpdate");
         }
     }

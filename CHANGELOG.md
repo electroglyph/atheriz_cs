@@ -35,6 +35,10 @@ Webclient release notes live in `webclient/CHANGELOG.md`.
 - Crowded rooms restore their occupants in one batch at startup.
 - Rendered drawings, door glyphs and legends survive incremental saves. Open batches stay pending until complete and later edits survive commit.
 
+### Maps
+
+- Oversized terrain renders a bounded view around each player, including at extreme coordinates.
+
 ## [0.60.0.3] - 2026-12-11
 
 ### Thread pool
