@@ -59,7 +59,6 @@ import {
     revertAcceptedMoves,
     restoreDeniedSquares,
     formatMovesDeniedMessage,
-    movesEqual,
     fillCreatedDefaults,
     findRoomIndex,
     cloneRoom,
@@ -228,7 +227,7 @@ async function initApp() {
     // order). Each entry carries the sent client moves plus a pre-move
     // canvas snapshot, so a deny restores just the denied squares instead
     // of reverting the whole canvas and the strokes painted after it.
-    const pendingMoveSnapshots: { moves: RoomMove[]; snapshot: CanvasState; originX: number; originY: number }[] = [];
+    const pendingMoveSnapshots: { moved: Map<RoomMove, MapRoom>; snapshot: CanvasState; originX: number; originY: number }[] = [];
 
     // A canvas move relocates the room itself, so the list entry and the
     // overlay key have to move in this handler, not when the answer comes
@@ -249,7 +248,9 @@ async function initApp() {
         if (worldMoves.length === 0) return;
         // The move tool reports before painting, so a denial can restore the source tiles.
         const snapshot = canvasState.clone();
-        pendingMoveSnapshots.push({ moves: worldMoves, snapshot, originX: mapEditOrigin.originX, originY: mapEditOrigin.originY });
+        const bySource = new Map(rooms.map(room => [`${room.x},${room.y}`, room]));
+        const moved = new Map(worldMoves.map(m => [m, bySource.get(`${m.fromX},${m.fromY}`)!]));
+        pendingMoveSnapshots.push({ moved, snapshot, originX: mapEditOrigin.originX, originY: mapEditOrigin.originY });
         applyAcceptedMoves(rooms, worldMoves);
         syncRoomCells();
         roomEditor.setRooms(rooms);
@@ -925,9 +926,9 @@ async function initApp() {
     // as stale): repaint its squares from its pre-move snapshot, walk the
     // room list back, rebuild overlays. Later strokes elsewhere survive;
     // undo depths never shift so the journals need no pruning. Entries
-    // match by batch content, since drops can resolve out of FIFO order.
+    // retain the move objects so a partial refusal finds its full snapshot.
     const revertOptimisticMoves = (moves: RoomMove[]): void => {
-        const idx = pendingMoveSnapshots.findIndex((e) => movesEqual(e.moves, moves));
+        const idx = pendingMoveSnapshots.findIndex(e => e.moved.has(moves[0]));
         if (idx < 0) return;
         const [entry] = pendingMoveSnapshots.splice(idx, 1);
         if (mapEditOrigin) {
@@ -942,7 +943,8 @@ async function initApp() {
         // deletes, or later moves landed between send and deny,
         // planting a highlight on a square with no room while the
         // panel stayed empty.
-        revertAcceptedMoves(rooms, moves);
+        const movedRooms = new Set(entry.moved.values());
+        revertAcceptedMoves(rooms.filter(room => movedRooms.has(room)), moves);
         roomEditor.setRooms(rooms);
         syncRoomCells();
         refreshRoomPanel();
@@ -1060,22 +1062,10 @@ async function initApp() {
         } else if (event.type === 'saved') {
             if ((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) console.log('Saved to server.');
         } else if (event.type === 'moves_accepted') {
-            // Match by batch content: drops can resolve out of FIFO order,
-            // so a blind shift could discard the wrong snapshot. No match
-            // means the entry already settled; nothing to drop then.
-            const at = pendingMoveSnapshots.findIndex((e) => movesEqual(e.moves, event.moves));
-            if (at < 0) return;
-            pendingMoveSnapshots.splice(at, 1);
-            // The list already relocated when the move was sent, so the
-            // accept is normally a no-op; it still runs (identity-based,
-            // never positional) so a batch whose accept was preceded by a
-            // re-sync from server data lands correctly. Positional
-            // assignment used to scramble the list whenever an accept
-            // arrived while unsaved creates/deletes were in flight.
-            applyAcceptedMoves(rooms, event.moves);
-            roomEditor.setRooms(rooms);
-            syncRoomCells();
-            refreshRoomPanel();
+            // The list moved at drag time. Applying the translation again
+            // would move a neighbor that now occupies a former source.
+            const at = pendingMoveSnapshots.findIndex(e => e.moved.has(event.moves[0]));
+            if (at >= 0) pendingMoveSnapshots.splice(at, 1);
         } else if (event.type === 'moves_save_denied') {
             applyAcceptedMoves(rooms, event.moves.map(({ fromX, fromY, toX, toY }) => ({
                 fromX: toX, fromY: toY, toX: fromX, toY: fromY,

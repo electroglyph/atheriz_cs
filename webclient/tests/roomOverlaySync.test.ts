@@ -26,7 +26,7 @@ describe('room overlay sync wiring', () => {
 
     it('every room-mutating path re-syncs (delete click included)', () => {
         // apply/undo/redo create, undo/redo delete, delete click, both
-        // deny rollbacks, moves_accepted relocation, and moves_denied
+        // deny rollbacks, optimistic relocation, and moves_denied
         // revert-to-list. If a new mutating path is added it must call
         // syncRoomCells too, and this floor catches a removed call.
         expect(syncCalls().length).toBeGreaterThanOrEqual(10);
@@ -45,13 +45,7 @@ describe('room overlay sync wiring', () => {
         expect(mainSrc).toMatch(/roomEditor\.setStatus\(`Deleted /);
     });
 
-    it('moves_accepted relocates by identity and re-syncs the overlay', () => {
-        expect(mainSrc).toContain('applyAcceptedMoves(rooms, event.moves)');
-        const branch = mainSrc.slice(
-            mainSrc.indexOf("event.type === 'moves_accepted'"),
-            mainSrc.indexOf("event.type === 'moves_denied'"),
-        );
-        expect(branch).toContain('syncRoomCells()');
+    it('does not overwrite the room list by position on acceptance', () => {
         // The old positional rewrite assigned coords[i] blindly whenever
         // the two lists merely matched in length.
         expect(mainSrc).not.toContain('rooms.forEach((room, i)');
@@ -89,7 +83,7 @@ describe('room overlay sync wiring', () => {
         const start = mainSrc.indexOf('const revertOptimisticMoves');
         const end = mainSrc.indexOf('mapEditSession?.onEvent', start);
         const helper = mainSrc.slice(start, end);
-        expect(helper).toContain('revertAcceptedMoves(rooms, moves)');
+        expect(helper).toContain('revertAcceptedMoves(rooms.filter(');
         expect(helper.indexOf('revertAcceptedMoves'))
             .toBeLessThan(helper.indexOf('syncRoomCells'));
     });

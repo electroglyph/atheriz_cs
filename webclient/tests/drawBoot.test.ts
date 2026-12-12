@@ -588,6 +588,21 @@ describe('draw boot wiring', () => {
         expect(lastRect.row + lastRect.h).toBeGreaterThan(40);
     });
 
+    it.each([
+        ['moves_ok', [1, 2]],
+        ['moves_denied', [2, 1]],
+    ] as const)('keeps adjacent room coordinates aligned after %s', async (reply, expected) => {
+        const socket = await bootWithRoom([], [0, 1].map(x => ({ x, y: 0, desc: String(x), exits: [] })));
+        const { AnsiExporter } = await import('../src/export/AnsiExporter');
+        const download = vi.spyOn(AnsiExporter, 'download').mockImplementation(() => {});
+        drawGesture('select', 0, 1, 1, 1);
+        drawGesture('move', 0, 1, reply === 'moves_ok' ? 1 : 2, 1);
+        expect(JSON.parse(socket.sent[1])[1][2]).toHaveLength(2);
+        socket.receive(JSON.stringify([reply, [1, 'K2', [1]], {}]));
+        document.getElementById('btn-export')!.click();
+        expect(download.mock.lastCall?.[2]?.map?.rooms.map(room => room.x)).toEqual(expected);
+    });
+
     it('a denied room move restores its squares and keeps later strokes', async () => {
         const socket = await bootWithRoom();
 
