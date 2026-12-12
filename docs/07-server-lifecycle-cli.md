@@ -244,14 +244,14 @@ All paths are inside the game folder:
 
 ## 11. Launchers: root scripts, per-game forwarders, builds
 
-Root `atheriz.sh` / `atheriz.cmd` locate the server DLL in this order and run the first one found:
+Root `atheriz.sh`, `atheriz.cmd` and `atheriz.ps1` locate the server DLL in this order and run the first one found:
 
 1. `Release` build output,
 2. `Debug` build output,
 3. `publish` output,
-4. `dotnet run` against `src/Atheriz.Server` as a last resort.
+4. A fresh Release build of `src/Atheriz.Server` if no DLL exists.
 
-The current directory is preserved (game-folder commands depend on it). For `start`/`restart`/`reload` (and `new`/`create` without the game copy) the script also compares the webclient sources against the staged server copy and prints a rebuild hint when sources are newer — warnings only, startup is never blocked. When no built DLL exists at all it says so and falls back to `dotnet run --project` (slower); run `./build.sh` to pre-build.
+The launcher runs the DLL from the caller's directory so relative game paths resolve there. On `start`, it warns if the staged webclient differs from the sources or the game's copy. Use `./build.sh` to pre-build the engine and webclient.
 
 Per-game forwarders (scaffolded into each game folder by `new`) resolve the engine back to this repo:
 

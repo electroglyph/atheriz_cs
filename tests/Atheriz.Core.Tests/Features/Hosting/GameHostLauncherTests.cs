@@ -42,15 +42,24 @@ public class GameHostLauncherTests
         Assert.EndsWith($"hostgame.Host.dll {command}", Assert.Single(log), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task Launcher_RecognizesGatewayInCustomSaveDirectory()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+
+        var log = await RunLauncher("restart", gateway: true, saveDirectory: "another save");
+        Assert.EndsWith("hostgame.Host.dll restart", Assert.Single(log), StringComparison.Ordinal);
+    }
+
     [SupportedOSPlatform("linux")]
-    private static async Task<string[]> RunLauncher(string command, bool gateway = false)
+    private static async Task<string[]> RunLauncher(string command, bool gateway = false, string saveDirectory = "save")
     {
         var root = Path.Combine(Path.GetTempPath(), "atheriz_host_launcher_" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         if (gateway)
         {
-            Directory.CreateDirectory(Path.Combine(root, "save"));
-            File.WriteAllText(Path.Combine(root, "save", "gateway.pid"), Environment.ProcessId.ToString());
+            Directory.CreateDirectory(Path.Combine(root, saveDirectory));
+            File.WriteAllText(Path.Combine(root, saveDirectory, "gateway.pid"), Environment.ProcessId.ToString());
         }
         var outputDirectory = Path.Combine(root, "bin", "Release", "net11.0");
         Directory.CreateDirectory(outputDirectory);
@@ -80,6 +89,7 @@ public class GameHostLauncherTests
             startInfo.ArgumentList.Add(wrapperPath);
             startInfo.ArgumentList.Add(command);
             startInfo.Environment["PATH"] = root + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH");
+            if (saveDirectory != "save") startInfo.Environment["Atheriz__SavePath"] = saveDirectory;
             startInfo.Environment["DOTNET_LOG"] = logPath;
             using var process = Process.Start(startInfo)!;
             var stdout = process.StandardOutput.ReadToEndAsync();

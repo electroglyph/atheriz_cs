@@ -100,6 +100,105 @@ public class LauncherChangeDirectoryTests
     }
 
     [Fact]
+    public async Task SourcedNewIgnoresOtherGamesOnDirectorySearchPath()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var root = Directory.CreateTempSubdirectory("atheriz-cd-").FullName;
+        try
+        {
+            string destination = Directory.CreateDirectory(Path.Combine(root, "world")).FullName;
+            var other = Directory.CreateDirectory(Path.Combine(root, "other")).FullName;
+            Directory.CreateDirectory(Path.Combine(other, "world"));
+            string dotnet = Path.Combine(root, "dotnet");
+            await File.WriteAllTextAsync(dotnet, "#!/bin/sh\nexit 0\n");
+            File.SetUnixFileMode(dotnet, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            Dictionary<string, string> env = new()
+            {
+                ["CDPATH"] = other,
+                ["PATH"] = root + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH")
+            };
+            var (exit, output, error) = await RunBashAsync(
+                $"source \"{EngineRoot()}/atheriz.sh\" new -p 1234 world && pwd", root, env, TimeSpan.FromSeconds(10));
+            Assert.True(exit == 0, error);
+            Assert.Equal(destination, output.Trim());
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public async Task AccountCreationForwardsArgumentsWithUnstagedWebAssets()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var root = Directory.CreateTempSubdirectory("atheriz-create-").FullName;
+        try
+        {
+            File.Copy(Path.Combine(EngineRoot(), "atheriz.sh"), Path.Combine(root, "atheriz.sh"));
+            Directory.CreateDirectory(Path.Combine(root, "webclient", "src"));
+            var publish = Directory.CreateDirectory(Path.Combine(root, "publish"));
+            File.WriteAllText(Path.Combine(publish.FullName, "Atheriz.Server.dll"), "");
+            string dotnet = Path.Combine(root, "dotnet");
+            await File.WriteAllTextAsync(dotnet, "#!/bin/sh\nshift\nprintf '%s\\n' \"$@\"\nexit 7\n");
+            File.SetUnixFileMode(dotnet, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            var (exit, output, _) = await RunBashAsync("bash ./atheriz.sh create player 'two words' pass", root,
+                new() { ["PATH"] = root + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH") },
+                TimeSpan.FromSeconds(10));
+            Assert.Equal(7, exit);
+            Assert.Equal(["create", "player", "two words", "pass"], output.Split('\n', StringSplitOptions.RemoveEmptyEntries));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public async Task GeneratedFishLauncherFollowsItsSiblingAfterChangingDirectory()
+    {
+        if (!OperatingSystem.IsLinux() || !await HasFishAsync()) return;
+
+        var folder = FreshFolder("atheriz_fish_", "fishgame");
+        using var env = SuperuserEnv("fishadmin", "fishPass123");
+        try
+        {
+            Assert.True(GameTemplateGenerator.CreateGameFolder(folder, "fishgame", overwrite: true));
+            var caller = Directory.CreateDirectory(Path.Combine(folder, "caller")).FullName;
+            Directory.CreateDirectory(Path.Combine(folder, "world"));
+            Directory.CreateDirectory(Path.Combine(caller, "world"));
+            await File.WriteAllTextAsync(Path.Combine(folder, "atheriz.sh"),
+                "#!/bin/sh\ntest \"$ATHERIZ_SOURCED_CHILD\" = 1\n");
+            var (exit, output) = await RunFishAsync("""
+                source ./atheriz.fish
+                cd caller
+                set -gx CDPATH ..
+                atheriz new world; or exit 1
+                pwd
+                """, folder, new());
+            Assert.True(exit == 0, output);
+            Assert.Equal(Path.Combine(caller, "world"), output.Trim());
+        }
+        finally { Directory.Delete(Path.GetDirectoryName(folder)!, true); }
+    }
+
+    [Fact]
+    public async Task PowerShellForwardsShortPortOptionToServer()
+    {
+        string shell = OperatingSystem.IsWindows() ? "powershell.exe" : "pwsh";
+        if (!OperatingSystem.IsWindows() && !(Environment.GetEnvironmentVariable("PATH") ?? "")
+            .Split(Path.PathSeparator).Any(dir => File.Exists(Path.Combine(dir, shell)))) return;
+
+        var info = new ProcessStartInfo(shell, ["-NoProfile", "-File", Path.Combine(EngineRoot(), "atheriz.ps1"),
+            "new", "-p", "1234", "--help"])
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        using var process = Process.Start(info)!;
+        var output = process.StandardOutput.ReadToEndAsync();
+        var error = process.StandardError.ReadToEndAsync();
+        await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.True(process.ExitCode == 0, await error);
+        Assert.Contains("--telnet-port", await output, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task FishWrapper_NewMovesIntoCreatedGame()
     {
         if (!OperatingSystem.IsLinux()) return;

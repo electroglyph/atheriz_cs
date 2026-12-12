@@ -5,11 +5,8 @@
 
 .DESCRIPTION
     PowerShell port of atheriz.sh (which ports atheriz.atheriz:main).
-    Prefers the built Atheriz.Server.dll so the game folder (current
-    directory) is preserved; falls back to `dotnet run --project` when
-    nothing is built yet. Engine requires webclient — run build.ps1
-    first on a fresh clone.
-
+    Runs a built server DLL from the caller's directory, building
+    Release first if needed.
     Webclient staleness handling:
       L1: webclient/src newer than the staged server copy (wwwroot).
           Start warns without blocking. New, restart, reset and reload
@@ -27,22 +24,8 @@
     `2>`-style redirection keeps working; the process exit code is the
     only return channel ($script:AtherizExitCode, never captured calls).
 
-    Hash note: atheriz.sh hashes 6 inputs (src + fonts + vite.config.ts +
-    package.json + package-lock.json + tsconfig.json) with a
-    hash-of-hashes. On Windows the staged hash file is written by
-    build.cmd/build.ps1 (4 inputs: src + fonts + vite.config.ts +
-    package.json, raw SHA256 concat), so this script uses the same
-    4-input raw hash — computed by the same snippet, so all Windows
-    scripts agree byte-for-byte. Lockfile/tsconfig-only changes
-    therefore do not trigger the warning; everything else behaves
-    exactly like atheriz.sh.
 #>
-[CmdletBinding(PositionalBinding = $false)]
-param(
-    [Parameter(ValueFromRemainingArguments = $true)]
-    [string[]] $Remaining
-)
-
+# Forward raw arguments so PowerShell common parameters cannot consume CLI flags.
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
@@ -72,13 +55,14 @@ function Test-WebSrcStale {
         [Parameter(Mandatory = $true)][string] $SrcHashFile
     )
 
-    if (-not (Test-Path (Join-Path $WebclientDir 'src') -PathType Container)) {
+    if (-not (Test-Path -LiteralPath (Join-Path $WebclientDir 'src') -PathType Container)) {
         return $false
     }
-    if (-not (Test-Path $SrcHashFile -PathType Leaf)) {
+    if (-not (Test-Path -LiteralPath $SrcHashFile -PathType Leaf)) {
         return $true
     }
-    if (-not (Test-Path (Join-Path $Wwwroot 'atheriz_draw/index.html') -PathType Leaf)) {
+    if (-not (Test-Path -LiteralPath (Join-Path $Wwwroot 'webclient/index.html') -PathType Leaf) -or
+        -not (Test-Path -LiteralPath (Join-Path $Wwwroot 'atheriz_draw/index.html') -PathType Leaf)) {
         return $true
     }
     if ($null -eq (Get-Command node -ErrorAction SilentlyContinue)) {
@@ -117,11 +101,11 @@ function Test-StagedEntry {
         [Parameter(Mandatory = $true)][string] $Label
     )
 
-    if (-not (Test-Path $Reference -PathType Leaf)) {
+    if (-not (Test-Path -LiteralPath $Reference -PathType Leaf)) {
         return $false
     }
-    if (-not (Test-Path $GameEntry -PathType Leaf)) {
-        if (-not (Test-Path './web' -PathType Container)) {
+    if (-not (Test-Path -LiteralPath $GameEntry -PathType Leaf)) {
+        if (-not (Test-Path -LiteralPath './web' -PathType Container)) {
             return $false
         }
         Write-Stderr "WARNING: this game has no staged $Label entry ($GameEntry missing)."
@@ -130,7 +114,7 @@ function Test-StagedEntry {
     # Resolve against the PowerShell location, not the process CWD:
     # Push-Location does not move [Environment]::CurrentDirectory, so
     # .NET APIs would resolve a game-relative path against the wrong
-    # directory (Test-Path above is provider-based and unaffected).
+    # directory (Test-Path -LiteralPath above is provider-based and unaffected).
     $gameFull = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($GameEntry)
     $refFull = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Reference)
     try {
@@ -189,8 +173,8 @@ function Move-ToNewGame {
         }
         if ($dir -eq '') { $dir = $a }
     }
-    if (($dir -ne '') -and (Test-Path $dir -PathType Container)) {
-        Set-Location $dir
+    if (($dir -ne '') -and (Test-Path -LiteralPath $dir -PathType Container)) {
+        Set-Location -LiteralPath $dir
     }
 }
 
@@ -219,12 +203,20 @@ function Invoke-Atheriz {
     }
 
     $dlls = @($serverDllRelease, $serverDllDebug, $publishDll)
-    $haveDll = $false
-    foreach ($d in $dlls) {
-        if (Test-Path $d -PathType Leaf) {
-            $haveDll = $true
+    $dll = $null
+    foreach ($candidate in $dlls) {
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+            $dll = $candidate
             break
         }
+    }
+    if (-not $dll) {
+        & dotnet build $serverProj -c Release --nologo
+        if ($LASTEXITCODE -ne 0) {
+            Fail-Run $LASTEXITCODE
+            return
+        }
+        $dll = $serverDllRelease
     }
 
     $webclientDir = Join-Path $projectRoot 'webclient'
@@ -249,64 +241,19 @@ function Invoke-Atheriz {
             $gameAssetsStale = $true
         }
         if ($gameAssetsStale) {
-            foreach ($d in $dlls) {
-                if (Test-Path $d -PathType Leaf) {
-                    $cwd = (Get-Location).Path
-                    Write-Stderr "  Refresh this game's copy with: dotnet `"$d`" deploy game --web-root `"$cwd/web`""
-                    break
-                }
-            }
+            $cwd = (Get-Location).Path
+            Write-Stderr "  Refresh this game's copy with: dotnet `"$dll`" deploy game --web-root `"$cwd/web`""
         }
     }
-    elseif ($verb -eq 'create') {
-        if (Test-WebSrcStale -WebclientDir $webclientDir -Wwwroot $wwwroot -SrcHashFile $srcHashFile) {
-            Write-Stderr 'webclient sources are newer than the staged server copy — rebuilding first...'
-            $buildPs1 = Join-Path $projectRoot 'build.ps1'
-            & $buildPs1
-            if ($LASTEXITCODE -ne 0) {
-                Fail-Run $LASTEXITCODE
-                return
-            }
-        }
-    }
-
-    if ($haveDll) {
-        # Built DLL exists: run it directly so its stderr surfaces (no
-        # silent fallback). Fall back to dotnet-run only when nothing is
-        # built yet.
-        foreach ($d in $dlls) {
-            if (Test-Path $d -PathType Leaf) {
-                if (($null -eq $ServerArgs) -or ($ServerArgs.Count -eq 0)) {
-                    & dotnet $d --help
-                }
-                else {
-                    & dotnet $d @ServerArgs
-                }
-                Fail-Run $LASTEXITCODE
-                if ($script:AtherizExitCode -eq 0) {
-                    Move-ToNewGame -ServerArgs $ServerArgs
-                }
-                return
-            }
-        }
-    }
-
-    Write-Stderr 'note: no built Atheriz.Server.dll found — building via dotnet run --project (will be slower)'
-    Write-Stderr 'hint: run .\build.ps1 to pre-build webclient + engine'
-    if (($null -eq $ServerArgs) -or ($ServerArgs.Count -eq 0)) {
-        & dotnet run --project $serverProj -- --help
-    }
-    else {
-        & dotnet run --project $serverProj -- @ServerArgs
-    }
+    if (-not $ServerArgs) { $ServerArgs = @('--help') }
+    & dotnet $dll @ServerArgs
     Fail-Run $LASTEXITCODE
     if ($script:AtherizExitCode -eq 0) {
         Move-ToNewGame -ServerArgs $ServerArgs
     }
-    return
 }
 
 if ($MyInvocation.InvocationName -ne '.') {
-    Invoke-Atheriz -ServerArgs $Remaining
+    Invoke-Atheriz -ServerArgs $args
     exit $script:AtherizExitCode
 }

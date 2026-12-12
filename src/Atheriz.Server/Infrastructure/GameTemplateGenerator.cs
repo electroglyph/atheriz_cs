@@ -709,18 +709,10 @@ public static partial class GameTemplateGenerator
             fi
             if [ -z "$__atheriz_landed_dir" ]; then __atheriz_landed_dir="$__atheriz_a"; fi
           done
-          if [ -n "$__atheriz_landed_dir" ] && [ -d "$__atheriz_landed_dir" ]; then cd -- "$__atheriz_landed_dir" 2>/dev/null || true; fi
-        }
-        __atheriz_saw_foreground() {
-          # True when `new` was asked to stay in-process: a Ctrl-C'd
-          # foreground server exits nonzero, but its operator watched the
-          # outcome, so the folder is still a good place to land.
-          for __atheriz_f in "$@"; do
-            case "$__atheriz_f" in
-              --foreground|-f) return 0 ;;
-            esac
-          done
-          return 1
+          local CDPATH=''
+          if [ -z "$__atheriz_landed_dir" ] || ! cd -- "$__atheriz_landed_dir" 2>/dev/null; then
+            __atheriz_landed_dir=""
+          fi
         }
         __atheriz_new_shell() {
           # Prints the path of an interactive shell for the `new` subshell:
@@ -765,7 +757,7 @@ public static partial class GameTemplateGenerator
         fi
         unset __atheriz_me __atheriz_sh __atheriz_src_rc __atheriz_landed_dir 2>/dev/null || true
         set -euo pipefail
-        GAME_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+        GAME_DIR="$(CDPATH= cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
         ENGINE_ROOT="${ATHERIZ_ROOT:-}"
         if [ -z "$ENGINE_ROOT" ] || [ ! -f "$ENGINE_ROOT/src/Atheriz.Server/Atheriz.Server.csproj" ]; then
           dir="$GAME_DIR"
@@ -802,13 +794,13 @@ public static partial class GameTemplateGenerator
             if [ -f "$HOST_DLL" ]; then
               dotnet "$HOST_DLL" "$@" || __atheriz_new_rc=$?
             else
-              "$ENGINE_ROOT/atheriz.sh" "$@" || __atheriz_new_rc=$?
+              ATHERIZ_SOURCED_CHILD=1 "$ENGINE_ROOT/atheriz.sh" "$@" || __atheriz_new_rc=$?
             fi
           else
-            "$ENGINE_ROOT/atheriz.sh" "$@" || __atheriz_new_rc=$?
+            ATHERIZ_SOURCED_CHILD=1 "$ENGINE_ROOT/atheriz.sh" "$@" || __atheriz_new_rc=$?
           fi
           __atheriz_land_in_new_game "$@"
-          if [ -n "$__atheriz_landed_dir" ] && [ -z "${ATHERIZ_SOURCED_CHILD:-}" ] && [ -z "${ATHERIZ_NO_SUBSHELL:-}" ] && [ -t 0 ] && { [ $__atheriz_new_rc -eq 0 ] || __atheriz_saw_foreground "$@"; }; then
+          if [ -n "$__atheriz_landed_dir" ] && [ -z "${ATHERIZ_SOURCED_CHILD:-}" ] && [ -z "${ATHERIZ_NO_SUBSHELL:-}" ] && [ -t 0 ] && [ "$__atheriz_new_rc" -eq 0 ]; then
             __atheriz_sh="$(__atheriz_new_shell)"
             if [ -n "$__atheriz_sh" ] && command -v "$__atheriz_sh" >/dev/null 2>&1; then
               echo "Entering a new $__atheriz_sh in $__atheriz_landed_dir (exit to return to $__atheriz_came_from)..."
@@ -820,7 +812,8 @@ public static partial class GameTemplateGenerator
         if [ -f "$HOST_PROJECT" ]; then
           # A running gateway owns the build for both restart and reload.
           command="${1:-}"
-          if [ "$command" = restart ] && [ -f "$GAME_DIR/save/gateway.pid" ]; then
+          save_dir="${Atheriz__SavePath:-save}"
+          if [ "$command" = restart ] && [ -f "$save_dir/gateway.pid" ]; then
             command=reload
           fi
           case "$command" in
@@ -855,7 +848,7 @@ public static partial class GameTemplateGenerator
           exit 1
         fi
         exec "$ENGINE_ROOT/atheriz.sh" "$@"
-        """.Replace("__GAME_NAME__", gameName).Replace("__ATHERIZ_ENGINE_ROOT__", (engineRoot ?? "").Replace('\\', '/')) + "\n";
+        """.Replace("__GAME_NAME__", gameName).Replace("__ATHERIZ_ENGINE_ROOT__", engineRoot.Replace(Path.DirectorySeparatorChar, '/').Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("$", "\\$").Replace("`", "\\`")) + "\n";
     private static string CmdWrapper(string engineRoot, string gameName) => """
         @echo off
         setlocal DisableDelayedExpansion
@@ -872,6 +865,8 @@ public static partial class GameTemplateGenerator
         if not defined ENGINE_ROOT call :find_upward_root
         if not defined ENGINE_ROOT call :find_baked_root
         :engine_found
+        set "SAVE_DIR=save"
+        if defined Atheriz__SavePath set "SAVE_DIR=%Atheriz__SavePath%"
         if exist "%ENGINE_ROOT%\src\Atheriz.Server\Atheriz.Server.csproj" set "ATHERIZ_ROOT=%ENGINE_ROOT%"
         REM `new` lands the shell in the created game on success, so it runs
         REM as a child (never exec below); every other verb runs the host
@@ -880,7 +875,7 @@ public static partial class GameTemplateGenerator
         if /i "%~1"=="new" goto :run_new
         if not exist "%GAME_DIR%\__GAME_NAME__.Host.csproj" goto :engine_dispatch
         if /i "%~1"=="start" goto :build_host
-        if /i "%~1"=="restart" if exist "%GAME_DIR%\save\gateway.pid" goto :host_dispatch
+        if /i "%~1"=="restart" if exist "%SAVE_DIR%\gateway.pid" goto :host_dispatch
         if /i "%~1"=="restart" goto :build_host
         if /i "%~1"=="reset" goto :build_host
         goto :host_dispatch
@@ -894,7 +889,7 @@ public static partial class GameTemplateGenerator
         set "HOST_DLL=%GAME_DIR%\bin\Release\net11.0\__GAME_NAME__.Host.dll"
         if exist "%HOST_DLL%" goto :run_host
         if /i "%~1"=="start" goto :host_required
-        if /i "%~1"=="restart" if exist "%GAME_DIR%\save\gateway.pid" goto :engine_dispatch
+        if /i "%~1"=="restart" if exist "%SAVE_DIR%\gateway.pid" goto :engine_dispatch
         if /i "%~1"=="restart" goto :host_required
         if /i "%~1"=="reset" goto :host_required
         if /i "%~1"=="setup" goto :host_required
@@ -913,12 +908,8 @@ public static partial class GameTemplateGenerator
           exit /b 1
         )
         call "%ENGINE_ROOT%\atheriz.cmd" %*
-        if not errorlevel 1 call :cd_after_new %*
         exit /b %errorlevel%
         :run_new
-        REM Child-run `new` (never exec): build the host first when present,
-        REM run host or engine below, then cd into the created game.
-        set "ATHERIZ_RC=0"
         if not exist "%GAME_DIR%\__GAME_NAME__.Host.csproj" goto :run_new_engine
         dotnet build "%GAME_DIR%\__GAME_NAME__.Host.csproj" -c Release --nologo
         if errorlevel 1 (
@@ -928,14 +919,44 @@ public static partial class GameTemplateGenerator
         set "HOST_DLL=%GAME_DIR%\bin\Release\net11.0\__GAME_NAME__.Host.dll"
         if not exist "%HOST_DLL%" goto :run_new_engine
         dotnet "%HOST_DLL%" %*
-        if errorlevel 1 set "ATHERIZ_RC=1"
-        goto :after_new_run
+        if not "%errorlevel%"=="0" exit /b %errorlevel%
+        REM Walk the original arguments once. ENDLOCAL also restores the caller's directory.
+        set "CD_DIR="
+        set "CD_LITERAL="
+        :cd_after_new
+        shift
+        if "%~1"=="" goto :cd_done
+        if defined CD_LITERAL goto :cd_folder
+        if /i "%~1"=="--help" exit /b 0
+        if /i "%~1"=="-h" exit /b 0
+        if /i "%~1"=="-?" exit /b 0
+        if /i "%~1"=="/h" exit /b 0
+        if /i "%~1"=="/?" exit /b 0
+        if "%~1"=="--" goto :cd_literal_args
+        for %%F in (--port -p --host --telnet-port) do if "%~1"=="%%F" goto :cd_value
+        for %%F in (--overwrite --force --foreground -f) do if "%~1"=="%%F" goto :cd_bool
+        set "CD_T=%~1"
+        if "%CD_T:~0,1%"=="-" goto :cd_after_new
+        :cd_folder
+        if not defined CD_DIR set "CD_DIR=%~1"
+        goto :cd_after_new
+        :cd_literal_args
+        set "CD_LITERAL=1"
+        goto :cd_after_new
+        :cd_bool
+        if /i "%~2"=="true" goto :cd_value
+        if /i not "%~2"=="false" goto :cd_after_new
+        :cd_value
+        shift
+        goto :cd_after_new
+        :cd_done
+        if not defined CD_DIR exit /b 0
+        if not exist "%CD_DIR%\" exit /b 0
+        endlocal & cd /d "%CD_DIR%"
+        exit /b 0
         :run_new_engine
-        call "%ENGINE_ROOT%\atheriz.cmd" %*
-        if errorlevel 1 set "ATHERIZ_RC=1"
-        :after_new_run
-        if "%ATHERIZ_RC%"=="0" call :cd_after_new %*
-        exit /b %ATHERIZ_RC%
+        endlocal & call "%ENGINE_ROOT%\atheriz.cmd" %*
+        exit /b %errorlevel%
         :find_upward_root
         set "DIR=%GAME_DIR%"
         set "DEPTH=0"
@@ -955,57 +976,7 @@ public static partial class GameTemplateGenerator
         if exist "%ENGINE_ROOT%\src\Atheriz.Server\Atheriz.Server.csproj" exit /b 0
         set "ENGINE_ROOT="
         exit /b 0
-        :cd_after_new
-        REM Only `new` moves the shell; every other verb returns immediately.
-        REM Finds the folder (first bare token after the verb, skipping flags
-        REM and flag values) and cds there on success. Batch files run by the
-        REM interactive interpreter share it, so cd persists for the normal
-        REM `atheriz new <folder>` use. (A `cmd /c` child still cannot move its
-        REM parent; nothing can fix that.)
-        if /i not "%~1"=="new" exit /b 0
-        set "CD_DIR="
-        set "CD_SKIP="
-        set "CD_GOT_VERB="
-        for %%A in (%*) do call :cd_pick "%%~A"
-        set "CD_GOT_VERB="
-        set "CD_SKIP="
-        set "CD_T="
-        if not defined CD_DIR exit /b 0
-        if not exist "%CD_DIR%\" exit /b 0
-        cd /d "%CD_DIR%"
-        set "CD_DIR="
-        exit /b 0
-        :cd_pick
-        if not defined CD_GOT_VERB (
-          set "CD_GOT_VERB=1"
-          exit /b 0
-        )
-        if defined CD_SKIP (
-          set "CD_SKIP="
-          exit /b 0
-        )
-        if defined CD_DIR exit /b 0
-        if "%~1"=="--port" (
-          set "CD_SKIP=1"
-          exit /b 0
-        )
-        if "%~1"=="-p" (
-          set "CD_SKIP=1"
-          exit /b 0
-        )
-        if "%~1"=="--host" (
-          set "CD_SKIP=1"
-          exit /b 0
-        )
-        if "%~1"=="--telnet-port" (
-          set "CD_SKIP=1"
-          exit /b 0
-        )
-        set "CD_T=%~1"
-        if "%CD_T:~0,1%"=="-" exit /b 0
-        set "CD_DIR=%~1"
-        exit /b 0
-        """.Replace("__GAME_NAME__", gameName).Replace("__ATHERIZ_ENGINE_ROOT__", engineRoot ?? "") + "\n";
+        """.Replace("__GAME_NAME__", gameName).Replace("__ATHERIZ_ENGINE_ROOT__", engineRoot.Replace("%", "%%")) + "\n";
     // Per-game PowerShell launcher: same forwarder contract as ShWrapper /
     // CmdWrapper (ATHERIZ_ROOT override, upward search, baked absolute
     // fallback, game folder stays CWD). Written with LF endings like
@@ -1014,15 +985,16 @@ public static partial class GameTemplateGenerator
         # Auto-generated by `atheriz.ps1 new` — per-game launcher. Forwards every
         # command to the engine launcher; the game folder (current directory) is
         # never changed. Override the engine location with $env:ATHERIZ_ROOT.
+        $ErrorActionPreference = 'Stop'
         $gameDir = $PSScriptRoot
         if ([string]::IsNullOrEmpty($gameDir)) { $gameDir = Split-Path -Parent $MyInvocation.MyCommand.Path }
         $engineRoot = $env:ATHERIZ_ROOT
         $serverProject = if ([string]::IsNullOrEmpty($engineRoot)) { $null } else { Join-Path $engineRoot 'src/Atheriz.Server/Atheriz.Server.csproj' }
-        if ([string]::IsNullOrEmpty($engineRoot) -or -not (Test-Path $serverProject -PathType Leaf)) {
+        if ([string]::IsNullOrEmpty($engineRoot) -or -not (Test-Path -LiteralPath $serverProject -PathType Leaf)) {
           $dir = $gameDir
           $depth = 0
           while ($depth -lt 12) {
-            if (Test-Path (Join-Path $dir 'src/Atheriz.Server/Atheriz.Server.csproj')) { $engineRoot = $dir; break }
+            if (Test-Path -LiteralPath (Join-Path $dir 'src/Atheriz.Server/Atheriz.Server.csproj')) { $engineRoot = $dir; break }
             $parent = Split-Path -Parent $dir
             if ([string]::IsNullOrEmpty($parent) -or ($parent -ceq $dir)) { break }
             $dir = $parent
@@ -1031,10 +1003,10 @@ public static partial class GameTemplateGenerator
         }
         $serverProject = $null
         if (-not [string]::IsNullOrEmpty($engineRoot)) { $serverProject = Join-Path $engineRoot 'src/Atheriz.Server/Atheriz.Server.csproj' }
-        if ([string]::IsNullOrEmpty($engineRoot) -or -not (Test-Path $serverProject -PathType Leaf)) {
+        if ([string]::IsNullOrEmpty($engineRoot) -or -not (Test-Path -LiteralPath $serverProject -PathType Leaf)) {
           $engineRoot = '__ATHERIZ_ENGINE_ROOT__'
         }
-        if (-not [string]::IsNullOrEmpty($engineRoot) -and (Test-Path (Join-Path $engineRoot 'src/Atheriz.Server/Atheriz.Server.csproj') -PathType Leaf)) {
+        if (-not [string]::IsNullOrEmpty($engineRoot) -and (Test-Path -LiteralPath (Join-Path $engineRoot 'src/Atheriz.Server/Atheriz.Server.csproj') -PathType Leaf)) {
           $env:ATHERIZ_ROOT = $engineRoot
         }
         function Move-ToNewGame {
@@ -1065,12 +1037,13 @@ public static partial class GameTemplateGenerator
               }
               if ($dir -eq '') { $dir = $a }
           }
-          if (($dir -ne '') -and (Test-Path $dir -PathType Container)) { Set-Location $dir }
+          if (($dir -ne '') -and (Test-Path -LiteralPath $dir -PathType Container)) { Set-Location -LiteralPath $dir }
         }
         $hostProject = Join-Path $gameDir '__GAME_NAME__.Host.csproj'
-        if (Test-Path $hostProject -PathType Leaf) {
+        if (Test-Path -LiteralPath $hostProject -PathType Leaf) {
           $command = if ($args.Count -gt 0) { $args[0] } else { '' }
-          $gatewayRestart = $command -eq 'restart' -and (Test-Path (Join-Path $gameDir 'save/gateway.pid'))
+          $saveDir = if ($env:Atheriz__SavePath) { $env:Atheriz__SavePath } else { 'save' }
+          $gatewayRestart = $command -eq 'restart' -and (Test-Path -LiteralPath (Join-Path $saveDir 'gateway.pid') -PathType Leaf)
           if (-not $gatewayRestart -and @('start', 'restart', 'reset', 'new') -contains $command) {
             & dotnet build $hostProject -c Release --nologo
             if ($LASTEXITCODE -ne 0) {
@@ -1079,7 +1052,7 @@ public static partial class GameTemplateGenerator
             }
           }
           $hostDll = Join-Path $gameDir 'bin/Release/net11.0/__GAME_NAME__.Host.dll'
-          if (Test-Path $hostDll -PathType Leaf) {
+          if (Test-Path -LiteralPath $hostDll -PathType Leaf) {
             & dotnet $hostDll @args
             if ($LASTEXITCODE -eq 0) { Move-ToNewGame -ServerArgs $args }
             exit $LASTEXITCODE
@@ -1096,82 +1069,22 @@ public static partial class GameTemplateGenerator
           [Console]::Error.WriteLine("note: game host is not built; running '$command' on the engine")
         }
         $launcher = Join-Path $engineRoot 'atheriz.ps1'
-        if (-not (Test-Path $launcher -PathType Leaf)) {
+        if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) {
           [Console]::Error.WriteLine("error: engine launcher not found under '$engineRoot' (set ATHERIZ_ROOT to the engine checkout)")
           exit 1
         }
         & $launcher @args
-        if ($LASTEXITCODE -eq 0) { Move-ToNewGame -ServerArgs $args }
         exit $LASTEXITCODE
         """.Replace("__GAME_NAME__", gameName).Replace("__ATHERIZ_ENGINE_ROOT__", (engineRoot ?? "").Replace("'", "''")) + "\n";
-    // Per-game fish wrapper: same `atheriz new` folder-landing contract as
-    // Per-game fish wrapper: same `atheriz new` folder-landing contract as
-    // the sh/cmd/ps1 launchers, for fish shells (which cannot source bash).
-    // Identical in every game folder: it wraps the sibling atheriz.sh.
-    private static string FishWrapper() => """
-        # atheriz fish wrapper: `source ./atheriz.fish` once per session (or from
-        # ~/.config/fish/config.fish), then `atheriz new test` moves you into the
-        # created game. A plain `./atheriz.sh new` can never move your shell
-        # (child-process boundary); this function runs the launcher and cds into
-        # a freshly created game folder on success.
-        function atheriz
-            # Same contract as the engine wrapper: resolve the sibling
-            # launcher from this file's own directory so `cd`-ing away
-            # after sourcing keeps running this game's atheriz.sh.
-            set -l src (status filename 2>/dev/null)
-            set -l launcher ./atheriz.sh
-            if test -n "$src"
-                set -l here (dirname "$src" 2>/dev/null)
-                if test -n "$here" -a -f "$here/atheriz.sh"
-                    set launcher "$here/atheriz.sh"
-                end
-            end
-            $launcher $argv
-            set -l rc $status
-            if test $rc -eq 0 -a (count $argv) -ge 2 -a "$argv[1]" = new
-                set -l dir ""
-                set -l skip ""
-                set -l literal 0
-                for a in $argv[2..-1]
-                    if test "$skip" = value
-                        set skip ""
-                        continue
-                    end
-                    if test "$skip" = bool
-                        set skip ""
-                        if contains -- (string lower -- "$a") true false
-                            continue
-                        end
-                    end
-                    if test $literal -eq 0
-                        if contains -- "$a" --help -h '-?' /h '/?'
-                            return $rc
-                        end
-                        switch "$a"
-                            case --
-                                set literal 1
-                                continue
-                            case --port -p --host --telnet-port
-                                set skip value
-                                continue
-                            case --overwrite --force --foreground -f
-                                set skip bool
-                                continue
-                            case '-*'
-                                continue
-                        end
-                    end
-                    if test -z "$dir"
-                        set dir "$a"
-                    end
-                end
-                if test -n "$dir" -a -d "$dir"
-                    cd "$dir"
-                end
-            end
-            return $rc
-        end
-        """;
+    // Fish delegates to the sibling Bash launcher in both locations.
+    private static string FishWrapper()
+    {
+        using var script = typeof(GameTemplateGenerator).Assembly.GetManifestResourceStream("atheriz.fish")
+            ?? throw new InvalidOperationException("Missing fish launcher.");
+        using var reader = new StreamReader(script);
+        return reader.ReadToEnd();
+    }
+
     // Per-game builds: `dotnet build -c Release` the engine server first when
     // its dll is missing or older than the engine sources (a stale server
     // runs an older Atheriz.Core than the fresh plugin, and exact-version

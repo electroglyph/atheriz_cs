@@ -10,8 +10,8 @@ REM strip trailing backslash
 if "%SCRIPT_DIR:~-1%"=="\" set "SCRIPT_DIR=%SCRIPT_DIR:~0,-1%"
 set "PROJECT_ROOT=%SCRIPT_DIR%"
 set "SERVER_PROJ=%PROJECT_ROOT%\src\Atheriz.Server\Atheriz.Server.csproj"
-  set "SERVER_DLL_DEBUG=%PROJECT_ROOT%\src\Atheriz.Server\bin\Debug\net11.0\Atheriz.Server.dll"
-  set "SERVER_DLL_RELEASE=%PROJECT_ROOT%\src\Atheriz.Server\bin\Release\net11.0\Atheriz.Server.dll"
+set "SERVER_DLL_DEBUG=%PROJECT_ROOT%\src\Atheriz.Server\bin\Debug\net11.0\Atheriz.Server.dll"
+set "SERVER_DLL_RELEASE=%PROJECT_ROOT%\src\Atheriz.Server\bin\Release\net11.0\Atheriz.Server.dll"
 set "PUBLISH_DLL=%PROJECT_ROOT%\publish\Atheriz.Server.dll"
 
 where dotnet >nul 2>nul
@@ -20,44 +20,23 @@ if %errorlevel% neq 0 (
   exit /b 1
 )
 
-if not "%~1"=="" goto :has_args
-if exist "%SERVER_DLL_RELEASE%" goto :help_release
-if exist "%SERVER_DLL_DEBUG%" goto :help_debug
-if exist "%PUBLISH_DLL%" goto :help_publish
-dotnet run --project "%SERVER_PROJ%" -- --help
-exit /b %errorlevel%
-:help_release
-dotnet "%SERVER_DLL_RELEASE%" --help
-exit /b %errorlevel%
-:help_debug
-dotnet "%SERVER_DLL_DEBUG%" --help
-exit /b %errorlevel%
-:help_publish
-dotnet "%PUBLISH_DLL%" --help
-exit /b %errorlevel%
-:has_args
-
-REM Prefer DLL to preserve CWD (game folder)
-if exist "%SERVER_DLL_RELEASE%" goto :dispatch
-if exist "%SERVER_DLL_DEBUG%" goto :dispatch
-if exist "%PUBLISH_DLL%" goto :dispatch
-goto :no_dll
+set "SERVER_DLL=%SERVER_DLL_RELEASE%"
+if exist "%SERVER_DLL%" goto :dispatch
+if exist "%SERVER_DLL_DEBUG%" set "SERVER_DLL=%SERVER_DLL_DEBUG%"
+if exist "%SERVER_DLL%" goto :dispatch
+if exist "%PUBLISH_DLL%" set "SERVER_DLL=%PUBLISH_DLL%"
+if exist "%SERVER_DLL%" goto :dispatch
+dotnet build "%SERVER_PROJ%" -c Release --nologo
+if errorlevel 1 exit /b %errorlevel%
 
 :dispatch
-REM --- webclient staleness check (warnings only, never blocks startup) ---
-REM L1: webclient/src newer than staged server copy means run build.cmd
-REM L2: this game's staged copy (CWD) differs from server copy means run the server's deploy game verb
-REM Entry HTML files embed hashed asset names, so any rebuild changes them.
-REM (create never warns — they rebuild when stale instead, since
-REM scaffolding would otherwise bake stale assets into the new game.)
+if /i not "%~1"=="start" goto :run_dll
 set "WEBCLIENT_DIR=%PROJECT_ROOT%\webclient"
 set "WWWROOT=%PROJECT_ROOT%\src\Atheriz.Server\wwwroot"
 set "SRC_HASH_FILE=%WWWROOT%\.webclient-hash"
-set "DO_WEB_CHECK="
-if /i "%~1"=="start" set "DO_WEB_CHECK=game"
-if /i "%~1"=="create" set "DO_WEB_CHECK=src"
-if not defined DO_WEB_CHECK goto :run_dll
 if not exist "%WEBCLIENT_DIR%\src\" goto :web_l1_done
+if not exist "%SRC_HASH_FILE%" goto :web_l1_stale
+if not exist "%WWWROOT%\webclient\index.html" goto :web_l1_stale
 if not exist "%WWWROOT%\atheriz_draw\index.html" goto :web_l1_stale
 where node >nul 2>nul
 if errorlevel 1 goto :web_l1_done
@@ -74,26 +53,13 @@ if "%STORED_HASH%"=="%SRC_HASH%" goto :web_l1_done
 REM tolerate legacy hash files with trailing space (build.cmd used to echo one)
 if "%STORED_HASH%"=="%SRC_HASH% " goto :web_l1_done
 :web_l1_stale
-if "%DO_WEB_CHECK%"=="src" goto :web_rebuild
 echo WARNING: webclient sources are newer than the staged server copy. 1>&2
-echo   Rebuild with: %PROJECT_ROOT%\build.cmd 1>&2
-goto :web_l1_done
-:web_rebuild
-REM Scaffolding copies wwwroot into the new game folder: a stale stage
-REM would bake old assets into the game, so rebuild first instead of
-REM warning. A failed rebuild aborts rather than scaffolding stale.
-echo webclient sources are newer than the staged server copy -- rebuilding first... 1>&2
-call "%PROJECT_ROOT%\build.cmd"
-if errorlevel 1 exit /b 1
+echo   Rebuild with: "%PROJECT_ROOT%\build.cmd" 1>&2
 :web_l1_done
-if "%DO_WEB_CHECK%"=="src" goto :run_dll
 set "GAME_ASSETS_STALE=0"
 call :check_staged_entry "web\static\atheriz_draw\index.html" "%WWWROOT%\atheriz_draw\index.html" draw
 call :check_staged_entry "web\static\webclient\index.html" "%WWWROOT%\webclient\index.html" webclient
-if "%GAME_ASSETS_STALE%"=="1" (
-  REM First built DLL wins, same Release - Debug - publish order :dispatch runs.
-  if exist "%SERVER_DLL_RELEASE%" (echo   Refresh this game's copy with: dotnet "%SERVER_DLL_RELEASE%" deploy game --web-root "%CD%\web" 1>&2) else if exist "%SERVER_DLL_DEBUG%" (echo   Refresh this game's copy with: dotnet "%SERVER_DLL_DEBUG%" deploy game --web-root "%CD%\web" 1>&2) else if exist "%PUBLISH_DLL%" (echo   Refresh this game's copy with: dotnet "%PUBLISH_DLL%" deploy game --web-root "%CD%\web" 1>&2)
-)
+if "%GAME_ASSETS_STALE%"=="1" echo   Refresh this game's copy with: dotnet "%SERVER_DLL%" deploy game --web-root "%CD%\web" 1>&2
 goto :run_dll
 
 :check_staged_entry
@@ -112,115 +78,47 @@ if errorlevel 1 (
 exit /b 0
 
 :run_dll
-REM `new` lands the shell in the created game on success, so it runs as a
-REM child (never exec); every other verb continues below. Labels (not
-REM nested blocks) keep %errorlevel% expansion exact at execution time.
+if "%~1"=="" goto :help
 if /i "%~1"=="new" goto :run_new
-if exist "%SERVER_DLL_RELEASE%" goto :run_dll_release
-if exist "%SERVER_DLL_DEBUG%" goto :run_dll_debug
-if exist "%PUBLISH_DLL%" goto :run_dll_publish
-goto :no_dll
-:run_dll_release
-dotnet "%SERVER_DLL_RELEASE%" %*
-set "ATHERIZ_RC=%errorlevel%"
-if "%ATHERIZ_RC%"=="0" call :cd_after_new %*
-exit /b %ATHERIZ_RC%
-:run_dll_debug
-dotnet "%SERVER_DLL_DEBUG%" %*
-set "ATHERIZ_RC=%errorlevel%"
-if "%ATHERIZ_RC%"=="0" call :cd_after_new %*
-exit /b %ATHERIZ_RC%
-:run_dll_publish
-dotnet "%PUBLISH_DLL%" %*
-set "ATHERIZ_RC=%errorlevel%"
-if "%ATHERIZ_RC%"=="0" call :cd_after_new %*
-exit /b %ATHERIZ_RC%
-
-:no_dll
-echo note: no built Atheriz.Server.dll found — building via dotnet run --project (will be slower) 1>&2
-echo hint: run build.cmd to pre-build webclient + engine 1>&2
-dotnet run --project "%SERVER_PROJ%" -- %*
-set "ATHERIZ_RC=%errorlevel%"
-if "%ATHERIZ_RC%"=="0" call :cd_after_new %*
-exit /b %ATHERIZ_RC%
-
+dotnet "%SERVER_DLL%" %*
+exit /b %errorlevel%
+:help
+dotnet "%SERVER_DLL%" --help
+exit /b %errorlevel%
 :run_new
-REM Child-run `new` (never exec): DLL when built, dotnet-run otherwise,
-REM then cd into the created game on success.
-set "ATHERIZ_RC=0"
-if exist "%SERVER_DLL_RELEASE%" goto :run_new_dll
-if exist "%SERVER_DLL_DEBUG%" goto :run_new_debug
-if exist "%PUBLISH_DLL%" goto :run_new_publish
-goto :run_new_project
-:run_new_dll
-dotnet "%SERVER_DLL_RELEASE%" %*
-if errorlevel 1 set "ATHERIZ_RC=1"
-goto :after_new_run
-:run_new_debug
-dotnet "%SERVER_DLL_DEBUG%" %*
-if errorlevel 1 set "ATHERIZ_RC=1"
-goto :after_new_run
-:run_new_publish
-dotnet "%PUBLISH_DLL%" %*
-if errorlevel 1 set "ATHERIZ_RC=1"
-goto :after_new_run
-:run_new_project
-echo note: no built Atheriz.Server.dll found — building via dotnet run --project (will be slower) 1>&2
-echo hint: run build.cmd to pre-build webclient + engine 1>&2
-dotnet run --project "%SERVER_PROJ%" -- %*
-if errorlevel 1 set "ATHERIZ_RC=1"
-goto :after_new_run
-:after_new_run
-if "%ATHERIZ_RC%"=="0" call :cd_after_new %*
-exit /b %ATHERIZ_RC%
-
-:cd_after_new
-REM Only `new` moves the shell; every other verb returns immediately.
-REM Finds the folder (first bare token after the verb, skipping flags and
-REM flag values) and cds there on success. Batch files run by the
-REM interactive interpreter share it, so cd persists for the normal
-REM `atheriz new <folder>` use. (A `cmd /c` child still cannot move its
-REM parent; nothing can fix that.)
-if /i not "%~1"=="new" exit /b 0
+dotnet "%SERVER_DLL%" %*
+if not "%errorlevel%"=="0" exit /b %errorlevel%
+REM Walk the original arguments once. ENDLOCAL also restores the caller's directory.
 set "CD_DIR="
-set "CD_SKIP="
-set "CD_GOT_VERB="
-for %%A in (%*) do call :cd_pick "%%~A"
-set "CD_GOT_VERB="
-set "CD_SKIP="
-set "CD_T="
+set "CD_LITERAL="
+:cd_after_new
+shift
+if "%~1"=="" goto :cd_done
+if defined CD_LITERAL goto :cd_folder
+if /i "%~1"=="--help" exit /b 0
+if /i "%~1"=="-h" exit /b 0
+if /i "%~1"=="-?" exit /b 0
+if /i "%~1"=="/h" exit /b 0
+if /i "%~1"=="/?" exit /b 0
+if "%~1"=="--" goto :cd_literal_args
+for %%F in (--port -p --host --telnet-port) do if "%~1"=="%%F" goto :cd_value
+for %%F in (--overwrite --force --foreground -f) do if "%~1"=="%%F" goto :cd_bool
+set "CD_T=%~1"
+if "%CD_T:~0,1%"=="-" goto :cd_after_new
+:cd_folder
+if not defined CD_DIR set "CD_DIR=%~1"
+goto :cd_after_new
+:cd_literal_args
+set "CD_LITERAL=1"
+goto :cd_after_new
+:cd_bool
+if /i "%~2"=="true" goto :cd_value
+if /i not "%~2"=="false" goto :cd_after_new
+:cd_value
+shift
+goto :cd_after_new
+:cd_done
 if not defined CD_DIR exit /b 0
 if not exist "%CD_DIR%\" exit /b 0
-cd /d "%CD_DIR%"
-set "CD_DIR="
-exit /b 0
-:cd_pick
-if not defined CD_GOT_VERB (
-  set "CD_GOT_VERB=1"
-  exit /b 0
-)
-if defined CD_SKIP (
-  set "CD_SKIP="
-  exit /b 0
-)
-if defined CD_DIR exit /b 0
-if "%~1"=="--port" (
-  set "CD_SKIP=1"
-  exit /b 0
-)
-if "%~1"=="-p" (
-  set "CD_SKIP=1"
-  exit /b 0
-)
-if "%~1"=="--host" (
-  set "CD_SKIP=1"
-  exit /b 0
-)
-if "%~1"=="--telnet-port" (
-  set "CD_SKIP=1"
-  exit /b 0
-)
-set "CD_T=%~1"
-if "%CD_T:~0,1%"=="-" exit /b 0
-set "CD_DIR=%~1"
+endlocal & cd /d "%CD_DIR%"
 exit /b 0

@@ -45,7 +45,8 @@ function atheriz --inherit-variable atheriz_launcher
             end
         end
         if test -n "$dir" -a -d "$dir"
-            cd "$dir"
+            set -l CDPATH .
+            builtin cd -- "$dir"
         end
     end
     return $rc
