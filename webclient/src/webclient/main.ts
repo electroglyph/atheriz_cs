@@ -50,7 +50,7 @@ const terminalOptions = {
 };
 
 const left = new Terminal(terminalOptions);
-const right = new Terminal({ ...terminalOptions, cursorBlink: false, cursorStyle: 'bar', screenReaderMode: screenReaderEnabled, fontFamily: mapFontFamily });
+const right = new Terminal({ ...terminalOptions, cursorBlink: false, cursorStyle: 'bar', screenReaderMode: screenReaderEnabled, fontFamily: mapFontFamily() });
 const leftFit = new FitAddon();
 const rightFit = new FitAddon();
 let mapEnabled = false;
@@ -409,10 +409,16 @@ function installResizeHandlers(): void {
     });
 }
 
+function fitMap(): void {
+    const family = mapFontFamily((mapPayload ?? disconnectedMap)?.area);
+    if (right.options.fontFamily !== family) right.options.fontFamily = family;
+    rightFit.fit();
+}
+
 function fitAndReportSize(): void {
     try {
         leftFit.fit();
-        if (!elements.rightTerminal.hidden) rightFit.fit();
+        if (!elements.rightTerminal.hidden) fitMap();
     } catch {
         return;
     }
@@ -503,7 +509,8 @@ function handleMessage(message: WireMessage): void {
                 }
                 break;
             }
-            renderMap();
+            if (right.options.fontFamily !== mapFontFamily(mapPayload.area)) fitAndReportSize();
+            else renderMap();
             break;
         }
         case 'legend':
@@ -517,7 +524,8 @@ function handleMessage(message: WireMessage): void {
                 } else {
                     mapPayload.legend = asLegend(legendData);
                 }
-                renderMap();
+                if (right.options.fontFamily !== mapFontFamily(mapPayload.area)) fitAndReportSize();
+                else renderMap();
             }
             break;
         case 'pos':

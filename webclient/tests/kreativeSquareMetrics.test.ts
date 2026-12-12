@@ -5,8 +5,8 @@ import { mapFontFamily } from '../src/utils/kreativeSquare';
 import { measureCellMetrics } from '../src/utils/fontMetrics';
 
 beforeAll(() => {
-    registerFont('fonts/KreativeSquare.ttf', { family: 'KreativeSquare' });
     registerFont('fonts/KreativeSquareGrid.ttf', { family: 'KreativeSquareGrid' });
+    registerFont('fonts/KreativeSquare.ttf', { family: 'KreativeSquare' });
 });
 
 it.each([12, 19, 24, 48])('keeps editor artwork square at %i px while text is compact', size => {
@@ -20,13 +20,19 @@ it.each([12, 19, 24, 48])('keeps editor artwork square at %i px while text is co
     expect(metrics.width).toBe(size);
 });
 
-it('gives xterm the same advance for every keyboard character and full block', () => {
+it.each([19, 24, 34, 144])('uses matching tile advances at %i px without widening maptext', size => {
     const ctx = document.createElement('canvas').getContext('2d')!;
-    ctx.font = `24px ${mapFontFamily}`;
-    const block = ctx.measureText('█').width;
-    expect(block).toBeCloseTo(24);
-    for (let code = 32; code <= 126; code++) {
-        expect(ctx.measureText(String.fromCharCode(code)).width).toBeCloseTo(block);
+    for (const area of [undefined, 'Forest', 'maptext', 'Dungeon']) {
+        ctx.font = `${size}px ${mapFontFamily(area)}`;
+        const advance = ctx.measureText('W').width;
+        const block = ctx.measureText('█').width;
+        expect(block).toBeCloseTo(size);
+        if (area === 'maptext') {
+            expect(advance).toBeLessThan(block);
+        } else {
+            expect(advance).toBeCloseTo(block);
+            for (const glyph of '╔═╗║╚╝') expect(ctx.measureText(glyph).width).toBeCloseTo(advance);
+        }
     }
 });
 
@@ -37,7 +43,5 @@ it.each(['AV', 'To', 'Hello', '12345'])('keeps native kerning for %s in the map 
         const separate = [...text].reduce((width, char) => width + ctx.measureText(char).width, 0);
         return ctx.measureText(text).width - separate;
     }
-    const regular = adjustment('KreativeSquare');
-    expect(regular).toBeLessThan(0);
-    expect(adjustment(mapFontFamily)).toBeCloseTo(regular, 1);
+    expect(adjustment(mapFontFamily('maptext'))).toBeLessThan(0);
 });

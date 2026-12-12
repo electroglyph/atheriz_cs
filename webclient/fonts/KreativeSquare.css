@@ -5,7 +5,7 @@
 	font-style: normal;
 }
 
-/* xterm measures W for its entire grid. Only ASCII needs square advances. */
+/* Terrain uses square ASCII advances. All artwork comes from the main face. */
 @font-face {
 	font-family: 'KreativeSquareGrid';
 	src: url('KreativeSquareGrid.ttf') format('truetype');

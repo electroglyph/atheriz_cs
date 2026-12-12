@@ -1,7 +1,10 @@
 import fontUrl from '../../fonts/KreativeSquare.ttf?url';
 
-// The terminal uses W for both cell sizing and glyph rasterization.
-export const mapFontFamily = 'KreativeSquareGrid, KreativeSquare';
+// The tile renderer needs a square W and zero extra letter spacing to join
+// edges. Only terrain uses the square ASCII face.
+export function mapFontFamily(area?: string): string {
+    return area === 'maptext' ? 'KreativeSquare' : 'KreativeSquareGrid, KreativeSquare';
+}
 
 export function isKreativeSquare(family: string): boolean {
     return /^(?:KreativeSquare|"KreativeSquare"|'KreativeSquare')(?:\s*,|$)/i.test(family.trim());
