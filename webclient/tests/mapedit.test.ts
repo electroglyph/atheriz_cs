@@ -1077,6 +1077,15 @@ describe('map_edit chunking (server 64KB cap)', () => {
         return [i % 300, Math.floor(i / 300), '', [204, 204, 204], [0, 0, 0], []];
     }
 
+    it('budgets multibyte terrain by its encoded size', () => {
+        const ops = Array.from({ length: 2000 }, (_, x) => [x, 0, '林', [1,2,3], [0,0,0], []]);
+        const chunks = chunkEditOps(ops);
+        expect(chunks.flat()).toEqual(ops);
+        for (const chunk of chunks) {
+            expect(new TextEncoder().encode(JSON.stringify(chunk)).length).toBeLessThanOrEqual(MAP_EDIT_CHUNK_BUDGET_BYTES);
+        }
+    });
+
     it('packs ops under budget preserving order', () => {
         const ops = Array.from({ length: 3000 }, (_, i) => deletionCell(i));
         const chunks = chunkEditOps(ops as never[]);

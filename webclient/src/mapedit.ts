@@ -120,6 +120,9 @@ const SYNC_DELAY_MS = 200;
  * queued edit item is already wire-safe.
  */
 export const MAP_EDIT_CHUNK_BUDGET_BYTES = 48_000;
+const MAX_EDIT_FRAME_BYTES = 65_536;
+const encoder = new TextEncoder();
+const jsonBytes = (value: unknown) => encoder.encode(JSON.stringify(value)).length;
 
 /**
  * Pure packer: split edit ops into sequential chunks whose JSON stays
@@ -132,7 +135,7 @@ export function chunkEditOps(ops: MapEditOp[]): MapEditOp[][] {
     let current: MapEditOp[] = [];
     let currentBytes = 2; // JSON "[]"
     for (const op of ops) {
-        const opBytes = JSON.stringify(op).length + 1; // + comma separator
+        const opBytes = jsonBytes(op) + 1; // + comma separator
         if (current.length > 0 && currentBytes + opBytes > MAP_EDIT_CHUNK_BUDGET_BYTES) {
             chunks.push(current);
             current = [];
@@ -512,13 +515,24 @@ export class MapEditSession {
     private saveItems(settings?: EditorSettings, snapshot?: DeferredSave['cells']): QueueItem[] {
         const roomMoves = this.pendingMoves();
         const moves = roomMoves.map((m) => ['room', m.fromX, m.fromY, m.toX, m.toY] as MapEditOp);
+        const overhead = jsonBytes(['map_edit', [this.key, this.seq, [], settings], {}]);
+        const budget = Math.min(MAP_EDIT_CHUNK_BUDGET_BYTES, MAX_EDIT_FRAME_BYTES - overhead);
+        const moveBytes = jsonBytes(moves);
+        if (moveBytes > MAX_EDIT_FRAME_BYTES - overhead) {
+            this.listener?.({ type: 'error', message: 'Room moves and settings are too large to save together. Move fewer rooms at a time.' });
+            return [];
+        }
         const cells = this.computeDiff(snapshot);
         if (cells.length === 0 && moves.length === 0 && settings === undefined) {
             this.listener?.({ type: 'error', message: 'Nothing to save.' });
             return [];
         }
         const chunks = chunkEditOps(cells);
-        if (!chunks.length) chunks.push([]);
+        // Room moves must remain atomic for swaps and overlapping shifts.
+        // Give them a separate final frame if the last tile chunk is full.
+        if (!chunks.length || jsonBytes(chunks[chunks.length - 1]) + moveBytes > budget) {
+            chunks.push([]);
+        }
         chunks[chunks.length - 1].push(...moves);
         return chunks.map((chunk, i) => i === chunks.length - 1
             ? { kind: 'edit', cells: chunk, isSave: true, settings, roomMoves }
@@ -768,6 +782,25 @@ export class MapEditSession {
                 this.key, seq, (overlap ? item.clientMoves : folded).map(wire),
                 (overlap ? pending : context).map(wire),
             ];
+            // The save adds a room tag per move. A shift can fit the
+            // validation frame and still be impossible to commit atomically.
+            const operations = [...context, ...folded]
+                .filter(m => m.fromX !== m.toX || m.fromY !== m.toY)
+                .map(m => ['room', ...wire(m)]);
+            if (jsonBytes(['map_validate_moves', args, {}]) > MAX_EDIT_FRAME_BYTES ||
+                jsonBytes(['map_edit', [this.key, seq + 1, operations], {}]) > MAX_EDIT_FRAME_BYTES) {
+                // MoveTool paints after its callback. Roll back once that
+                // paint has finished, before accepting the next interaction.
+                queueMicrotask(() => {
+                    if (this.stopped || this.inFlight?.item !== item) return;
+                    this.inFlight = null;
+                    this.dropDependentMoves(item.clientMoves);
+                    this.rollback('moves_dropped', item.clientMoves);
+                    this.listener?.({ type: 'error', message: 'Too many room moves for one save. Move and save smaller groups.' });
+                    this.flush();
+                });
+                return true;
+            }
             return this.conn.send('map_validate_moves', args);
         } else if (item.kind === 'legend') {
             return this.conn.send('map_edit_legend', [this.key, seq, item.legend.map((e) => {

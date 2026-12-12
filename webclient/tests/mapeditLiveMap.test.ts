@@ -211,6 +211,49 @@ describe('successive room drags', () => {
         session.dispose();
     });
 
+    it('keeps a large room shift atomic without overflowing the terrain frame', () => {
+        const canvas = new CanvasState(40, 36, false);
+        const rooms = Array.from({ length: 1200 }, (_, i) => ({ x: i % 40, y: Math.floor(i / 40), exits: [] }));
+        const holder = makeHolder();
+        const session = new MapEditSession('K0', canvas, { originX: 0, originY: 0, rooms }, holder.createSocket);
+        const socket = holder.socket;
+        socket.open();
+        ack(socket, 0, 'K1');
+        session.validateRoomMoves(shiftAll({ rooms }, 1, 0));
+        feed(socket, '["moves_ok",[1,"K2"],{}]');
+        for (const { x, y } of rooms) canvas.setCell(x, y, { char: '林', fg: [120, 120, 120], bg: [0, 0, 0] });
+        session.saveToServer();
+        for (let i = 2; i < socket.sent.length; i++) ack(socket, i, 'K' + (i + 1));
+        const frames = socket.sent.slice(2);
+        expect(JSON.parse(frames.at(-1)!)[1][2].filter(op => op[0] === 'room')).toHaveLength(rooms.length);
+        for (const frame of frames) expect(new TextEncoder().encode(frame).length).toBeLessThanOrEqual(65536);
+        session.dispose();
+    });
+
+    it.each([3400, 6000])('rejects a shift of %i rooms locally if its atomic request cannot fit', async count => {
+        const canvas = new CanvasState(100, 60, false);
+        const rooms = Array.from({ length: count }, (_, i) => ({ x: i % 100, y: Math.floor(i / 100), exits: [] }));
+        const holder = makeHolder();
+        const session = new MapEditSession('K0', canvas, { originX: 0, originY: 0, rooms }, holder.createSocket);
+        const socket = holder.socket;
+        socket.open();
+        ack(socket, 0, 'K1');
+        const events: string[] = [];
+        session.onEvent(event => events.push(event.type));
+        session.validateRoomMoves(shiftAll({ rooms }, 1, 0));
+        await Promise.resolve();
+        if (socket.sent.length > 1) {
+            feed(socket, '["moves_ok",[1,"K2"],{}]');
+            session.saveToServer();
+        }
+        expect(Math.max(...socket.sent.map(frame => new TextEncoder().encode(frame).length))).toBeLessThanOrEqual(65536);
+        expect(events).toContain('moves_dropped');
+        expect(events).toContain('error');
+        session.saveRoom(0, 0, 'Gate', null);
+        expect(JSON.parse(socket.sent.at(-1)!)[0]).toBe('map_edit_room');
+        session.dispose();
+    });
+
     it('keeps the first drag when a second drag is rejected', () => {
         const { session, socket, drag, ops } = start();
         drag(3, 4);
