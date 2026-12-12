@@ -1,5 +1,4 @@
 using Atheriz.Core.Plugins;
-using Atheriz.Server.Hosting;
 
 namespace Atheriz.Server.Cli;
 
@@ -46,7 +45,7 @@ public static class NewHandler
         try { Directory.SetCurrentDirectory(folderAbs); } catch (Exception ex) { Console.Error.WriteLine($"Failed to change directory: {ex.Message}"); return 1; }
         StopHandler.InvalidateEffectiveSettings();
         Console.WriteLine("Starting server...");
-        return await ServerHost.RunForegroundAsync(port, host, telnetPort).ConfigureAwait(false);
+        return await Gateway.GatewayHost.RunAsync(port, host, telnetPort).ConfigureAwait(false);
     }
 
     private static async Task<int> StartGeneratedGameAsync(

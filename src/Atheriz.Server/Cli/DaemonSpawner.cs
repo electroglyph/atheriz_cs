@@ -83,7 +83,7 @@ public static class DaemonSpawner
     public static bool IsSafeHost(string? host)
         => host is null || IPAddress.TryParse(host, out _);
 
-    public static async Task<int> SpawnStart(string gameFolderAbs, int? port, string? host, int? telnetPort, string? gameHostDll = null, bool gateway = false)
+    public static async Task<int> SpawnStart(string gameFolderAbs, int? port, string? host, int? telnetPort, string? gameHostDll = null, bool gateway = true)
     {
         ArgumentException.ThrowIfNullOrEmpty(gameFolderAbs);
         if (!IsSafeHost(host)) { Console.Error.WriteLine($"Invalid --host value: {host}"); return 2; }
@@ -118,7 +118,7 @@ public static class DaemonSpawner
         if (dllArg is not null) psi.ArgumentList.Add(dllArg);
         psi.ArgumentList.Add("start");
         psi.ArgumentList.Add("--foreground");
-        if (gateway) psi.ArgumentList.Add("--gateway");
+        if (!gateway) { psi.ArgumentList.Add("--gateway"); psi.ArgumentList.Add("false"); }
         if (port is not null) { psi.ArgumentList.Add("--port"); psi.ArgumentList.Add(port.Value.ToString()); }
         if (host is not null) { psi.ArgumentList.Add("--host"); psi.ArgumentList.Add(host); }
         if (telnetPort is not null) { psi.ArgumentList.Add("--telnet-port"); psi.ArgumentList.Add(telnetPort.Value.ToString()); }

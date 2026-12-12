@@ -76,7 +76,7 @@ That creates `MyGame.csproj` (+ `.Host.csproj`/`HostProgram.cs` typed host), `Ga
 
 `new` seeds a world and starts the server in the background by default. Connect at `http://localhost:9999/` or use telnet on port `4444`. To run the same game in the foreground later, stop it first and run `./atheriz.sh start --foreground`.
 
-To keep WebSocket and Telnet clients connected through planned engine restarts, stop the game once and run `./atheriz.sh start --gateway` (Windows `atheriz.cmd start --gateway`). Use `restart` normally after that. See [gateway operation and limits](docs/07-server-lifecycle-cli.md#gateway-mode).
+Games start in gateway mode by default. Use `reload` or `restart` to rebuild changed server and game code while WebSocket and Telnet clients stay connected. For direct hosting, use `start --gateway false`. In that mode, `reload` updates plugins in place and `restart` replaces the direct server, disconnecting clients. See [gateway operation and limits](docs/07-server-lifecycle-cli.md#gateway-mode).
 
 For a non-interactive `new` (scripts, CI), pass the superuser credentials via the environment instead of the prompts:
 
@@ -108,7 +108,7 @@ Game folders also get their own `build.sh` / `build.cmd`. From inside the game f
 # Windows: build.cmd [--no-web] [--web] [--reload]
 ```
 
-Reload applies compatible game code and can rebuild and redeploy stale webclient assets while players stay connected. Restart to run a rebuilt engine or host. A failed game build leaves the current game running. The web step is equivalent to running this from the repo root:
+Both commands also check for stale webclient assets. Stop and start the game to update the gateway itself or change listening ports. A failed game build leaves the current game running. The web step is equivalent to running this from the repo root:
 
 ```bash
 dotnet src/Atheriz.Server/bin/Release/net11.0/Atheriz.Server.dll deploy game --web-root "/tmp/MyGame/web"

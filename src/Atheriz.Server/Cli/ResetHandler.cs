@@ -1,6 +1,5 @@
 using System.Net.NetworkInformation;
 using Atheriz.Core.Plugins;
-using Atheriz.Server.Hosting;
 
 namespace Atheriz.Server.Cli;
 
@@ -302,6 +301,6 @@ public static class ResetHandler
 
         if (!foreground) return await DaemonSpawner.SpawnStart(Directory.GetCurrentDirectory(), portOverride, null, telnetOverride).ConfigureAwait(false);
         Console.WriteLine("Starting server...");
-        return await ServerHost.RunForegroundAsync(port, null, telnetOverride, bootstrap).ConfigureAwait(false);
+        return await Gateway.GatewayHost.RunAsync(port, null, telnetOverride).ConfigureAwait(false);
     }
 }

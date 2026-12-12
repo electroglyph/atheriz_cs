@@ -31,11 +31,27 @@ public class GameHostLauncherTests
         Assert.EndsWith("hostgame.Host.dll start", log[1], StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("restart")]
+    [InlineData("reload")]
+    public async Task Launcher_LeavesBuildToRunningGateway(string command)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+
+        var log = await RunLauncher(command, gateway: true);
+        Assert.EndsWith($"hostgame.Host.dll {command}", Assert.Single(log), StringComparison.Ordinal);
+    }
+
     [SupportedOSPlatform("linux")]
-    private static async Task<string[]> RunLauncher(string command)
+    private static async Task<string[]> RunLauncher(string command, bool gateway = false)
     {
         var root = Path.Combine(Path.GetTempPath(), "atheriz_host_launcher_" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
+        if (gateway)
+        {
+            Directory.CreateDirectory(Path.Combine(root, "save"));
+            File.WriteAllText(Path.Combine(root, "save", "gateway.pid"), Environment.ProcessId.ToString());
+        }
         var outputDirectory = Path.Combine(root, "bin", "Release", "net11.0");
         Directory.CreateDirectory(outputDirectory);
         File.WriteAllText(Path.Combine(root, "hostgame.Host.csproj"), "<Project />");

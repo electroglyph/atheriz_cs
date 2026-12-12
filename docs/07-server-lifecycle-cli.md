@@ -115,23 +115,24 @@ Two refusal cases protect you from shooting the wrong process:
 
 ### Gateway mode
 
-Use this opt-in mode for planned engine updates. Inside a generated game folder, switch a running game over once.
+New games and normal starts use the gateway by default. To switch a running direct server to gateway mode, run these commands inside the game folder.
 
 ```bash
 ./atheriz.sh stop
-./atheriz.sh start --gateway
-./atheriz.sh restart
+./atheriz.sh start
 ```
 
-On Windows use `atheriz.cmd` with the same arguments. Add `--foreground` to the start command to keep the gateway in the terminal. Use the same game folder and save path for lifecycle commands. The mode lasts until `stop`. Start again with `--gateway` to keep it enabled.
+On Windows use `atheriz.cmd` with the same arguments. Add `--foreground` to the start command to keep the gateway in the terminal. Use the same game folder and save path for lifecycle commands.
 
-The gateway holds the public WebSocket and Telnet connections while the game process changes. The CLI and superuser `restart` command both prepare a replacement while play continues. Existing players can type during the brief save and load pause. Each connection has a bounded queue. A client exceeding the queue budget can be disconnected. New logins and game HTTP requests must wait for readiness. Browser dashboard sessions and open log streams may need to reconnect.
+The gateway holds the public WebSocket and Telnet connections while the game process changes. Run either `reload` or `restart` from the CLI or as a superuser in the game. Both commands rebuild changed server and game code while play continues, then checkpoint the world and switch to a new game process. Existing players can type during the brief save and load pause. Each connection has a bounded queue. A client exceeding the queue budget can be disconnected. New logins and game HTTP requests must wait for readiness. Browser dashboard sessions and open log streams may need to reconnect.
 
 Saved characters retain their room, account, terminal and map settings. Finish any active prompts, guest sessions and nested puppets first. If a restart is declined, finish the blocking interaction and retry. A build or checkpoint failure leaves the current game running. A worker crash or failure after the old worker exits ends continuity. Check `save/server.log`, fix the reported problem, then stop and start the gateway again.
 
-Use `reload` for compatible game plugins. Use a full stop and start for gateway, certificate, port, bind address or incompatible protocol updates. With HTTP enabled, `/health` reports gateway liveness and `/ready` returns 503 during handoff. Telnet-only mode uses local CLI control without opening an HTTP listener. Custom game protocols have no connection continuity guarantee.
+Use a full stop and start for gateway, certificate, port, bind address or incompatible protocol updates. With HTTP enabled, `/health` reports gateway liveness and `/ready` returns 503 during handoff. Telnet-only mode uses local CLI control without opening an HTTP listener. Custom game protocols have no connection continuity guarantee.
 
 ### Direct hosting
+
+Use `start --gateway false` to launch a single process. In this mode, `reload` applies compatible game plugins in place. A `restart` replaces the server process and keeps direct hosting enabled. To switch to gateway mode, use `stop` followed by `start`.
 
 ```bash
 cd mygame
@@ -149,6 +150,10 @@ The in-game `restart` verb (superuser) runs the same build-first pass, then chec
 cd mygame
 ./atheriz.sh reload
 ```
+
+In [gateway mode](#gateway-mode), the default, this performs the same hot reload as `restart`. Each handoff requires a checkpoint even when `AutosaveOnReload` is off.
+
+### Direct hosting reload
 
 The CLI sends an authenticated request to `/_internal/hot_reload`. The server rebuilds and applies changed game libraries using the same path as the in-game superuser command. If the compiler fails, players continue using the previous code. After 60 seconds the route reports a timeout while work continues in the background. Check `save/server.log` for completion.
 
@@ -313,7 +318,7 @@ echo "exit=$?"
 
 Expected: nonzero exit, a message naming the token rejection, and the server still running. Fix the token (delete `secret/admin.token` only while stopped, then start to regenerate — see [Hosting and configuration](08-hosting-configuration.md)), never escalate to a manual kill while the server is healthy.
 
-## 5.1 Reload transcripts
+## 5.1 Direct hosting reload transcripts
 
 Happy path after editing game code:
 

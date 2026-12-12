@@ -25,7 +25,9 @@ internal static class GatewayHost
             using var reader = new StreamReader(client, leaveOpen: true);
             await writer.WriteLineAsync(command);
             var result = await reader.ReadLineAsync(deadline.Token);
-            Console.WriteLine(result);
+            Console.WriteLine(command == "stop" && result == "ok"
+                ? "Graceful shutdown request accepted; the server will stop itself."
+                : result);
             if (result != "ok") return 1;
             if (command == "stop")
             {
@@ -155,12 +157,14 @@ internal static class GatewayHost
                 app.MapGet("/ready", () => gateway.Ready
                     ? Results.Json(new { status = "ok", server = settings.ServerName })
                     : Results.Json(new { status = "starting", server = settings.ServerName }, statusCode: 503));
-                app.MapPost("/_internal/restart", async (HttpContext ctx) =>
+                async Task<AdminResult> ReloadAsync(HttpContext ctx)
                 {
                     if (AdminRoutes.IsBodyTooLarge(ctx)) return new AdminResult("error", "Request body too large.");
                     string? error = await gateway.RestartAsync();
                     return new AdminResult(error is null ? "ok" : "error", error);
-                }).RequireAuthorization(AdminAuthServices.Policy);
+                }
+                app.MapPost("/_internal/restart", (Delegate)ReloadAsync).RequireAuthorization(AdminAuthServices.Policy);
+                app.MapPost("/_internal/hot_reload", (Delegate)ReloadAsync).RequireAuthorization(AdminAuthServices.Policy);
                 app.MapPost("/_internal/shutdown", (HttpContext ctx) =>
                 {
                     if (AdminRoutes.IsBodyTooLarge(ctx)) return new AdminResult("error", "Request body too large.");

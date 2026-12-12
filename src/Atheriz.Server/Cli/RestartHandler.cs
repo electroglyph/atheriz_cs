@@ -1,12 +1,10 @@
 using Atheriz.Core.Plugins;
-using Atheriz.Server.Hosting;
 
 namespace Atheriz.Server.Cli;
 
 public static class RestartHandler
 {
-    // Stop the old server, then run the replacement in this process.
-    // Returns the process exit code.
+    // A running gateway handles its own worker swap. Direct servers restart in direct mode.
     public static async Task<int> RestartAsync(
         int? port,
         string? host,
@@ -30,6 +28,9 @@ public static class RestartHandler
         }
         Console.WriteLine(build.Summary);
         var sw = Stopwatch.StartNew();
+        // Capture the mode before shutdown removes the PID file. With no
+        // running server, restart uses the same default as start.
+        bool direct = Infrastructure.PidFile.IsLiveClaim(Path.Combine(buildSettings.SavePath, "server.pid"), out _);
         var stop = stopAsync ?? (port => StopHandler.StopDetailedAsync(port));
         var stopResult = await stop(port).ConfigureAwait(false);
         if (stopResult.AuthRejected)
@@ -92,8 +93,11 @@ public static class RestartHandler
         }
 
         Console.WriteLine($"Restart took {sw.Elapsed.TotalMilliseconds:F2}ms");
-        if (!foreground) return await DaemonSpawner.SpawnStart(Directory.GetCurrentDirectory(), port, host, telnetPort).ConfigureAwait(false);
-        return await ServerHost.RunForegroundAsync(port, host, telnetPort, bootstrap).ConfigureAwait(false);
+        if (!foreground)
+            return await DaemonSpawner.SpawnStart(Directory.GetCurrentDirectory(), port, host, telnetPort, gateway: !direct).ConfigureAwait(false);
+        if (direct)
+            return await Hosting.ServerHost.RunForegroundAsync(port, host, telnetPort, bootstrap).ConfigureAwait(false);
+        return await Gateway.GatewayHost.RunAsync(port, host, telnetPort).ConfigureAwait(false);
     }
 
     // Bounded quiet poll for a port to reach a state: same socket-probe

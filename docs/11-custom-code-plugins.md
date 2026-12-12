@@ -11,6 +11,10 @@ executable host (`<Game>.Host.csproj`, `HostProgram.cs`). The typed host passes 
 
 Edit your game library and run the superuser command `reload` or the CLI command `./atheriz.sh reload`. Both run the same build and load operation. Players can try the changed commands immediately on their existing connections.
 
+In the default [gateway mode](07-server-lifecycle-cli.md#gateway-mode), `restart` and `reload` rebuild changed server and game code, checkpoint the world and start a replacement game process. Persist any state you need after reload through the normal save path.
+
+### In-process reload with `start --gateway false`
+
 The server checks engine and game builds, loads changed compatible libraries, and transfers live objects and existing command registrations. It also checks and deploys stale webclient assets when the checkout and tooling are available. It compares module IDs to recognize code already loaded. Compilation errors leave the running game available. The CLI route waits up to 60 seconds before reporting that work continues in the background. Check `save/server.log` for the outcome.
 
 Use `IMigrateFrom<T>` on a game object when changing the shape of its live state requires an explicit conversion. Choose a shared engine base such as `GameObject` or `Node` for `T`, and provide a public parameterless constructor. Ordinary reloads copy matching instance fields without running a constructor. Added fields start with their CLR defaults. Game object IDs and player sessions survive reload. World seeding runs through `new` or `reset`. Restart to apply changes to the engine, the executable host, registrations in `HostProgram.cs`, ports, and settings.

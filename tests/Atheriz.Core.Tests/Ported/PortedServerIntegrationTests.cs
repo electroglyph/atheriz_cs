@@ -118,8 +118,54 @@ public class PortedServerIntegrationTests
         }
     }
 
-    [Fact(Timeout = 150000)]
-    public async Task GatewayRestartKeepsLiveSocketsAndRestoresMovement()
+    [Fact(Timeout = 120000)]
+    public async Task DirectHostingReloadsInPlaceAndRestartsWithoutAGateway()
+    {
+        string dll = typeof(Atheriz.Server.Cli.AtherizCli).Assembly.Location;
+        var game = Directory.CreateTempSubdirectory("atheriz-direct-").FullName;
+        int port = FindFreePortInt();
+        Dictionary<string, string> env = new()
+        {
+            ["Atheriz__WebserverPort"] = port.ToString(),
+            ["Atheriz__WebserverInterface"] = "127.0.0.1",
+            ["Atheriz__TelnetEnabled"] = "false",
+            ["Atheriz__SavePath"] = Path.Combine(game, "save"),
+            ["Atheriz__SecretPath"] = Path.Combine(game, "secret"),
+            ["ATHERIZ_ROOT"] = game
+        };
+        var salt = Globals.SaltProvider.CurrentSaltForTests;
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(game, "GameSettings.cs"), "public static class GameSettings { }");
+            InitialSetup.DoSetup(new SetupOptions(Path.Combine(game, "save"), "directadmin", "testpassword", Path.Combine(game, "secret")));
+            using var original = BackgroundServer.Start(dll, ["start", "--foreground", "--gateway", "false"], game, env);
+            Assert.True(await WaitForHealthAsync(port), original.ReadOutput());
+            using var reload = BackgroundServer.Start(dll, ["reload"], game, env);
+            await reload.Proc.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(40));
+            Assert.True(reload.Proc.ExitCode == 0, reload.ReadOutput());
+            Assert.False(original.Proc.HasExited);
+
+            using var replacement = BackgroundServer.Start(dll, ["restart", "--foreground"], game, env);
+            await original.Proc.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(40));
+            Assert.True(await WaitForHealthAsync(port), replacement.ReadOutput());
+            Assert.False(File.Exists(Path.Combine(game, "save", "gateway.pid")));
+            await RunProcessAsync("dotnet", $"\"{dll}\" stop", game, env);
+            await replacement.Proc.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(0, replacement.Proc.ExitCode);
+        }
+        finally
+        {
+            Globals.SaltProvider.Clear();
+            if (salt is not null) Globals.SaltProvider.SetSalt(salt);
+            GlobalTestEnv.Enter().Dispose();
+            Directory.Delete(game, true);
+        }
+    }
+
+    [Theory(Timeout = 150000)]
+    [InlineData("restart")]
+    [InlineData("reload")]
+    public async Task GatewayRestartKeepsLiveSocketsAndRestoresMovement(string command)
     {
         string dll = Path.Combine(SourceScan.RepoRoot(), "src", "Atheriz.Server", "bin", "Release", "net11.0", "Atheriz.Server.dll");
         if (!File.Exists(dll)) dll = typeof(Atheriz.Server.Cli.AtherizCli).Assembly.Location;
@@ -143,7 +189,7 @@ public class PortedServerIntegrationTests
             await File.WriteAllTextAsync(Path.Combine(game, "GatewayGame.csproj"),
                 """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>""");
             InitialSetup.DoSetup(new SetupOptions(Path.Combine(game, "save"), "gatewayadmin", "testpassword", Path.Combine(game, "secret")));
-            using var server = BackgroundServer.Start(dll, ["start", "--foreground", "--gateway"], game, env);
+            using var server = BackgroundServer.Start(dll, ["start", "--foreground"], game, env);
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(110));
             var ct = deadline.Token;
             Assert.True(await WaitForHealthAsync(port, 30000), server.ReadOutput());
@@ -184,7 +230,7 @@ public class PortedServerIntegrationTests
             await Send("connect gatewayadmin testpassword");
             await ReadUntil("Enter your choice");
             // The wizard must remain live after a declined handoff.
-            string busy = await RunProcessAsync("dotnet", $"\"{dll}\" restart", game, env);
+            string busy = await RunProcessAsync("dotnet", $"\"{dll}\" {command}", game, env);
             Assert.Contains("prompt", busy);
             await Send("1");
             await ReadUntil("limbo,4,4,4");
@@ -192,7 +238,7 @@ public class PortedServerIntegrationTests
             await ReadUntil("limbo,5,4,4");
             await stream.WriteAsync("he"u8.ToArray(), ct);
             using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}") };
-            var restart = RunProcessAsync("dotnet", $"\"{dll}\" restart", game, env, 90000);
+            var restart = RunProcessAsync("dotnet", $"\"{dll}\" {command}", game, env, 90000);
             while (!restart.IsCompleted)
             {
                 using var response = await http.GetAsync("/ready", ct);

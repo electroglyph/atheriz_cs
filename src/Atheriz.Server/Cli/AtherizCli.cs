@@ -69,7 +69,11 @@ public static class AtherizCli
 
         var start = new Command("start", "Start the AtheriZ server");
         var startPort = PortOption(); var startHost = HostOption(); var startTelnet = TelnetPortOption(); var startFg = ForegroundOption();
-        var gateway = new Option<bool>("--gateway") { Description = "Keep WebSocket and Telnet clients connected across worker restarts" };
+        var gateway = new Option<bool>("--gateway")
+        {
+            DefaultValueFactory = _ => true,
+            Description = "Keep clients connected across reloads and restarts. Use --gateway false for direct hosting."
+        };
         start.Options.Add(gateway);
         start.Options.Add(startPort); start.Options.Add(startHost); start.Options.Add(startTelnet); start.Options.Add(startFg);
         start.SetAction((ParseResult pr) => pr.GetValue(startFg)
@@ -109,7 +113,7 @@ public static class AtherizCli
             pr.GetValue(takeoverPid),
             pr.GetValue(takeoverPort), pr.GetValue(takeoverHost), TelnetPortOrEnv(pr.GetValue(takeoverTelnet)), bootstrap: bootstrap));
 
-        var reload = new Command("reload", "Rebuild and reload game code in the running server");
+        var reload = new Command("reload", "Reload the running game (same as restart in gateway mode)");
         var reloadPort = PortOption();
         reload.Options.Add(reloadPort);
         reload.SetAction((ParseResult pr) => ReloadHandler.ReloadAsync(pr.GetValue(reloadPort)));

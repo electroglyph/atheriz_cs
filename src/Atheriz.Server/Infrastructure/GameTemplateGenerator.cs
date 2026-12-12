@@ -633,7 +633,7 @@ public static partial class GameTemplateGenerator
         ./build.sh
         # (build.cmd / build.ps1 on Windows; --no-web for code only, --web for web only,
         # --reload to ask a running server to check the build, --no-engine to trust the server dll)
-        # Use reload for compatible game-library changes. Restart for host, engine, or settings changes.
+        # In gateway mode, reload and restart both rebuild and replace the game process.
         # Direct alternative:
         dotnet run --project {ns}.Host.csproj -- start
         ```
@@ -818,11 +818,12 @@ public static partial class GameTemplateGenerator
           exit $__atheriz_new_rc
         fi
         if [ -f "$HOST_PROJECT" ]; then
-          # start/restart/reset/new run on fresh binaries, so the host is
-          # built first. reload is deliberately absent: the server rebuilds
-          # stale game-host projects itself and applies the game update —
-          # pre-building here would only duplicate that build.
-          case "${1:-}" in
+          # A running gateway owns the build for both restart and reload.
+          command="${1:-}"
+          if [ "$command" = restart ] && [ -f "$GAME_DIR/save/gateway.pid" ]; then
+            command=reload
+          fi
+          case "$command" in
             start|restart|reset|new)
               if ! dotnet build "$HOST_PROJECT" -c Release --nologo; then
                 echo "error: game host build failed; the previous server was not started" >&2
@@ -839,7 +840,7 @@ public static partial class GameTemplateGenerator
           # bootstrap-free commands (stop, reload, create, deploy, test)
           # fall through to the engine launcher below instead of
           # stranding the operator with a build they did not ask for.
-          case "${1:-}" in
+          case "$command" in
             start|restart|reset|new|setup|takeover)
               echo "error: game host is not built; run ./build.sh first" >&2
               exit 1
@@ -879,6 +880,7 @@ public static partial class GameTemplateGenerator
         if /i "%~1"=="new" goto :run_new
         if not exist "%GAME_DIR%\__GAME_NAME__.Host.csproj" goto :engine_dispatch
         if /i "%~1"=="start" goto :build_host
+        if /i "%~1"=="restart" if exist "%GAME_DIR%\save\gateway.pid" goto :host_dispatch
         if /i "%~1"=="restart" goto :build_host
         if /i "%~1"=="reset" goto :build_host
         goto :host_dispatch
@@ -892,6 +894,7 @@ public static partial class GameTemplateGenerator
         set "HOST_DLL=%GAME_DIR%\bin\Release\net11.0\__GAME_NAME__.Host.dll"
         if exist "%HOST_DLL%" goto :run_host
         if /i "%~1"=="start" goto :host_required
+        if /i "%~1"=="restart" if exist "%GAME_DIR%\save\gateway.pid" goto :engine_dispatch
         if /i "%~1"=="restart" goto :host_required
         if /i "%~1"=="reset" goto :host_required
         if /i "%~1"=="setup" goto :host_required
@@ -1067,10 +1070,8 @@ public static partial class GameTemplateGenerator
         $hostProject = Join-Path $gameDir '__GAME_NAME__.Host.csproj'
         if (Test-Path $hostProject -PathType Leaf) {
           $command = if ($args.Count -gt 0) { $args[0] } else { '' }
-          # start/restart/reset/new run on fresh binaries. reload is absent:
-          # the server rebuilds stale game-host projects itself and applies
-          # the game update — pre-building here would only duplicate that.
-          if (@('start', 'restart', 'reset', 'new') -contains $command) {
+          $gatewayRestart = $command -eq 'restart' -and (Test-Path (Join-Path $gameDir 'save/gateway.pid'))
+          if (-not $gatewayRestart -and @('start', 'restart', 'reset', 'new') -contains $command) {
             & dotnet build $hostProject -c Release --nologo
             if ($LASTEXITCODE -ne 0) {
               [Console]::Error.WriteLine('error: game host build failed; the previous server was not started')
@@ -1088,7 +1089,7 @@ public static partial class GameTemplateGenerator
           # bootstrap-free commands (stop, reload, create, deploy, test)
           # fall through to the engine launcher below instead of
           # stranding the operator with a build they did not ask for.
-          if (@('start', 'restart', 'reset', 'new', 'setup', 'takeover') -contains $command) {
+          if (-not $gatewayRestart -and @('start', 'restart', 'reset', 'new', 'setup', 'takeover') -contains $command) {
             [Console]::Error.WriteLine('error: game host is not built; run ./build.ps1 first')
             exit 1
           }

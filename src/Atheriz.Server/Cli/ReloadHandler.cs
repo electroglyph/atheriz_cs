@@ -6,6 +6,7 @@ public static class ReloadHandler
     /// <summary>Builds and applies changed game code on the running server.</summary>
     public static async Task<int> ReloadAsync(int? portOverride)
     {
+        if (await Gateway.GatewayHost.ControlAsync("restart") is int result) return result;
         var settings = StopHandler.EffectiveSettingsValue;
         var port = portOverride ?? settings.WebserverPort;
         var tlsOn = !string.IsNullOrEmpty(settings.SslCertFile);

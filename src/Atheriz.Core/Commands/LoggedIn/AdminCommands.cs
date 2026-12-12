@@ -14,6 +14,7 @@ public sealed class ReloadCommand : LoggedInCommand
     public override bool Access(IMessageTarget caller) => CommandPermissions.IsSuperUser(caller);
     protected override void RunPuppetRaw(GameObject go, string raw, CancellationToken ct)
     {
+        if (RestartCommand.TryGatewayRestart(go)) return;
         Atheriz.Core.Objects.GameObject? channel;
         try
         {
@@ -212,6 +213,15 @@ public sealed class ShutdownCommand : LoggedInCommand
 public sealed class RestartCommand : LoggedInCommand
 {
     internal static Action<GameObject>? GatewayRestart { get; set; }
+
+    internal static bool TryGatewayRestart(GameObject player)
+    {
+        if (GatewayRestart is not { } restart) return false;
+        player.Msg("Initiating server restart...");
+        restart(player);
+        return true;
+    }
+
     public override string Key => "restart";
     public override string Desc => "Rebuild and restart the server.";
     public override string Category => "Admin";
@@ -220,12 +230,8 @@ public sealed class RestartCommand : LoggedInCommand
     public override bool Access(IMessageTarget caller) => CommandPermissions.IsSuperUser(caller);
     protected override void RunPuppetRaw(GameObject go, string raw, CancellationToken ct)
     {
+        if (TryGatewayRestart(go)) return;
         go.Msg("Initiating server restart...");
-        if (GatewayRestart is { } restart)
-        {
-            restart(go);
-            return;
-        }
         var settings = AtherizSettings.Global;
         int port = settings.WebserverPort;
         string secretPath = settings.SecretPath;
