@@ -228,7 +228,7 @@ async function initApp() {
     // order). Each entry carries the sent client moves plus a pre-move
     // canvas snapshot, so a deny restores just the denied squares instead
     // of reverting the whole canvas and the strokes painted after it.
-    const pendingMoveSnapshots: { moves: RoomMove[]; snapshot: CanvasState }[] = [];
+    const pendingMoveSnapshots: { moves: RoomMove[]; snapshot: CanvasState; originX: number; originY: number }[] = [];
 
     // A canvas move relocates the room itself, so the list entry and the
     // overlay key have to move in this handler, not when the answer comes
@@ -249,7 +249,7 @@ async function initApp() {
         if (worldMoves.length === 0) return;
         // The move tool reports before painting, so a denial can restore the source tiles.
         const snapshot = canvasState.clone();
-        pendingMoveSnapshots.push({ moves: worldMoves, snapshot });
+        pendingMoveSnapshots.push({ moves: worldMoves, snapshot, originX: mapEditOrigin.originX, originY: mapEditOrigin.originY });
         applyAcceptedMoves(rooms, worldMoves);
         syncRoomCells();
         roomEditor.setRooms(rooms);
@@ -933,7 +933,7 @@ async function initApp() {
         if (mapEditOrigin) {
             const batch = restoreDeniedSquares(
                 canvasState, entry.snapshot, moves,
-                mapEditOrigin.originX, mapEditOrigin.originY);
+                mapEditOrigin.originX, mapEditOrigin.originY, entry.originX, entry.originY);
             if (batch.length > 0) canvasState.applyBatch(batch);
         }
         // Walk the list back from the optimistic relocation, then

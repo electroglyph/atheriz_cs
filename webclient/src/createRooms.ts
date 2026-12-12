@@ -1,5 +1,5 @@
 import { MapExitEdit, MapRoom, RoomMove } from './mapedit';
-import { CanvasState } from './state/CanvasState';
+import { CanvasState, cloneCell } from './state/CanvasState';
 import { Cell } from './types';
 
 /** One room to create: null name/desc keeps the server default in place. */
@@ -255,6 +255,8 @@ export function restoreDeniedSquares(
     moves: RoomMove[],
     originX: number,
     originY: number,
+    snapshotX = originX,
+    snapshotY = originY,
 ): DeniedSquareRestore[] {
     const out: DeniedSquareRestore[] = [];
     const seen = new Set<string>();
@@ -266,14 +268,8 @@ export function restoreDeniedSquares(
             const key = `${col},${row}`;
             if (seen.has(key)) continue;
             seen.add(key);
-            const cell = snapshot.getCell(col, row);
-            out.push({
-                col,
-                row,
-                cell: cell
-                    ? { char: cell.char, fg: [...cell.fg] as [number, number, number], bg: [...cell.bg] as [number, number, number], bold: cell.bold, italic: cell.italic, underline: cell.underline }
-                    : clearedCell(),
-            });
+            const cell = snapshot.getCell(wx - snapshotX, snapshot.height - 1 - (wy - snapshotY));
+            out.push({ col, row, cell: cell ? cloneCell(cell) : clearedCell() });
         }
     }
     return out;

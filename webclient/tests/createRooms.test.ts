@@ -408,6 +408,20 @@ describe('restoreDeniedSquares', () => {
 
     const move = { fromX: 2, fromY: 2, toX: 5, toY: 5 };
 
+    it('reads the original room tile after the viewport grows upward', () => {
+        const live = new CanvasState(10, 13, false);
+        live.applyBatch(restoreDeniedSquares(live, preMoveSnapshot(), [move], 0, 0));
+        expect(live.getCell(2, 10)?.char).toBe('R');
+    });
+
+    it('restores the terrain overlay when a room drag is denied', () => {
+        const snapshot = preMoveSnapshot();
+        snapshot.setCell(2, 7, { ...glyph('R'), overlay: { char: '*', fg: [11, 22, 33] } });
+        const live = postMoveLive();
+        live.applyBatch(restoreDeniedSquares(live, snapshot, [move], 0, 0));
+        expect(live.getCell(2, 7)).toEqual(snapshot.getCell(2, 7));
+    });
+
     it('restores denied squares from the snapshot and keeps later strokes', () => {
         const live = postMoveLive();
         const batch = restoreDeniedSquares(live, preMoveSnapshot(), [move], 0, 0);
