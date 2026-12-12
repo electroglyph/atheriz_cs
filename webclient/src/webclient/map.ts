@@ -24,12 +24,19 @@ interface LegendItem extends MapSymbol {
     coords?: MapLegendEntry['coords'];
 }
 
+interface Label {
+    sequence: string;
+    columns: number;
+}
+
+type CompactText = (text: string) => Label | undefined;
+
 interface LegendLine {
     text: string;
     symbols: { column: number; symbol: MapSymbol }[];
 }
 
-export function renderMap(payload: MapPayload, columns: number, rows: number): string {
+export function renderMap(payload: MapPayload, columns: number, rows: number, compact?: CompactText): string {
     if (columns <= 0 || rows <= 0) return '';
     const lines = payload.map.split(/\r?\n/);
     const terrainOverlays: { position: [number, number]; symbol: MapSymbol }[] = [];
@@ -52,11 +59,11 @@ export function renderMap(payload: MapPayload, columns: number, rows: number): s
     }
     applyBackground(lines, payload);
 
-    const processedLegend = processLegend(payload.legend ?? [], columns);
+    const processedLegend = processLegend(payload.legend ?? []);
     const playerSymbol = payload.symbol ? readSymbol(payload.symbol) : undefined;
     if (playerSymbol) playerSymbol.fg ??= PLAYER_FOREGROUND;
 
-    const legend = payload.show_legend === false || (payload.show_legend as unknown) === 0 || (payload.show_legend as unknown) === '' || (payload.show_legend as unknown) === null || (payload.show_legend as unknown) === '0' || (typeof payload.show_legend === 'string' && (payload.show_legend as string).trim().toLowerCase() === 'false') ? [] : buildLegend(payload, processedLegend, columns, rows);
+    const legend = payload.show_legend === false || (payload.show_legend as unknown) === 0 || (payload.show_legend as unknown) === '' || (payload.show_legend as unknown) === null || (payload.show_legend as unknown) === '0' || (typeof payload.show_legend === 'string' && (payload.show_legend as string).trim().toLowerCase() === 'false') ? [] : buildLegend(payload, processedLegend, columns, rows, compact);
     const availableRows = Math.max(1, rows - (legend.length > 0 ? legend.length + 1 : 0));
     const mapWidth = Math.max(0, ...lines.map(visibleLength));
     const mapHeight = lines.length;
@@ -86,7 +93,8 @@ export function renderMap(payload: MapPayload, columns: number, rows: number): s
     });
     if (legend.length > 0) {
         const legendStartRow = Math.min(mapStartRow + visible.length + 1, Math.max(1, rows - legend.length + 1));
-        const legendColumn = Math.max(1, Math.floor((columns - Math.max(...legend.map((line) => visibleLength(line.text)))) / 2) + 1);
+        // The footer spans the full grid width and contains no compact runs.
+        const legendColumn = Math.max(1, Math.floor((columns - visibleLength(legend[legend.length - 1].text)) / 2) + 1);
         legend.forEach((line, index) => {
             const row = legendStartRow + index;
             output.push(`\x1b[${row};${legendColumn}H${line.text}`);
@@ -141,13 +149,44 @@ function applyBackground(lines: string[], payload: MapPayload): void {
     }
 }
 
-function buildLegend(payload: MapPayload, legendValues: LegendItem[], columns: number, rows: number): LegendLine[] {
-    if (legendValues.length === 0) return [];
+function fitLabel(text: string, limit: number, compact?: CompactText): Label {
+    if (limit <= 0) return { sequence: '', columns: 0 };
+    const measured = compact?.(text);
+    if (measured && measured.columns <= limit) return measured;
+    const width = visibleLength(text);
+    if (width <= limit) return { sequence: text, columns: width };
+
+    // Truncate the source text, never an encoded terminal sequence.
+    if (compact && measured) {
+        let low = 0;
+        let high = text.length;
+        let best: Label | undefined;
+        while (low < high) {
+            const middle = Math.floor((low + high) / 2);
+            const candidate = compact(text.slice(0, middle) + '...');
+            if (candidate && candidate.columns <= limit) {
+                best = candidate;
+                low = middle + 1;
+            } else {
+                high = middle;
+            }
+        }
+        if (best) return best;
+    }
+    const suffix = limit > 3 ? '...' : '…';
+    const prefix = ansiSubstring(text, 0, limit - suffix.length).replaceAll(RESET, '');
+    const short = prefix + suffix;
+    return compact?.(short) ?? { sequence: short, columns: visibleLength(short) };
+}
+
+function buildLegend(payload: MapPayload, entries: LegendItem[], columns: number, rows: number, compact?: CompactText): LegendLine[] {
+    if (entries.length === 0) return [];
     if (rows < 5 || columns < 7) return [];
     const availableHeight = Math.min(rows - 2, Math.max(5, Math.floor(rows / 3)));
     const maxRows = Math.max(1, availableHeight - 2);
-    const minColumns = Math.min(legendValues.length, Math.max(1, Math.ceil(legendValues.length / Math.max(1, availableHeight - 2))));
     const maxWidth = columns - 4;
+    let legendValues = entries.map(item => ({ ...item, label: fitLabel(item.desc, maxWidth - 4, compact) }));
+    const minColumns = Math.ceil(legendValues.length / maxRows);
     let chosenColumns = 1;
     let columnWidths = calculateLegendWidths(legendValues, 1, maxWidth);
     for (let candidate = minColumns; candidate >= 1; candidate -= 1) {
@@ -165,30 +204,29 @@ function buildLegend(payload: MapPayload, legendValues: LegendItem[], columns: n
         rowCount = Math.ceil(legendValues.length / chosenColumns);
         columnWidths = calculateLegendWidths(legendValues, chosenColumns, maxWidth);
     }
-    const title = ansiSubstring(stripAnsiBroad(payload.area ?? 'Legend'), 0, columns - 6).replaceAll(RESET, '');
-    const minHeaderWidth = visibleLength(title) + 6;
+    const title = fitLabel(stripAnsiBroad(payload.area ?? 'Legend'), columns - 6, compact);
+    const minHeaderWidth = title.columns + 6;
     let totalWidth = legendWidth(columnWidths, chosenColumns);
     if (totalWidth < minHeaderWidth) {
         columnWidths[chosenColumns - 1] += minHeaderWidth - totalWidth;
         totalWidth = minHeaderWidth;
     }
 
-    const headerText = `╭─ ${title} ─`;
-    const header = `${headerText}${'─'.repeat(Math.max(0, totalWidth - 1 - visibleLength(headerText)))}╮`;
+    const header = `╭─ ${title.sequence} ${'─'.repeat(totalWidth - title.columns - 5)}╮`;
     const result: LegendLine[] = [{ text: colorizeLegendLine(header), symbols: [] }];
     for (let row = 0; row < rowCount; row += 1) {
         let line = '│';
+        let offset = 1;
         const symbols: LegendLine['symbols'] = [];
         for (let column = 0; column < chosenColumns; column += 1) {
             const item = legendValues[column * rowCount + row];
             const width = columnWidths[column];
-            if (item) symbols.push({ column: visibleLength(line) + 1, symbol: item });
+            if (item) symbols.push({ column: offset + 1, symbol: item });
             const swatch = item?.bg ? `\x1b[48;2;${item.bg.join(';')}m ${RESET}` : ' ';
-            const rawText = item ? `${swatch} = ${item.desc}` : '';
-            const text = visibleLength(rawText) <= maxWidth
-                ? rawText
-                : maxWidth < 5 ? `${swatch} …` : `${ansiSubstring(rawText, 0, maxWidth - 3)}...`;
-            line += ` ${text}${' '.repeat(Math.max(0, width - visibleLength(text)))} │`;
+            const text = !item ? '' : maxWidth < 5 ? `${swatch} …` : `${swatch} = ${item.label.sequence}`;
+            const used = !item ? 0 : maxWidth < 5 ? 3 : 4 + item.label.columns;
+            line += ` ${text}${' '.repeat(width - used)} │`;
+            offset += width + 3;
         }
         result.push({ text: colorizeLegendLine(line), symbols });
     }
@@ -204,7 +242,7 @@ function colorizeLegendLine(line: string): string {
     return `${DEFAULT_TEXT_COLOR}${line.replaceAll(RESET, DEFAULT_TEXT_RESET)}${RESET}`;
 }
 
-function processLegend(entries: MapLegendEntry[], columns: number): LegendItem[] {
+function processLegend(entries: MapLegendEntry[]): LegendItem[] {
     const seen = new Map<string, number>();
     const colorized = entries.flatMap((entry) => {
         const symbol = readSymbol(entry.symbol);
@@ -243,14 +281,9 @@ function processLegend(entries: MapLegendEntry[], columns: number): LegendItem[]
         for (const entry of group) {
             entryCounts.set(entry.desc, (entryCounts.get(entry.desc) ?? 0) + 1);
         }
-        let combinedDesc = [...entryCounts.entries()]
+        const combinedDesc = [...entryCounts.entries()]
             .map(([desc, count]) => (count > 1 ? `${desc} (${count})` : desc))
             .join(', ');
-        const maxDescLen = Math.floor(columns / 2);
-        const descChars = [...combinedDesc];
-        if (descChars.length > maxDescLen) {
-            combinedDesc = `${descChars.slice(0, Math.max(0, maxDescLen - 3)).join('')}...`;
-        }
         const [bg, fg] = group.flatMap((entry) => entry.fg ? [entry.fg] : []);
         result.push({ ...group[0], desc: combinedDesc, fg: fg ?? null, bg: bg ?? [30, 60, 120] });
     }
@@ -258,13 +291,13 @@ function processLegend(entries: MapLegendEntry[], columns: number): LegendItem[]
     return result;
 }
 
-function calculateLegendWidths(entries: LegendItem[], columnCount: number, maxWidth: number): number[] {
+function calculateLegendWidths(entries: { label: Label }[], columnCount: number, maxWidth: number): number[] {
     const rows = Math.ceil(entries.length / columnCount);
     return Array.from({ length: columnCount }, (_, column) => {
         let width = 0;
         for (let row = 0; row < rows; row += 1) {
             const item = entries[column * rows + row];
-            if (item) width = Math.max(width, Math.min(maxWidth, 4 + visibleLength(item.desc)));
+            if (item) width = Math.max(width, Math.min(maxWidth, 4 + item.label.columns));
         }
         return width;
     });

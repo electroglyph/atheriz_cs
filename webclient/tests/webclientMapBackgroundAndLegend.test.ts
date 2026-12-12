@@ -112,6 +112,33 @@ describe('map legend sizing and placement', () => {
     });
 });
 
+describe('compact legend layout', () => {
+    const compact = (text: string) => {
+        const columns = Math.ceil(text.length / 2);
+        return { columns, sequence: `\x1bP>${columns}+t${text}\x1b\\` };
+    };
+
+    it('fits two columns and positions the second overlay by occupied cells', () => {
+        const legend = ['shrine of light', 'dark temple', 'you', 'town hall', 'jail', 'pub']
+            .map((desc, i) => ({ symbol: String.fromCharCode(65 + i), desc }));
+        const output = renderMap({ map: '██', area: 'town', legend }, 30, 12, compact);
+        expect(output).toContain('╭─ ' + compact('town').sequence);
+        expect(output).toContain(compact('shrine of light').sequence);
+        expect(output).toContain(compact('town hall').sequence);
+        expect(output).toContain('╰' + '─'.repeat(14) + '┴' + '─'.repeat(11) + '╯');
+        // 28 columns centered in 30. The first symbol starts at 4, the second at 19.
+        expect(output).toMatch(/\x1b\[\d+;4H\x1b\[>65;/);
+        expect(output).toMatch(/\x1b\[\d+;19H\x1b\[>68;/);
+    });
+
+    it('leaves terrain alone and truncates labels before encoding', () => {
+        const output = renderMap({ map: 'town', legend: [{ symbol: '@', desc: 'shrine of light' }] }, 14, 10, compact);
+        expect(output).toContain('Htown');
+        expect(output).toContain(compact('shrine of...').sequence);
+        expect(output).not.toContain(compact('town').sequence);
+    });
+});
+
 describe('map legend duplicate handling', () => {
     it('assigns distinct colors to many duplicates without early collision', () => {
         const dup = Array.from({ length: 10 }, () => ({ symbol: 'x', desc: 'Door' }));

@@ -827,7 +827,8 @@ function renderMap(): void {
     const frame = mapPayload ?? disconnectedMap;
     if (!mapEnabled || !frame) return;
     clearMapTerminal();
-    const output = renderMapText(frame, right.cols, right.rows);
+    const compact = right.options.squareCells ? right.compactText.bind(right) : undefined;
+    const output = renderMapText(frame, right.cols, right.rows, compact);
     right.write(output);
     recorder.output('r', output);
 }

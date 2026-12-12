@@ -7,6 +7,7 @@ Webclient (`webclient/`) release notes, split out from the engine `CHANGELOG.md`
 
 ### Fonts and maps
 
+- Map legends size titles and description columns to fit the text, leaving more room for multiword labels and keeping symbols aligned.
 - Terrain uses the terminal’s square-cell mode so adjoining walls meet at fractional display scales. Text maps use the same font with compact spacing.
 - Kreative Square uses Fira Code Medium for printable ASCII with tighter spacing in regular text.
 - Both terminals use font kerning where it fits. Map symbols stay aligned to their original columns.
