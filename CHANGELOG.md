@@ -4,6 +4,13 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.62.0.2] - 2026-12-12
+
+### Server
+
+- Direct hosts accept WebSocket connections when Telnet is disabled.
+- Games can write their own data through `SaveCommand.SaveGameData` in the same transaction as an explicit world save. A failed write rolls back both.
+
 ## [0.62.0.1] - 2026-12-12
 
 ### Launchers
