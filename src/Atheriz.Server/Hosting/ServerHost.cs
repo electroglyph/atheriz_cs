@@ -32,6 +32,14 @@ public static class ServerHost
             .AddScheme<AuthenticationSchemeOptions, GameAuthHandler>(GameAuthHandler.SchemeName, null);
     }
 
+    internal static void MapWebSockets(WebApplication app, AtherizSettings settings)
+    {
+        if (!settings.WebsocketEnabled) return;
+        // The handler needs the shared manager even when no Telnet listener starts.
+        _ = app.Services.GetRequiredService<ConnectionManager>();
+        app.Map("/ws", ctx => WebSocketHandler.HandleAsync(ctx, settings));
+    }
+
     internal static void ApplyCliOverrides(ConfigurationManager config, int? port, string? host, int? telnetPort)
     {
         if (port is not null) config.AddInMemoryCollection(new Dictionary<string, string?> { ["Atheriz:WebserverPort"] = port.Value.ToString() });
@@ -139,7 +147,7 @@ public static class ServerHost
         catch (Exception ex) { Console.Error.WriteLine($"Startup tasks failed: {ex}"); pidFile?.Release(); AdminToken.DeleteToken(settings.SecretPath); return 1; }
         app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(20) });
         StaticFileConfig.Configure(app, settings);
-        if (settings.WebsocketEnabled) app.Map("/ws", ctx => WebSocketHandler.HandleAsync(ctx, settings));
+        MapWebSockets(app, settings);
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapAdminRoutes(settings);
