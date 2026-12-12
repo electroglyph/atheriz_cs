@@ -8,7 +8,7 @@ Webclient release notes live in `webclient/CHANGELOG.md`.
 
 ### Webclient
 
-- Webclient 1.14.4 brings tighter text spacing to Kreative Square and keeps map tiles aligned in the terminal and editor.
+- Webclient 1.14.4 brings tighter text spacing to Kreative Square and keeps map tiles aligned in the terminal and editor using a single font.
 
 ## [0.62.0.2] - 2026-12-12
 

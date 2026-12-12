@@ -6,7 +6,6 @@ import { Terminal } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
 import '../../fonts/FiraCode.css';
 import '../../fonts/KreativeSquare.css';
-import { mapFontFamily } from '../utils/kreativeSquare';
 import { WebSocketConnection, GAME_CLIENT_MAX_RECONNECT_ATTEMPTS } from './connection';
 import { CommandHistory } from './history';
 import { launchDraw } from './launch';
@@ -50,7 +49,7 @@ const terminalOptions = {
 };
 
 const left = new Terminal(terminalOptions);
-const right = new Terminal({ ...terminalOptions, cursorBlink: false, cursorStyle: 'bar', screenReaderMode: screenReaderEnabled, fontFamily: mapFontFamily() });
+const right = new Terminal({ ...terminalOptions, cursorBlink: false, cursorStyle: 'bar', screenReaderMode: screenReaderEnabled, fontFamily: 'KreativeSquare', squareCells: true });
 const leftFit = new FitAddon();
 const rightFit = new FitAddon();
 let mapEnabled = false;
@@ -409,9 +408,12 @@ function installResizeHandlers(): void {
     });
 }
 
+function usesSquareCells(): boolean {
+    return (mapPayload ?? disconnectedMap)?.area !== 'maptext';
+}
+
 function fitMap(): void {
-    const family = mapFontFamily((mapPayload ?? disconnectedMap)?.area);
-    if (right.options.fontFamily !== family) right.options.fontFamily = family;
+    right.options.squareCells = usesSquareCells();
     rightFit.fit();
 }
 
@@ -509,7 +511,7 @@ function handleMessage(message: WireMessage): void {
                 }
                 break;
             }
-            if (right.options.fontFamily !== mapFontFamily(mapPayload.area)) fitAndReportSize();
+            if (right.options.squareCells !== usesSquareCells()) fitAndReportSize();
             else renderMap();
             break;
         }
@@ -524,7 +526,7 @@ function handleMessage(message: WireMessage): void {
                 } else {
                     mapPayload.legend = asLegend(legendData);
                 }
-                if (right.options.fontFamily !== mapFontFamily(mapPayload.area)) fitAndReportSize();
+                if (right.options.squareCells !== usesSquareCells()) fitAndReportSize();
                 else renderMap();
             }
             break;

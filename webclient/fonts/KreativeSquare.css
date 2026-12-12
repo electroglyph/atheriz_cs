@@ -4,10 +4,3 @@
 	font-weight: normal;
 	font-style: normal;
 }
-
-/* Terrain uses square ASCII advances. All artwork comes from the main face. */
-@font-face {
-	font-family: 'KreativeSquareGrid';
-	src: url('KreativeSquareGrid.ttf') format('truetype');
-	unicode-range: U+0020-007E;
-}
