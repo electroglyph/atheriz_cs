@@ -59,6 +59,22 @@ public class PidClaimIdentityTests
     }
 
     [Fact]
+    public void DisposingServerClaimRemovesItsPidFile()
+    {
+        using var env = GlobalTestEnv.Enter();
+        var dir = NewDir();
+        try
+        {
+            Assert.True(PidFile.TryAcquire(dir, out var claim, out var reason, FreePort()), reason);
+            Assert.NotNull(claim);
+            Assert.True(File.Exists(claim.PidPath));
+            claim.Dispose();
+            Assert.False(File.Exists(claim.PidPath));
+        }
+        finally { Directory.Delete(dir, recursive: true); }
+    }
+
+    [Fact]
     public void TryAcquire_WritesPidThenClaimTime()
     {
         using var env = GlobalTestEnv.Enter();

@@ -11,8 +11,7 @@ public sealed class PidFile : IDisposable
 {
     public string PidPath { get; }
     private readonly PidClaim _ownClaim;
-    private bool _acquired;
-    private bool _disposed;
+    private int _released;
 
     // Tolerance when comparing a claim's recorded time with the process's
     // own start time: the writer may have used wall clock where the reader
@@ -20,10 +19,9 @@ public sealed class PidFile : IDisposable
     // live server into a stale claim.
     private static readonly TimeSpan ClaimTimeTolerance = TimeSpan.FromSeconds(2);
 
-    private PidFile(string pidPath, bool acquired, PidClaim ownClaim)
+    private PidFile(string pidPath, PidClaim ownClaim)
     {
         PidPath = pidPath;
-        _acquired = acquired;
         _ownClaim = ownClaim;
     }
 
@@ -594,7 +592,7 @@ public sealed class PidFile : IDisposable
                 // UnixFileMode 0o600 — atheriz.py relies on os.open 0o600; we set via FsUtil per AGENTS POSIX best-effort
 
                 FsUtil.TryChmod0600(pidPath);
-                pidFile = new PidFile(pidPath, true, ownClaim);
+                pidFile = new PidFile(pidPath, ownClaim);
                 return true;
             }
             catch (IOException ex) when ((ex.HResult & 0xFFFF) == 80 || File.Exists(pidPath))
@@ -679,11 +677,9 @@ public sealed class PidFile : IDisposable
     /// </summary>
     public void Release()
     {
-        if (_disposed) return;
-        if (!_acquired) return;
+        if (Interlocked.Exchange(ref _released, 1) != 0) return;
         // Same exists-and-equals-owner delete check as ReleaseIfOwner below.
         ReleaseIfOwner(PidPath, _ownClaim);
-        _acquired = false;
     }
 
     /// <summary>
@@ -801,8 +797,6 @@ public sealed class PidFile : IDisposable
 
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
         Release();
         GC.SuppressFinalize(this);
     }

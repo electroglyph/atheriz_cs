@@ -90,9 +90,11 @@ public class PidStaleClaimRaceTests
             int freePort = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
             listener.Stop();
             Assert.True(PidFile.TryAcquire(dir, out var acquired, out var reason, freePort), reason);
-            acquired?.Dispose();
-            var lines = File.ReadAllLines(Path.Combine(dir, "server.pid"));
-            Assert.Equal(Environment.ProcessId, int.Parse(lines[0], CultureInfo.InvariantCulture));
+            using (acquired)
+            {
+                var lines = File.ReadAllLines(Path.Combine(dir, "server.pid"));
+                Assert.Equal(Environment.ProcessId, int.Parse(lines[0], CultureInfo.InvariantCulture));
+            }
         }
         finally { try { Directory.Delete(dir, true); } catch { } }
     }
