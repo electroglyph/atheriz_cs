@@ -66,6 +66,13 @@ public sealed class ReloadCommand : LoggedInCommand
 
 public sealed class SaveCommand : LoggedInCommand
 {
+    /// <summary>
+    /// Writes game data inside the explicit world save transaction. Use the supplied
+    /// context without committing or disposing it. Throw to roll back the entire save.
+    /// Exports skip this callback.
+    /// </summary>
+    public Action<Persistence.AtherizDbContext>? SaveGameData { get; init; }
+
     public override string Key => "save";
     public override string Desc => "Save all the things. `save export <file>` dumps the object rows to a JSON file.";
     public override string Category => "Admin";
@@ -84,9 +91,9 @@ public sealed class SaveCommand : LoggedInCommand
         // nor leaves "Saving..." with no follow-up.
         var settings = AtherizSettings.Global;
         var failures = Persistence.CheckpointWriter.WriteCheckpoint(
-            settings, "save",
-            forceNodes: true,
-            includeTime: settings.TimeSystemEnabled);
+            settings, "save", map: null, nodes: null, time: null,
+            includeTime: settings.TimeSystemEnabled, forceNodes: true,
+            saveGameData: SaveGameData);
         foreach (var f in failures) go.Msg($"Save {f.Name} failed: {f.Message}");
         sw.Stop();
         if (failures.Count == 0) go.Msg($"Saved in {sw.Elapsed.TotalMilliseconds} milliseconds.");

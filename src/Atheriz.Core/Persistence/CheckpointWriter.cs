@@ -29,7 +29,18 @@ public static class CheckpointWriter
         NodeHandler? nodes = null,
         GameTime? time = null,
         bool includeTime = true,
-        bool forceNodes = false)
+        bool forceNodes = false) =>
+        WriteCheckpoint(settings, caller, map, nodes, time, includeTime, forceNodes, null);
+
+    internal static List<SectionFailure> WriteCheckpoint(
+        AtherizSettings settings,
+        string caller,
+        MapHandler? map,
+        NodeHandler? nodes,
+        GameTime? time,
+        bool includeTime,
+        bool forceNodes,
+        Action<AtherizDbContext>? saveGameData)
     {
         ArgumentNullException.ThrowIfNull(settings);
         string savePath = AtherizDbContextFactory.ResolveSavePath(settings);
@@ -58,6 +69,8 @@ public static class CheckpointWriter
             {
                 using var tx = db.Database.BeginTransaction();
                 RunSections(db, failures, caller, map, nodes, time, includeTime, forceNodes);
+                if (failures.Count == 0 && saveGameData is not null)
+                    RunSection(db, failures, caller, "game data", saveGameData);
                 if (failures.Count == 0)
                 {
                     stage = "commit";

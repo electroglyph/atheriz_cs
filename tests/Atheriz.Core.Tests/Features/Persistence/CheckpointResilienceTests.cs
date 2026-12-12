@@ -12,6 +12,40 @@ namespace Atheriz.Core.Tests.Features.Persistence;
 [Collection("Ported")]
 public class CheckpointResilienceTests
 {
+    [Fact]
+    public void SaveCommand_GameDataFails_RollsBackWorldAndGameDataThenRetriesBoth()
+    {
+        using var env = GlobalTestEnv.Enter();
+        var saver = GameObject.Create("saver", isPc: true);
+        ObjectRegistry.AddObject(saver);
+        using (var db = new AtherizDbContext(env.TempPath))
+        {
+            db.Database.EnsureCreated();
+            db.Database.ExecuteSqlRaw("CREATE TABLE game_state (value INTEGER)");
+        }
+        bool fail = true;
+        var command = new SaveCommand
+        {
+            SaveGameData = db =>
+            {
+                db.Database.ExecuteSqlRaw("INSERT INTO game_state VALUES (1)");
+                if (fail) throw new InvalidOperationException("game write failed");
+            }
+        };
+        command.Run(saver, null);
+        Assert.Contains(saver.PeekMessages(), m => m.Contains("Save game data failed: game write failed"));
+        using (var db = new AtherizDbContext(env.TempPath))
+        {
+            Assert.Null(db.Objects.Find(saver.Id));
+            Assert.Empty(db.Database.SqlQueryRaw<int>("SELECT value FROM game_state"));
+        }
+        fail = false;
+        command.Run(saver, null);
+        using var probe = new AtherizDbContext(env.TempPath);
+        Assert.NotNull(probe.Objects.Find(saver.Id));
+        Assert.Equal(1, Assert.Single(probe.Database.SqlQueryRaw<int>("SELECT value FROM game_state")));
+    }
+
     // --- Failed map load keeps prior state ---
 
     [Fact]
