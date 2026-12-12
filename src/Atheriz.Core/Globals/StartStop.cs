@@ -33,7 +33,7 @@ public static class StartStop
         }
     }
 
-    public static void DoStartup(AsyncThreadPool? pool = null, AsyncTicker? ticker = null, AtherizSettings? settings = null, IGameBootstrap? bootstrap = null)
+    public static void DoStartup(AsyncThreadPool? pool = null, AsyncTicker? ticker = null, AtherizSettings? settings = null, IGameBootstrap? bootstrap = null, Action? restoreSessions = null)
     {
         settings ??= AtherizSettings.Global;
         // Unlike Python (flag-only hold), the whole load phase holds _worldLock
@@ -72,7 +72,7 @@ public static class StartStop
                 LiveGameModule.LoadStartupPlugins(settings, discoverGame: bootstrap is null);
                 try { Atheriz.Core.Persistence.PersistedTypes.LogRegisteredTypes(); } catch (Exception ex) { AtherizLogger.LogError($"DoStartup subtype log failed:\n{ex}"); }
             }
-            catch (Exception ex) { AtherizLogger.LogError($"DoStartup game registration failed:\n{ex}"); }
+            catch (Exception ex) when (restoreSessions is null) { AtherizLogger.LogError($"DoStartup game registration failed:\n{ex}"); }
             MarkBootStage("game_load");
             try
             {
@@ -83,7 +83,7 @@ public static class StartStop
                 // boots, and nothing re-registers them later.
                 ticker ??= GlobalServices.GetAsyncTicker();
             }
-            catch (Exception ex) { AtherizLogger.LogError($"DoStartup GetAsyncTicker failed:\n{ex}"); }
+            catch (Exception ex) when (restoreSessions is null) { AtherizLogger.LogError($"DoStartup GetAsyncTicker failed:\n{ex}"); }
             MarkBootStage("ticker");
             try
             {
@@ -92,7 +92,7 @@ public static class StartStop
                 // checkpoint writes (ATHERIZ_SAVE_PATH override first).
                 ObjectRegistry.LoadObjects(savePath);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (restoreSessions is null)
             {
                 AtherizLogger.LogError($"DoStartup LoadObjects failed:\n{ex}");
             }
@@ -105,11 +105,12 @@ public static class StartStop
             {
                 if (Persistence.CheckpointJournal.IsDirty(savePath))
                 {
+                    if (restoreSessions is not null) throw new InvalidDataException("Incomplete restart checkpoint.");
                     var msg = "Torn checkpoint detected: previous save did not complete; world tables may be inconsistent.";
                     try { AtherizLogger.LogError(msg); } catch { Console.Error.WriteLine(msg); }
                 }
             }
-            catch (Exception ex)
+            catch (Exception ex) when (restoreSessions is null)
             {
                 AtherizLogger.LogError($"DoStartup checkpoint check failed:\n{ex}");
             }
@@ -119,7 +120,7 @@ public static class StartStop
             {
                 pool ??= GlobalServices.GetAsyncThreadPool();
             }
-            catch (Exception ex) { AtherizLogger.LogError($"DoStartup GetAsyncThreadPool failed:\n{ex}"); }
+            catch (Exception ex) when (restoreSessions is null) { AtherizLogger.LogError($"DoStartup GetAsyncThreadPool failed:\n{ex}"); }
             MarkBootStage("threadpool");
 
             MapHandler? mapHandler = null;
@@ -130,7 +131,7 @@ public static class StartStop
                 mapHandler.Load(db);
                 GlobalServices.SetMapHandler(mapHandler);
             }
-            catch (Exception ex) { AtherizLogger.LogError($"DoStartup GetMapHandler failed:\n{ex}"); }
+            catch (Exception ex) when (restoreSessions is null) { AtherizLogger.LogError($"DoStartup GetMapHandler failed:\n{ex}"); }
             MarkBootStage("map_handler");
 
             NodeHandler? nodeHandler = null;
@@ -141,13 +142,13 @@ public static class StartStop
                 nodeHandler.Load(db);
                 GlobalServices.SetNodeHandler(nodeHandler);
             }
-            catch (Exception ex) { AtherizLogger.LogError($"DoStartup GetNodeHandler failed:\n{ex}"); }
+            catch (Exception ex) when (restoreSessions is null) { AtherizLogger.LogError($"DoStartup GetNodeHandler failed:\n{ex}"); }
             MarkBootStage("node_handler");
 
             try
             {
                 // Try game-folder server_events first, fallback to Core stub
-                TryInvokeServerEvent("AtServerStart");
+                if (restoreSessions is null) TryInvokeServerEvent("AtServerStart");
             }
             catch (Exception ex) { AtherizLogger.LogError($"at_server_start failed:\n{ex}"); }
             MarkBootStage("server_event");
@@ -160,11 +161,17 @@ public static class StartStop
                     var gt = new GameTime(settings, ticker, pool, autoLoad: false);
                     gt.Load(db, savePath);
                     GlobalServices.SetGameTime(gt);
-                    gt.Start();
+                    if (restoreSessions is null) gt.Start();
                 }
-                catch (Exception ex) { AtherizLogger.LogError($"GameTime start failed:\n{ex}"); }
+                catch (Exception ex) when (restoreSessions is null) { AtherizLogger.LogError($"GameTime start failed:\n{ex}"); }
             }
             MarkBootStage("gametime");
+            if (restoreSessions is not null)
+            {
+                restoreSessions();
+                TryInvokeServerEvent("AtServerStart");
+                if (settings.TimeSystemEnabled) GlobalServices.GetGameTime(settings).Start();
+            }
 
             try
             {
@@ -176,7 +183,7 @@ public static class StartStop
                     Autosave.StartAutosave(t, settings, mapHandler, nodeHandler, gt);
                 }
             }
-            catch (Exception ex) { AtherizLogger.LogError($"start_autosave failed:\n{ex}"); }
+            catch (Exception ex) when (restoreSessions is null) { AtherizLogger.LogError($"start_autosave failed:\n{ex}"); }
             MarkBootStage("autosave");
         }
     }

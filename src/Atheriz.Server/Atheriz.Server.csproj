@@ -18,6 +18,8 @@
 
   <ItemGroup>
     <PackageReference Include="System.CommandLine" />
+    <PackageReference Include="Yarp.ReverseProxy" />
+    <InternalsVisibleTo Include="Atheriz.Core.Tests" />
   </ItemGroup>
 
 </Project>

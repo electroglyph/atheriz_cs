@@ -791,12 +791,19 @@ public static class TelnetProtocol
     // Sequential accept loop: admission already ran inside AcceptTcpAsync, and
     // NegotiateAsync (opening preset) runs inside the per-session task so a
     // slow peer never stalls other accepts.
-    internal static async Task AcceptLoopAsync(TelnetServer server, ConcurrentQueue<string?> handoff, ConnectionManager manager, AtherizSettings settings, CancellationToken stopping)
+    internal static Task AcceptLoopAsync(TelnetServer server, ConcurrentQueue<string?> handoff, ConnectionManager manager, AtherizSettings settings, CancellationToken stopping)
+    {
+        ArgumentNullException.ThrowIfNull(manager);
+        ArgumentNullException.ThrowIfNull(settings);
+        return AcceptClientsAsync(server, handoff, stopping, (listener, session, host, token) =>
+            NegotiateThenHandleAsync(listener, session, host, manager, settings, token));
+    }
+
+    internal static async Task AcceptClientsAsync(TelnetServer server, ConcurrentQueue<string?> handoff, CancellationToken stopping,
+        Func<TelnetServer, ServerSession, string, CancellationToken, Task> handle)
     {
         ArgumentNullException.ThrowIfNull(server);
         ArgumentNullException.ThrowIfNull(handoff);
-        ArgumentNullException.ThrowIfNull(manager);
-        ArgumentNullException.ThrowIfNull(settings);
         while (!stopping.IsCancellationRequested)
         {
             ServerSession pending;
@@ -833,7 +840,11 @@ public static class TelnetProtocol
             handoff.TryDequeue(out var host);
             var session = pending;
             var peerHost = host ?? "?";
-            var _ht = Task.Run(() => NegotiateThenHandleAsync(server, session, peerHost, manager, settings, stopping)); _ = _ht.ContinueWith(t => { if (t.IsFaulted && t.Exception is not null) Atheriz.Core.AtherizLogger.LogError($"[Telnet] HandleClient fault: {t.Exception}"); }, TaskScheduler.Default);
+            var handler = Task.Run(() => handle(server, session, peerHost, stopping));
+            _ = handler.ContinueWith(static task =>
+            {
+                if (task.Exception is { } error) AtherizLogger.LogError($"[Telnet] HandleClient fault: {error}");
+            }, TaskContinuationOptions.OnlyOnFaulted);
         }
     }
 

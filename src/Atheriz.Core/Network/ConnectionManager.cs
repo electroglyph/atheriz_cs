@@ -225,6 +225,20 @@ public class ConnectionManager
     /// </summary>
     public int SweepOrphanedConnections(TimeSpan maxPreLoginAge)
     {
+        lock (_sweepLock)
+            return _suspended ? 0 : Sweep(maxPreLoginAge);
+    }
+
+    private readonly Lock _sweepLock = new();
+    private bool _suspended;
+
+    internal void SuspendSweeps(bool suspended)
+    {
+        lock (_sweepLock) _suspended = suspended;
+    }
+
+    private int Sweep(TimeSpan maxPreLoginAge)
+    {
         var cutoff = DateTime.UtcNow - maxPreLoginAge;
         List<BaseConnection> stale = [];
         foreach (var c in ConnectionsSnapshot.Values)

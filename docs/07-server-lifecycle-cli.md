@@ -111,7 +111,27 @@ Two refusal cases protect you from shooting the wrong process:
 - No pid file but something is listening: stop refuses. Reconcile the stray listener by hand instead of letting the tool guess — or accept the guess explicitly with `./atheriz.sh stop -f`, which kills every process holding the port listener.
 - A pid file naming a process that fails verification (not a server, not listening, recycled pid): stop refuses. `./atheriz.sh stop -f` kills the named pid without verification.
 
-## 4. `restart`: stop, wait for the ports, start again
+## 4. Restarting the server
+
+### Gateway mode
+
+Use this opt-in mode for planned engine updates. Inside a generated game folder, switch a running game over once.
+
+```bash
+./atheriz.sh stop
+./atheriz.sh start --gateway
+./atheriz.sh restart
+```
+
+On Windows use `atheriz.cmd` with the same arguments. Add `--foreground` to the start command to keep the gateway in the terminal. Use the same game folder and save path for lifecycle commands. The mode lasts until `stop`. Start again with `--gateway` to keep it enabled.
+
+The gateway holds the public WebSocket and Telnet connections while the game process changes. The CLI and superuser `restart` command both prepare a replacement while play continues. Existing players can type during the brief save and load pause. Each connection has a bounded queue. A client exceeding the queue budget can be disconnected. New logins and game HTTP requests must wait for readiness. Browser dashboard sessions and open log streams may need to reconnect.
+
+Saved characters retain their room, account, terminal and map settings. Finish any active prompts, guest sessions and nested puppets first. If a restart is declined, finish the blocking interaction and retry. A build or checkpoint failure leaves the current game running. A worker crash or failure after the old worker exits ends continuity. Check `save/server.log`, fix the reported problem, then stop and start the gateway again.
+
+Use `reload` for compatible game plugins. Use a full stop and start for gateway, certificate, port, bind address or incompatible protocol updates. With HTTP enabled, `/health` reports gateway liveness and `/ready` returns 503 during handoff. Telnet-only mode uses local CLI control without opening an HTTP listener. Custom game protocols have no connection continuity guarantee.
+
+### Direct hosting
 
 ```bash
 cd mygame

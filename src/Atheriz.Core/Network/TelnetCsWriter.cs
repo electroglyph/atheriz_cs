@@ -7,8 +7,13 @@ namespace Atheriz.Core.Network;
 /// contract, so <see cref="TelnetConnection"/> keeps its pending-limiter accounting and fused
 /// prompt semantics while the wire is owned by telnet_cs.
 /// </summary>
-public sealed class TelnetCsWriter : ITelnetWriter, IDisposable
+public sealed class TelnetCsWriter : ITelnetWriter, IDisposable, IGmcpWriter
 {
+    bool IGmcpWriter.Enabled => _session.GmcpEnabled;
+    Task IGmcpWriter.SendAsync(byte[] body) =>
+        WriteAsync(static async (session, payload, token) =>
+            await session.SendGmcpAsync(payload, token).ConfigureAwait(false), body);
+
     private const byte TelnetWill = 251;
     private const byte TelnetWont = 252;
     private const byte TelnetEcho = 1;

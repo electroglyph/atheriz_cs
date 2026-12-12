@@ -180,6 +180,13 @@ public sealed class WebSocketConnection : BaseConnection
             // asynchronous and serialized behind _sendLock, so parking a
             // threadpool thread per send only adds scheduling delay.
             task = LockedSendAsync(bytes);
+            // Synchronous writes can all return the same cached completed task.
+            // Release each reservation here before task identity can alias another send.
+            if (task.IsCompletedSuccessfully)
+            {
+                _limiter.ReleaseSync(nb);
+                return;
+            }
             _limiter.Track(task, nb);
             // the completion callback rides the owning try — if the
             // attach itself throws, the catch below releases the reservation

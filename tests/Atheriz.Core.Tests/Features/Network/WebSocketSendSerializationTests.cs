@@ -40,6 +40,17 @@ public sealed class WebSocketSendSerializationTests
     }
 
     [Fact]
+    public void SynchronousSendsReleaseEveryReservationBeforeReturning()
+    {
+        var socket = new CapturingWebSocket();
+        using var connection = new WebSocketConnection(socket, "sync", new() { WebsocketMaxPendingSends = 1 });
+        for (int i = 0; i < 300; i++) connection.SendCommand("text", i);
+        Assert.Equal(300, socket.SendCount);
+        Assert.Equal(0, connection.PendingBytes);
+        Assert.Equal(0, connection.PendingCount);
+    }
+
+    [Fact]
     public void SendCommand_WireBytes_MatchLegacySerialization()
     {
         var socket = new CapturingWebSocket();

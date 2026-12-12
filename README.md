@@ -76,6 +76,8 @@ That creates `MyGame.csproj` (+ `.Host.csproj`/`HostProgram.cs` typed host), `Ga
 
 `new` seeds a world and starts the server in the background by default. Connect at `http://localhost:9999/` or use telnet on port `4444`. To run the same game in the foreground later, stop it first and run `./atheriz.sh start --foreground`.
 
+To keep WebSocket and Telnet clients connected through planned engine restarts, stop the game once and run `./atheriz.sh start --gateway` (Windows `atheriz.cmd start --gateway`). Use `restart` normally after that. See [gateway operation and limits](docs/07-server-lifecycle-cli.md#gateway-mode).
+
 For a non-interactive `new` (scripts, CI), pass the superuser credentials via the environment instead of the prompts:
 
 ```bash

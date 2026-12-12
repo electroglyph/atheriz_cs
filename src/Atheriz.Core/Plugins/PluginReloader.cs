@@ -17,6 +17,10 @@ public static class PluginReloader
         private readonly SemaphoreSlim _sem = new(1, 1);
         private readonly System.Threading.AsyncLocal<int> _recursion = new();
 
+        // A gateway reservation spans independent input callbacks. It must
+        // not grant reentrant access to work queued by the pipe reader.
+        public bool Reserve() => _sem.Wait(0);
+
         public bool TryEnter()
         {
             if (_recursion.Value > 0) { _recursion.Value++; return true; }
@@ -34,8 +38,10 @@ public static class PluginReloader
     }
 
     private static readonly ReentrantSkipGate _gate = new();
+    internal static bool ReserveForRestart() => _gate.Reserve();
+
     private static bool TryEnterGate() => _gate.TryEnter();
-    private static void ExitGate() => _gate.Exit();
+    internal static void ExitGate() => _gate.Exit();
     // Stamps of game-host outputs this process already reported as
     // restart-required (full path → mtime + length). A repeat check with
     // identical stamps is a no-op instead of a second restart demand: the

@@ -12,7 +12,7 @@ public static class AdminRoutes
 
     // Nullable comparison: a missing Content-Length (chunked) is never
     // greater, so chunked bodies fall through exactly as before.
-    private static bool IsBodyTooLarge(HttpContext ctx) => ctx.Request.ContentLength > MaxAdminBodyBytes;
+    internal static bool IsBodyTooLarge(HttpContext ctx) => ctx.Request.ContentLength > MaxAdminBodyBytes;
 
     public static void MapAdminRoutes(this WebApplication app, AtherizSettings settings)
     {

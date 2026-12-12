@@ -118,6 +118,110 @@ public class PortedServerIntegrationTests
         }
     }
 
+    [Fact(Timeout = 150000)]
+    public async Task GatewayRestartKeepsLiveSocketsAndRestoresMovement()
+    {
+        string dll = Path.Combine(SourceScan.RepoRoot(), "src", "Atheriz.Server", "bin", "Release", "net11.0", "Atheriz.Server.dll");
+        if (!File.Exists(dll)) dll = typeof(Atheriz.Server.Cli.AtherizCli).Assembly.Location;
+        var game = Directory.CreateTempSubdirectory("atheriz-gateway-test-").FullName;
+        int port = FindFreePortInt(), telnet = FindFreePortInt();
+        while (port == telnet) telnet = FindFreePortInt();
+        Dictionary<string, string> env = new()
+        {
+            ["Atheriz__WebserverPort"] = port.ToString(),
+            ["Atheriz__TelnetPort"] = telnet.ToString(),
+            ["Atheriz__WebserverInterface"] = "127.0.0.1",
+            ["Atheriz__TelnetInterface"] = "127.0.0.1",
+            ["Atheriz__SavePath"] = Path.Combine(game, "save"),
+            ["Atheriz__SecretPath"] = Path.Combine(game, "secret"),
+            ["ATHERIZ_ROOT"] = game
+        };
+        var salt = Globals.SaltProvider.CurrentSaltForTests;
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(game, "GameSettings.cs"), "public static class GameSettings { }");
+            await File.WriteAllTextAsync(Path.Combine(game, "GatewayGame.csproj"),
+                """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>""");
+            InitialSetup.DoSetup(new SetupOptions(Path.Combine(game, "save"), "gatewayadmin", "testpassword", Path.Combine(game, "secret")));
+            using var server = BackgroundServer.Start(dll, ["start", "--foreground", "--gateway"], game, env);
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(110));
+            var ct = deadline.Token;
+            Assert.True(await WaitForHealthAsync(port, 30000), server.ReadOutput());
+            using var socket = new ClientWebSocket();
+            using var terminal = new TcpClient();
+            await socket.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/ws"), ct);
+            await terminal.ConnectAsync(IPAddress.Loopback, telnet, ct);
+            var stream = terminal.GetStream();
+            async Task Send(string text)
+            {
+                byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(new object[] { "text", new[] { text }, new { } });
+                await socket.SendAsync(bytes.AsMemory(), WebSocketMessageType.Text, true, ct);
+            }
+            async Task ReadUntil(string expected)
+            {
+                byte[] buffer = new byte[65536];
+                StringBuilder messages = new();
+                while (!messages.ToString().Contains(expected, StringComparison.OrdinalIgnoreCase))
+                {
+                    var result = await socket.ReceiveAsync(buffer.AsMemory(), ct);
+                    Assert.NotEqual(WebSocketMessageType.Close, result.MessageType);
+                    messages.Append(Encoding.UTF8.GetString(buffer.AsSpan(0, result.Count)));
+                    Assert.DoesNotContain("not found", messages.ToString());
+                }
+            }
+            async Task ReadTerminal(string expected)
+            {
+                byte[] bytes = new byte[4096];
+                StringBuilder messages = new();
+                while (!messages.ToString().Contains(expected, StringComparison.OrdinalIgnoreCase))
+                {
+                    int length = await stream.ReadAsync(bytes, ct);
+                    Assert.True(length > 0, "Telnet socket closed during restart.");
+                    messages.Append(Encoding.UTF8.GetString(bytes, 0, length));
+                }
+            }
+            await ReadTerminal(">");
+            await Send("connect gatewayadmin testpassword");
+            await ReadUntil("Enter your choice");
+            // The wizard must remain live after a declined handoff.
+            string busy = await RunProcessAsync("dotnet", $"\"{dll}\" restart", game, env);
+            Assert.Contains("prompt", busy);
+            await Send("1");
+            await ReadUntil("limbo,4,4,4");
+            await Send("east");
+            await ReadUntil("limbo,5,4,4");
+            await stream.WriteAsync("he"u8.ToArray(), ct);
+            using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}") };
+            var restart = RunProcessAsync("dotnet", $"\"{dll}\" restart", game, env, 90000);
+            while (!restart.IsCompleted)
+            {
+                using var response = await http.GetAsync("/ready", ct);
+                if (response.StatusCode == HttpStatusCode.ServiceUnavailable) break;
+                await Task.Delay(20, ct);
+            }
+            Assert.False(restart.IsCompleted, restart.IsCompleted ? await restart : "");
+            await Send("east");
+            await stream.WriteAsync("lp\r\n"u8.ToArray(), ct);
+            string status = await restart;
+            Assert.True(status.Trim() == "ok", status + server.ReadOutput());
+            await ReadUntil("limbo,6,4,4");
+            await ReadTerminal("connect");
+            await Send("west");
+            await ReadUntil("limbo,5,4,4");
+            Assert.False(server.Proc.HasExited);
+            await RunProcessAsync("dotnet", $"\"{dll}\" stop", game, env);
+            await server.Proc.WaitForExitAsync(ct);
+            Assert.Equal(0, server.Proc.ExitCode);
+        }
+        finally
+        {
+            Globals.SaltProvider.Clear();
+            if (salt is not null) Globals.SaltProvider.SetSalt(salt);
+            GlobalTestEnv.Enter().Dispose();
+            Directory.Delete(game, true);
+        }
+    }
+
     [Fact(Timeout = 120000)]
     public async Task ServerLifecycle_WsAndTelnet_BasicCommands()
     {

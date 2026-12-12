@@ -16,6 +16,7 @@ public static class RestartHandler
         IGameBootstrap? bootstrap = null,
         Func<int?, Task<StopOutcome>>? stopAsync = null)
     {
+        if (stopAsync is null && buildAll is null && await Gateway.GatewayHost.ControlAsync("restart") is int result) return result;
         // Build-first, before stopping anything: restart exists to pull in
         // engine changes, and a failed build must leave the old server
         // running instead of taking it down with nothing to replace it.

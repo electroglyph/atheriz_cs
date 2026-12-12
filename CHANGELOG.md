@@ -4,6 +4,14 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.62.0.0] - 2026-12-12
+
+### Server lifecycle
+
+- Start with `--gateway` to keep WebSocket and Telnet clients connected through planned engine and game host restarts. Saved characters resume in their rooms with movement, channels and maps available.
+- The gateway queues input during the handoff and defers restarts during prompts, guest play and puppet transitions. A failed build or checkpoint leaves the original game running.
+- WebSocket writes that finish synchronously now release their pending send allowance immediately.
+
 ## [0.61.0.1] - 2026-12-11
 
 ### Webclient 1.14.3

@@ -66,7 +66,7 @@ public abstract class BaseConnection : Atheriz.Core.Commands.IMessageTarget, Ath
     private bool _disconnected;
     public string ClientHost { get; set; } = "?"; // set by subclasses; defaults to "?".
     /// <summary>UTC creation time; drives the orphan-sweep for never-logged-in sockets.</summary>
-    public DateTime ConnectedAtUtc { get; } = DateTime.UtcNow;
+    public DateTime ConnectedAtUtc { get; internal set; } = DateTime.UtcNow;
 
     // Async threadpool resolution via AsyncThreadPool; IsOnLoopThread checks ThreadId.
 
@@ -315,6 +315,8 @@ public abstract class BaseConnection : Atheriz.Core.Commands.IMessageTarget, Ath
                     {
                         if (_disconnected || _disposed) _inputQueue.Clear();
                         _inputRunning = false;
+                        _idle?.TrySetResult();
+                        _idle = null;
                         return;
                     }
                     item = _inputQueue.Dequeue();
@@ -340,9 +342,31 @@ public abstract class BaseConnection : Atheriz.Core.Commands.IMessageTarget, Ath
         }
     }
 
+    // A gateway barrier follows a batch, even when the last command fills
+    // the queue. Waiting for the drain must not consume another command slot.
+    private TaskCompletionSource? _idle;
+    internal Task WhenInputDrained()
+    {
+        lock (Lock)
+        {
+            if (!_inputRunning && _inputQueue.Count == 0) return Task.CompletedTask;
+            return (_idle ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
+        }
+    }
+
+    internal bool HasQueuedInput { get { lock (Lock) return _inputRunning || _inputQueue.Count != 0; } }
+
     public void ClearPendingInput()
     {
-        lock (Lock) { _inputQueue.Clear(); }
+        lock (Lock)
+        {
+            _inputQueue.Clear();
+            if (!_inputRunning)
+            {
+                _idle?.TrySetResult();
+                _idle = null;
+            }
+        }
     }
 
     internal void SetDisconnected(bool value)

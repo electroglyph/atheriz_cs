@@ -93,6 +93,55 @@ public class AsyncThreadPool : IDisposable
     // Relief idle bound: a relief worker with no work exits after this long.
     private static readonly TimeSpan ReliefIdleTimeout = TimeSpan.FromMilliseconds(500);
 
+    private TaskCompletionSource? _drained;
+    private int _delays;
+    private bool _pauseTicks;
+
+    internal void PauseTicks(bool paused)
+    {
+        lock (_queueLock) _pauseTicks = paused;
+    }
+
+    // Async ticks must relinquish their worker as soon as they yield. The ticker
+    // can retry an expired invocation even when the original never completes.
+    private int _asyncTicks;
+
+    internal bool AddTick(Func<Task> callback, string name) =>
+        AddInternal((Action)(() => TrackTick(callback())), name, tick: true);
+
+    private void TrackTick(Task task)
+    {
+        if (task.IsCompleted) return;
+        lock (_queueLock) _asyncTicks++;
+        _ = task.ContinueWith(_ =>
+        {
+            lock (_queueLock)
+            {
+                _asyncTicks--;
+                SignalDrain();
+            }
+        }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+    }
+
+    private void SignalDrain()
+    {
+        if (_drained is not { } drained || _currentTasks.Count != 0 || _queue.Count != 0 || _asyncTicks != 0) return;
+        _drained = null;
+        if (_delays == 0) drained.TrySetResult();
+        else drained.TrySetException(new InvalidOperationException("Delayed game work is pending."));
+    }
+
+    internal Task DrainAsync()
+    {
+        lock (_queueLock)
+        {
+            if (_delays != 0) throw new InvalidOperationException("Delayed game work is pending.");
+            if (_queue.Count == 0 && _currentTasks.Count == 0 && _asyncTicks == 0) return Task.CompletedTask;
+            _drained ??= new(TaskCreationOptions.RunContinuationsAsynchronously);
+            return _drained.Task;
+        }
+    }
+
     public int MaxThreads => _maxThreads;
     /// <summary>All active callbacks, including delayed work and tasks that released their slots.</summary>
     public int Busy { get { lock (_queueLock) return _currentTasks.Count; } }
@@ -196,6 +245,7 @@ public class AsyncThreadPool : IDisposable
             {
                 if (ownsSlot) ReleaseSlot();
                 _currentTasks.Remove(id);
+                SignalDrain();
                 if (_stopped && _currentTasks.Count == 0) Monitor.PulseAll(_queueLock);
             }
         }
@@ -365,7 +415,7 @@ public class AsyncThreadPool : IDisposable
         catch (Exception ex) { LogFailure(ex); }
     }
 
-    private bool AddInternal(Delegate callback, string name)
+    private bool AddInternal(Delegate callback, string name, bool tick = false)
     {
         ArgumentNullException.ThrowIfNull(callback);
         int limit;
@@ -373,6 +423,7 @@ public class AsyncThreadPool : IDisposable
         bool accepted;
         lock (_queueLock)
         {
+            if (tick && _pauseTicks) return false;
             stopped = _stopped;
             limit = _queueLimit;
             accepted = !stopped && (limit == 0 || _queue.Count < limit);
@@ -427,7 +478,13 @@ public class AsyncThreadPool : IDisposable
     private void Schedule(TimeSpan delay, Delegate callback)
     {
         using var suppression = ExecutionContext.IsFlowSuppressed() ? default : ExecutionContext.SuppressFlow();
-        _ = Task.Delay(delay).ContinueWith(_ => DispatchDelayed(callback), TaskScheduler.Default);
+        var timer = Task.Delay(delay);
+        lock (_queueLock) _delays++;
+        _ = timer.ContinueWith(_ =>
+        {
+            try { DispatchDelayed(callback); }
+            finally { lock (_queueLock) _delays--; }
+        }, TaskScheduler.Default);
     }
 
     private void DispatchDelayed(Delegate callback)

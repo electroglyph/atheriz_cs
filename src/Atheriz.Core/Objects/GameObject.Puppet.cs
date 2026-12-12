@@ -260,10 +260,14 @@ public partial class GameObject
     // at_post_puppet, at_puppet, at_unpuppet
     public virtual void AtPostPuppet()
     {
-// verbatim faithful
         Hookable(HookName.AtPostPuppet, () => 0);
+        RegisterPresence(resuming: false);
+    }
+
+    internal void RegisterPresence(bool resuming)
+    {
         IsConnected = true;
-        Suppress("AtPostPuppet", () => SendSessionCommand("logged_in"));
+        if (!resuming) Suppress("AtPostPuppet", () => SendSessionCommand("logged_in"));
         Suppress("AtPostPuppet", () =>
         {
             List<int> channelsCopy = ChannelsSnapshot;
@@ -285,7 +289,7 @@ public partial class GameObject
                 });
             }
         });
-        Suppress("AtPostPuppet", () =>
+        if (!resuming) Suppress("AtPostPuppet", () =>
         {
             if (GlobalServices.GetServerChannel() is Channel serverChannel)
             {
@@ -312,7 +316,7 @@ public partial class GameObject
                 commands.Add(key);
         });
         Suppress("AtPostPuppet", () => SendSessionCommand("player_commands", [commands], null));
-        Suppress("AtPostPuppet", () =>
+        if (!resuming) Suppress("AtPostPuppet", () =>
         {
             var wrapped = GameUtils.WrapXterm256(Name ?? "", fg: 15, bold: true);
             Msg($"You become {wrapped}.");
@@ -344,7 +348,7 @@ public partial class GameObject
                 // (return value ignored upstream too; map_enable below is
                 // unconditional). MoveTo runs force:true so hooks fire
                 // exactly once.
-                Suppress("AtPostPuppet", () =>
+                if (!resuming) Suppress("AtPostPuppet", () =>
                 {
                     var destObj = ResolveLocationObject();
                     object? destArg = null;

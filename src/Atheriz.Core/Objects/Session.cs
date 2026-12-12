@@ -128,6 +128,18 @@ public class Session : Atheriz.Core.Commands.ISessionProvider, Atheriz.Core.Comm
     // InputFuture slot, force-completing each other's prompts with ""
     // forever. Checked and set under Lock; cleared when the wizard ends.
     private bool _wizardActive;
+    internal bool CanHandoff
+    {
+        get
+        {
+            lock (Lock)
+                return !Closed && !_wizardActive && InputFuture is null && !InputMasked &&
+                    _puppetStack.Count == 0 && _restorePending.Count == 0 &&
+                    ((Account is null && Puppet is null) ||
+                     (Account is not null && Puppet is { IsTemporary: false, IsDeleted: false }));
+        }
+    }
+
     internal bool TryStartWizard() { lock (Lock) { if (_wizardActive) return false; _wizardActive = true; return true; } }
     internal void EndWizard() { lock (Lock) { _wizardActive = false; } }
     // Wontfix: puppet snapshot incomplete — only is_pc/privilege_level per puppet.py:110,138-142.

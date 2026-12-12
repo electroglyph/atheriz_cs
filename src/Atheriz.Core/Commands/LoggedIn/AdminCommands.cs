@@ -211,6 +211,7 @@ public sealed class ShutdownCommand : LoggedInCommand
 
 public sealed class RestartCommand : LoggedInCommand
 {
+    internal static Action<GameObject>? GatewayRestart { get; set; }
     public override string Key => "restart";
     public override string Desc => "Rebuild and restart the server.";
     public override string Category => "Admin";
@@ -220,6 +221,11 @@ public sealed class RestartCommand : LoggedInCommand
     protected override void RunPuppetRaw(GameObject go, string raw, CancellationToken ct)
     {
         go.Msg("Initiating server restart...");
+        if (GatewayRestart is { } restart)
+        {
+            restart(go);
+            return;
+        }
         var settings = AtherizSettings.Global;
         int port = settings.WebserverPort;
         string secretPath = settings.SecretPath;

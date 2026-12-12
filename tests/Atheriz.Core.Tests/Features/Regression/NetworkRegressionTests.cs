@@ -290,8 +290,8 @@ public class NetworkRegressionTests
     public void AcceptChecks_PrecedeHandlerSpawn()
     {
         var src = SourceScan.Read("src", "Atheriz.Core", "Network", "TelnetProtocol.cs");
-        int accept = src.IndexOf("AcceptTcpAsync", StringComparison.Ordinal);
-        int spawn = src.IndexOf("NegotiateThenHandleAsync", accept, StringComparison.Ordinal);
+        int accept = src.IndexOf("await server.AcceptTcpAsync(", StringComparison.Ordinal);
+        int spawn = src.IndexOf("Task.Run(() => handle(", accept, StringComparison.Ordinal);
         Assert.True(accept >= 0 && spawn > accept);
         Assert.Contains("ConnectionRefusedByFilterException", src.Substring(accept, spawn - accept));
     }

@@ -292,7 +292,7 @@ public sealed class AsyncTicker
                     {
                         if (ct.IsCancellationRequested) break;
                         // The worker starts the callback. Its async completion owns the pending entry.
-                        if (!_pool.AddTask(() => { _ = TickOnceAsync(c, tick, ct); }, c.Method.Name))
+                        if (!_pool.AddTick(() => TickOnceAsync(c, tick, ct), c.Method.Name))
                             Release(c, tick);
                     }
                     nextTick += intervalSeconds;

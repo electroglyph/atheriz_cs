@@ -31,7 +31,7 @@ public static class ServerLifecycle
     /// Mirrors <c>do_startup()</c> at startstop.py:30-46.
     /// Delegates to <c>StartStop.DoStartup</c> faithful implementation.
     /// </summary>
-    public static void DoStartup(AtherizSettings? settings = null, IGameBootstrap? bootstrap = null)
+    public static void DoStartup(AtherizSettings? settings = null, IGameBootstrap? bootstrap = null, Action? restoreSessions = null)
     {
         settings ??= AtherizSettings.Global;
         long gen;
@@ -50,7 +50,7 @@ public static class ServerLifecycle
 
         // StartStop loads and publishes each world service in boot order.
         // Readiness reports success ONLY when startup actually succeeded.
-        try { StartStop.DoStartup(null, null, settings, bootstrap); }
+        try { StartStop.DoStartup(null, null, settings, bootstrap, restoreSessions); }
         catch (Exception ex)
         {
             AtherizLogger.LogError($"StartStop.DoStartup failed:\n{ex}");

@@ -163,7 +163,10 @@ public static class StopHandler
     }
 
     public static async Task<int> StopAsync(int? portOverride, bool force = false)
-        => (await StopDetailedAsync(portOverride, force).ConfigureAwait(false)).ExitCode;
+    {
+        if (!force && await Gateway.GatewayHost.ControlAsync("stop") is int result) return result;
+        return (await StopDetailedAsync(portOverride, force).ConfigureAwait(false)).ExitCode;
+    }
 
     internal static async Task<StopOutcome> StopDetailedAsync(int? portOverride, bool force = false)
     {

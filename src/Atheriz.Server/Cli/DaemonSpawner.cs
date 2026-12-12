@@ -1,3 +1,4 @@
+using Atheriz.Server.Gateway;
 using System.Net;
 using Atheriz.Server.Hosting;
 
@@ -82,7 +83,7 @@ public static class DaemonSpawner
     public static bool IsSafeHost(string? host)
         => host is null || IPAddress.TryParse(host, out _);
 
-    public static async Task<int> SpawnStart(string gameFolderAbs, int? port, string? host, int? telnetPort, string? gameHostDll = null)
+    public static async Task<int> SpawnStart(string gameFolderAbs, int? port, string? host, int? telnetPort, string? gameHostDll = null, bool gateway = false)
     {
         ArgumentException.ThrowIfNullOrEmpty(gameFolderAbs);
         if (!IsSafeHost(host)) { Console.Error.WriteLine($"Invalid --host value: {host}"); return 2; }
@@ -106,9 +107,18 @@ public static class DaemonSpawner
             UseShellExecute = false,
             CreateNoWindow = true,
         };
+        if (gateway && OperatingSystem.IsWindows())
+        {
+            var source = gameHostDll ?? WorkerProcess.Entry;
+            psi.FileName = "dotnet";
+            psi.Environment[WorkerProcess.SourceKey] = source;
+            if (Atheriz.Core.Plugins.EngineBuilder.TryResolveEngineRoot(out var root)) psi.Environment["ATHERIZ_ROOT"] = root;
+            dllArg = WorkerProcess.Stage(source);
+        }
         if (dllArg is not null) psi.ArgumentList.Add(dllArg);
         psi.ArgumentList.Add("start");
         psi.ArgumentList.Add("--foreground");
+        if (gateway) psi.ArgumentList.Add("--gateway");
         if (port is not null) { psi.ArgumentList.Add("--port"); psi.ArgumentList.Add(port.Value.ToString()); }
         if (host is not null) { psi.ArgumentList.Add("--host"); psi.ArgumentList.Add(host); }
         if (telnetPort is not null) { psi.ArgumentList.Add("--telnet-port"); psi.ArgumentList.Add(telnetPort.Value.ToString()); }
@@ -143,7 +153,8 @@ public static class DaemonSpawner
                 var (ready, died) = await WaitForReadyAsync(
                     () => PidFile.TryReadPid(pidPath),
                     childPid,
-                    () => !webEnabled || PidFile.IsPortListening(expectedPort),
+                    () => (!webEnabled || PidFile.IsPortListening(expectedPort)) &&
+                        (!gateway || PidFile.TryReadPid(Path.Combine(Path.GetDirectoryName(pidPath) ?? gameFolderAbs, "gateway.pid")) == childPid),
                     () => !child.HasExited,
                     ReadinessTimeout,
                     PollCadence,

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 
 [assembly: InternalsVisibleTo("Atheriz.Core.Tests")]
+[assembly: InternalsVisibleTo("Atheriz.Server")]
 
 namespace Atheriz.Core.Utils;
 

@@ -1,3 +1,4 @@
+using Atheriz.Server.Gateway;
 using System.CommandLine;
 using Atheriz.Core.Plugins;
 
@@ -68,12 +69,16 @@ public static class AtherizCli
 
         var start = new Command("start", "Start the AtheriZ server");
         var startPort = PortOption(); var startHost = HostOption(); var startTelnet = TelnetPortOption(); var startFg = ForegroundOption();
+        var gateway = new Option<bool>("--gateway") { Description = "Keep WebSocket and Telnet clients connected across worker restarts" };
+        start.Options.Add(gateway);
         start.Options.Add(startPort); start.Options.Add(startHost); start.Options.Add(startTelnet); start.Options.Add(startFg);
         start.SetAction((ParseResult pr) => pr.GetValue(startFg)
-            ? Hosting.ServerHost.RunForegroundAsync(
-                pr.GetValue(startPort), pr.GetValue(startHost), TelnetPortOrEnv(pr.GetValue(startTelnet)), bootstrap)
+            ? pr.GetValue(gateway)
+                ? GatewayHost.RunAsync(pr.GetValue(startPort), pr.GetValue(startHost), TelnetPortOrEnv(pr.GetValue(startTelnet)))
+                : Hosting.ServerHost.RunForegroundAsync(
+                    pr.GetValue(startPort), pr.GetValue(startHost), TelnetPortOrEnv(pr.GetValue(startTelnet)), bootstrap)
             : DaemonSpawner.SpawnStart(Directory.GetCurrentDirectory(),
-                pr.GetValue(startPort), pr.GetValue(startHost), TelnetPortOrEnv(pr.GetValue(startTelnet))));
+                pr.GetValue(startPort), pr.GetValue(startHost), TelnetPortOrEnv(pr.GetValue(startTelnet)), gateway: pr.GetValue(gateway)));
 
         var stop = new Command("stop", "Stop the AtheriZ server");
         var stopPort = PortOption();
@@ -161,6 +166,7 @@ public static class AtherizCli
 
     public static Task<int> InvokeAsync(string[] args, IGameBootstrap? bootstrap = null)
     {
+        if (args is ["gateway-worker", var input, var output]) return GameWorker.RunAsync(input, output, bootstrap);
         if (args.Length == 0) args = ["--help"];
         return Build(bootstrap).Parse(NormalizeArgs(args)).InvokeAsync();
     }

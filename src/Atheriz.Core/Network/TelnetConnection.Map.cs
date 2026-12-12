@@ -5,6 +5,14 @@ using telnet_cs.Protocol;
 
 namespace Atheriz.Core.Network;
 
+internal interface IGmcpWriter
+{
+    bool Enabled { get; }
+    Task SendAsync(byte[] body);
+}
+
+internal sealed record TelnetFeatures(bool Echo, bool Commands, bool Map, bool Visible);
+
 public partial class TelnetConnection
 {
     private const string MapModule = "Atheriz.Map";
@@ -20,6 +28,18 @@ public partial class TelnetConnection
     private bool _mapVisible;
     private byte[]? _mapFrame;
 
+    internal TelnetFeatures Features
+    {
+        get { lock (_gmcpLock) return new(_supportsCommandEcho, _supportsCommands, _supportsMap, _mapVisible); }
+        set
+        {
+            lock (_gmcpLock)
+                (_supportsCommandEcho, _supportsCommands, _supportsMap, _mapVisible) = value;
+        }
+    }
+
+    internal bool Writing => Volatile.Read(ref _inflight) != 0;
+
     internal void ReceiveAtherizGmcp(string package, JsonNode? value)
     {
         if (package is "Core.Supports.Set" or "Core.Supports.Add" or "Core.Supports.Remove" or MapModule + ".Size" or MapModule + ".Reader")
@@ -34,7 +54,7 @@ public partial class TelnetConnection
 
     private void ApplyAtherizGmcp(string package, JsonNode? value)
     {
-        if (Writer is not TelnetCsWriter writer || !writer.Session.GmcpEnabled) return;
+        if (Writer is not IGmcpWriter writer || !writer.Enabled) return;
         if ((package is "Core.Supports.Set" or "Core.Supports.Add" or "Core.Supports.Remove") && value is JsonArray modules)
         {
             bool hadCommandEcho = _supportsCommandEcho;
@@ -86,7 +106,7 @@ public partial class TelnetConnection
     {
         lock (_gmcpLock)
         {
-            if (!_supportsCommands || Writer is not TelnetCsWriter writer || !writer.Session.GmcpEnabled) return;
+            if (!_supportsCommands || Writer is not IGmcpWriter writer || !writer.Enabled) return;
         }
 
         GameObject? puppet;
@@ -137,7 +157,7 @@ public partial class TelnetConnection
             _ => null,
         };
         if (suffix is null) return false;
-        if (Writer is not TelnetCsWriter writer) return true;
+        if (Writer is not IGmcpWriter writer) return true;
         object? first = args?.FirstOrDefault();
         object? payload = suffix switch
         {
@@ -155,7 +175,7 @@ public partial class TelnetConnection
             if (suffix == "Enable") _mapVisible = true;
             if (suffix == "Disable") _mapVisible = false;
             if (suffix == "Frame" && body.Length + 5 <= _settings.TelnetMaxPendingBytes) _mapFrame = body;
-            if (_supportsMap && writer.Session.GmcpEnabled) SendGmcpBody(body);
+            if (_supportsMap && writer.Enabled) SendGmcpBody(body);
         }
         return true;
     }
@@ -177,12 +197,9 @@ public partial class TelnetConnection
     {
         try
         {
-            if (Writer is TelnetCsWriter writer)
+            if (Writer is IGmcpWriter writer)
             {
-                await writer.WriteAsync(static async (session, payload, token) =>
-                {
-                    await session.SendGmcpAsync(payload, token).ConfigureAwait(false);
-                }, body).ConfigureAwait(false);
+                await writer.SendAsync(body).ConfigureAwait(false);
             }
         }
         catch (ObjectDisposedException) { }
