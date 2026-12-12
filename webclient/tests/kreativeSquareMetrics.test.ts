@@ -29,3 +29,15 @@ it('gives xterm the same advance for every keyboard character and full block', (
         expect(ctx.measureText(String.fromCharCode(code)).width).toBeCloseTo(block);
     }
 });
+
+it.each(['AV', 'To', 'Hello', '12345'])('keeps native kerning for %s in the map font', text => {
+    const ctx = document.createElement('canvas').getContext('2d')!;
+    function adjustment(family: string): number {
+        ctx.font = `36px ${family}`;
+        const separate = [...text].reduce((width, char) => width + ctx.measureText(char).width, 0);
+        return ctx.measureText(text).width - separate;
+    }
+    const regular = adjustment('KreativeSquare');
+    expect(regular).toBeLessThan(0);
+    expect(adjustment(mapFontFamily)).toBeCloseTo(regular, 1);
+});

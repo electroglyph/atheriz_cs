@@ -41,6 +41,7 @@ const terminalOptions = {
     cursorInactiveStyle: 'none' as const,
     cursorStyle: readSetting('cursorstyle', 'block') as 'block' | 'underline' | 'bar',
     fontFamily: readSetting('font', '"Fira Custom", Menlo, monospace'),
+    fontKerning: true,
     fontSize: readNumberSetting('fontsize', 19),
     cursorBlink: readBooleanSetting('cursorblink', true),
     scrollback: readNumberSetting('scrollback', 8192),

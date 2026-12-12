@@ -8,7 +8,8 @@ Webclient (`webclient/`) release notes, split out from the engine `CHANGELOG.md`
 ### Fonts and maps
 
 - Kreative Square uses Fira Code Medium for printable ASCII with tighter spacing in regular text.
-- The map terminal centers letters in square cells. The editor sizes tiles from the full block so adjacent symbols meet at their edges.
+- Both terminals use font kerning where it fits. Map symbols stay aligned to their original columns.
+- The editor sizes tiles from the full block so adjacent symbols meet at their edges.
 
 ## [1.14.3] - 2026-12-11
 

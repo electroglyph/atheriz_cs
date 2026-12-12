@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, r
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-const repository = 'https://github.com/electroglyph/xterm.js.git';
+const repository = process.env.XTERM_OVERLAY_SOURCE || 'https://github.com/electroglyph/xterm.js.git';
 const branch = 'overlay';
 const webclient = path.resolve(import.meta.dirname, '..');
 const modules = path.join(webclient, 'node_modules');
