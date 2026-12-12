@@ -9,6 +9,7 @@ Webclient release notes live in `webclient/CHANGELOG.md`.
 ### World editing
 
 - Room edits reject blocked chains while preserving valid swaps and independent moves.
+- Moving or swapping rooms updates incoming exits across floors and areas and refreshes occupant commands.
 
 ### Movement
 

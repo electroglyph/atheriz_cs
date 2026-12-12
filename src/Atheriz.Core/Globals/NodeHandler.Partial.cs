@@ -388,6 +388,31 @@ public partial class NodeHandler
     public void RemapDoors(Dictionary<Coord, Coord> oldToNewFull)
         => RemapDoors(oldToNewFull, []);
 
+    // Room moves are simultaneous. Remove every old key before inserting
+    // replacements so swaps cannot overwrite or move the same edge twice.
+    internal void MoveTransitionEndpoints(Dictionary<Coord, Coord> moves)
+    {
+        using (WriteScope2())
+        {
+            var edges = _transitions.Where(pair => moves.ContainsKey(pair.Key.From)
+                || moves.ContainsKey(pair.Key.To)).ToList();
+            if (edges.Count == 0) return;
+            foreach (var (key, _) in edges)
+            {
+                _transitions.Remove(key);
+                _removedTrans.Add(key);
+            }
+            foreach (var (key, edge) in edges)
+            {
+                var from = moves.GetValueOrDefault(key.From, key.From);
+                var to = moves.GetValueOrDefault(key.To, key.To);
+                _transitions.TryAdd((from, to), new Transition(from, to, edge.Name));
+            }
+            _modified2 = true;
+            _transGen++;
+        }
+    }
+
     public void RemapTransitions(Dictionary<Coord, Coord> oldToNewFull)
     {
         Lock2.EnterWriteLock();

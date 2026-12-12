@@ -301,45 +301,32 @@ public sealed class NodeGrid
                 }
                 catch (Exception logEx) { AtherizLogger.LogDebug($"Suppressed NodeGrid.ApplyMoves member scan: {logEx.Message}", "NodeGrid"); }
             }
-            // rewrite links inside this grid
-            affected = moved.ToDictionary(m => m.node.Id, m => m.node);
-            // Direct enumeration: the loop rewrites node internals under node
-            // locks and never mutates the grid dict, so no snapshot is needed.
-            foreach (var other in _nodes.Values)
-            {
-                bool rewritten;
-                other.NodeLock.EnterWriteLock();
-                try { rewritten = other.RemapLinkCoordsNoLock(oldToNewFull); }
-                finally { other.NodeLock.ExitWriteLock(); }
-                if (rewritten) affected[other.Id] = other;
-            }
+            foreach (var (node, _) in moved) affected[node.Id] = node;
+            RewriteIncomingLinks(oldToNewFull, affected);
         }
         finally { Lock.ExitWriteLock(); }
 
-        // door remap via NodeHandler
         var nh = NodeHandler.GetCurrent();
-        if (nh is not null && oldToNewFull.Count > 0)
-        {
-            nh.RemapDoors(oldToNewFull, remap);
-            nh.RemapTransitions(oldToNewFull);
-        }
-
-        // cross-area transitions
-        List<(Node node, NodeLink link)> crossLinks = [];
-        Lock.EnterReadLock();
-        try
-        {
-            // Snapshot through the node-locked getter — reading the raw list
-            // here (grid lock only) raced a concurrent AddLink into
-            // InvalidOperationException mid-enumeration. Grid → node-read
-            // nests the same way AddNode does, so no new lock order.
-            foreach (var node in _nodes.Values)
-                foreach (var link in node.GetLinks())
-                    if (link.Coord.Area != Area) crossLinks.Add((node, link));
-        }
-        finally { Lock.ExitReadLock(); }
         if (nh is not null)
-            foreach (var (node, link) in crossLinks) nh.AddTransition(new Transition(node.Coord, link.Coord, link.Name));
+        {
+            // Visit one grid at a time. Incoming exits may originate on
+            // another floor of this area as well as in other areas.
+            if (ReferenceEquals(nh.GetArea(Area)?.GetGrid(Z), this))
+            {
+                foreach (var area in nh.GetAreas())
+                foreach (var grid in area.Grids.Values)
+                {
+                    if (ReferenceEquals(grid, this)) continue;
+                    grid.Lock.EnterReadLock();
+                    try { grid.RewriteIncomingLinks(oldToNewFull, affected); }
+                    finally { grid.Lock.ExitReadLock(); }
+                }
+            }
+            nh.RemapDoors(oldToNewFull, remap);
+            nh.MoveTransitionEndpoints(oldToNewFull);
+            foreach (var (node, _) in moved)
+                SyncCrossAreaTransitions(node.GetLinks(), node.Coord, isAdd: true);
+        }
 
         // rebuild ExitCommands
         foreach (var node in affected.Values)
@@ -347,6 +334,19 @@ public sealed class NodeGrid
                 try { node.AddExits(obj); } catch (Exception logEx) { AtherizLogger.LogDebug($"Suppressed NodeGrid.ApplyMoves: {logEx.Message}", "NodeGrid"); }
 
         return failed.ToList();
+    }
+
+    private void RewriteIncomingLinks(Dictionary<Coord, Coord> moves, Dictionary<int, Node> affected)
+    {
+        foreach (var node in _nodes.Values)
+        {
+            node.NodeLock.EnterWriteLock();
+            try
+            {
+                if (node.RemapLinkCoordsNoLock(moves)) affected[node.Id] = node;
+            }
+            finally { node.NodeLock.ExitWriteLock(); }
+        }
     }
 
     public void Clear()
