@@ -407,8 +407,8 @@ public class PortedMazeBackgroundRegressionTests
                 var sNode = new Node(new Coord("isolated", 0, 0, 0), "start");
                 var eNode = new Node(new Coord("isolated", 2, 2, 0), "end");
                 // No links — disconnected
-                grid.Nodes[(0, 0)] = sNode;
-                grid.Nodes[(2, 2)] = eNode;
+                grid.AddNode(sNode);
+                grid.AddNode(eNode);
                 area.AddGrid(grid);
                 isolatedNh.AddArea(area);
                 NodeHandler.SetCurrent(isolatedNh);

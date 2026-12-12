@@ -14,6 +14,10 @@ Webclient release notes live in `webclient/CHANGELOG.md`.
 
 - Missing homes and unresolved destinations leave the mover at its current location.
 
+### Navigation
+
+- Pathfinding uses the supplied world even when the global node handler is absent or different.
+
 ## [0.60.0.3] - 2026-12-11
 
 ### Thread pool

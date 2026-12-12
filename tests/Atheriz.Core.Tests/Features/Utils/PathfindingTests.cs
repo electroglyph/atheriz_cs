@@ -42,4 +42,20 @@ public class PathfindingTests
         }
         finally { NodeHandler.SetCurrent(null); ObjectRegistry.ClearAll(); }
     }
+
+    [Fact]
+    public void ExplicitWorldResolvesPathsWithoutAnAmbientHandler()
+    {
+        using var env = GlobalTestEnv.Enter();
+        var world = new NodeHandler(autoLoad: false);
+        var a = new Node(new Coord("isolated", 0, 0, 0));
+        var b = new Node(new Coord("isolated", 1, 0, 0));
+        a.AddLink(new NodeLink("east", b.Coord));
+        world.AddNode(a);
+        world.AddNode(b);
+        NodeHandler.SetCurrent(null);
+        Assert.Equal([a.Coord, b.Coord], Pathfind.FindPath(a.Coord, b.Coord, world));
+        Assert.True(Pathfind.AStar(a, b, handler: world).Found);
+        Assert.False(Pathfind.AStar(new Node(a.Coord), b, handler: world).Found);
+    }
 }

@@ -83,15 +83,16 @@ public static class Pathfind
     public static (bool Found, List<Node> Path, List<Coord> ClosedSet) AStar(Node start, Node end, GameObject? caller = null, NodeHandler? handler = null, int? maxIterationsOverride = null)
     {
         List<Coord> visited = [];
-        var path = Search(start, end, caller, handler ?? NodeHandler.GetCurrent(), maxIterationsOverride, visited);
+        handler ??= NodeHandler.GetCurrent();
+        if (handler is null || !ReferenceEquals(handler.GetNode(start.Coord), start))
+            return (false, [], visited);
+        var path = Search(start, end, caller, handler, maxIterationsOverride, visited);
         return (path is not null, path ?? [], visited);
     }
 
-    private static List<Node>? Search(Node start, Node end, GameObject? caller, NodeHandler? handler,
+    private static List<Node>? Search(Node start, Node end, GameObject? caller, NodeHandler handler,
         int? maxIterationsOverride, List<Coord>? visited = null)
     {
-        if (handler is null || start.Grid is null) return null;
-
         // All exits cost one hop. Coordinate distance can overestimate the
         // remaining cost because an exit can connect distant rooms.
         Queue<PathNode> frontier = new();
