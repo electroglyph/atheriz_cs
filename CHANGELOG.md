@@ -10,6 +10,7 @@ Webclient release notes live in `webclient/CHANGELOG.md`.
 
 - Room edits reject blocked chains while preserving valid swaps and independent moves.
 - Moving or swapping rooms updates incoming exits across floors and areas and refreshes occupant commands.
+- Erasing the last map cell leaves the map empty across edits and restarts.
 
 ### Movement
 

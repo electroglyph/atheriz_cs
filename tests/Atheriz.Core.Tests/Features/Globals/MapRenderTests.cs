@@ -64,4 +64,22 @@ public class MapRenderTests
         Assert.Equal("+", restored.PostGrid[(1, 0)]);
         Assert.Equal("dock", Assert.Single(restored.LegendEntries).Desc);
     }
+
+    [Fact]
+    public void ErasingTheFinalCellSurvivesAnotherBatchAndReload()
+    {
+        using var env = GlobalTestEnv.Enter();
+        var handler = new MapHandler(false);
+        var map = handler.EnsureMapInfo("empty", 0);
+        map.UpdateGrid((1, 2), "x");
+        handler.Save();
+        using (map.BatchUpdate()) map.RemovePreCell((1, 2));
+        Assert.Empty(map.PostGrid);
+        using (map.BatchUpdate()) Assert.Empty(map.PreGrid);
+        handler.Save();
+        var restored = new MapHandler().GetMapInfo("empty", 0);
+        Assert.NotNull(restored);
+        Assert.Empty(restored.PostGrid);
+        Assert.Empty(restored.PreGrid);
+    }
 }

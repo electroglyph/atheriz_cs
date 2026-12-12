@@ -637,6 +637,8 @@ public class MapInfo
         using (WriteScope())
         {
             if (!_preGrid.Remove(coord)) return;
+            // Only an imported post-only grid should seed the next batch.
+            if (_preGrid.Count == 0) _postGrid.Clear();
             MapChanged = true;
             IsModified = true;
         }
