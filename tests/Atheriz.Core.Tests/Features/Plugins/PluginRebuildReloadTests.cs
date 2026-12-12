@@ -370,6 +370,7 @@ public class PluginRebuildReloadTests
             File.WriteAllText(Path.Combine(dir, "broken.csproj"), "<Project><broken>");
             Assert.Contains(PluginBuilder.FindBuildProjects(AtherizSettings.Global),
                 project => Path.GetFileName(project) == "broken.csproj");
+            var channel = Channel.Create("Server");
             var caller = GameObject.Create("reload operator", privilege: Privilege.Admin);
             new Atheriz.Core.Commands.LoggedIn.ReloadCommand().Run(caller, "");
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
@@ -377,6 +378,9 @@ public class PluginRebuildReloadTests
             while (!caller.PeekMessages().Any(message => message.Contains("broken.csproj", StringComparison.Ordinal)))
                 await timer.WaitForNextTickAsync(deadline.Token);
             Assert.Contains(caller.PeekMessages(), message => message.Contains("build failed", StringComparison.Ordinal));
+            var history = channel.History;
+            Assert.Contains(history.SkipLast(1), message => message.Contains("broken.csproj", StringComparison.Ordinal));
+            Assert.Contains(history[^1], caller.PeekMessages());
         }
         finally
         {

@@ -15,52 +15,43 @@ public sealed class ReloadCommand : LoggedInCommand
     protected override void RunPuppetRaw(GameObject go, string raw, CancellationToken ct)
     {
         if (RestartCommand.TryGatewayRestart(go)) return;
-        Atheriz.Core.Objects.GameObject? channel;
-        try
-        {
-            // the channel fetch itself can throw; keep it inside
-            // try so a broken channel service still reaches the reload.
-            channel = GlobalServices.GetServerChannel();
-            try { if (channel is Atheriz.Core.Objects.Channel ch) ch.Send("Reloading game code..."); } catch (Exception) { }
-            try { AtherizLogger.LogInformation($"Reload check triggered by {go.Name} ({go.Id})"); } catch (Exception) { }
-        }
-        catch (Exception ex) { try { go.Msg($"Reload failed: {ex.Message}"); } catch (Exception) { } return; }
-        // never block the command thread on the async reload work
-        // (Python reload.py:43 runs it inline, stalling dispatch). The
-        // continuation reports the first cause instead of swallowing it.
-        var capturedGo = go;
-        var capturedChannel = channel;
-        try
-        {
-            _ = FinishReloadAsync(
-                Task.Run(() => PluginReloader.ReloadLiveAsync(AtherizSettings.Global, ct), ct),
-                capturedGo, capturedChannel);
-        }
-        catch (Exception ex) { try { go.Msg($"Reload failed: {ex.Message}"); } catch (Exception) { } }
+        BeginReload(go);
+        _ = FinishReloadAsync(go, ct);
     }
 
-    private static async Task FinishReloadAsync(Task<ReloadBuildResult> reloadTask, Atheriz.Core.Objects.GameObject go, Atheriz.Core.Objects.GameObject? channel)
+    internal static void BeginReload(GameObject player)
     {
-        ArgumentNullException.ThrowIfNull(reloadTask);
+        Announce("Reloading game code...");
+        try { AtherizLogger.LogInformation($"Reload check triggered by {player.Name} ({player.Id})"); }
+        catch (Exception) { }
+    }
+
+    private static void Announce(string message) => Announce(message, null);
+
+    internal static void Announce(string message, GameObject? player)
+    {
+        // The replacement worker and reloaded plugins can own a new channel instance.
+        try
+        {
+            if (GlobalServices.GetServerChannel() is Channel ch && ch.Send(message, from: null, recipient: player)) return;
+        }
+        catch (Exception ex) { AtherizLogger.LogDebug($"Could not announce reload progress: {ex.Message}"); }
+        try { player?.Msg(message); }
+        catch (Exception ex) { AtherizLogger.LogDebug($"Could not deliver reload result: {ex.Message}"); }
+    }
+
+    private static async Task FinishReloadAsync(GameObject player, CancellationToken ct)
+    {
         string result;
         try
         {
-            result = (await reloadTask.ConfigureAwait(false)).Message;
+            var reload = await Task.Run(() => PluginReloader.ReloadLiveAsync(AtherizSettings.Global, ct, Announce), ct)
+                .ConfigureAwait(false);
+            result = reload.Message;
         }
         catch (OperationCanceledException) { result = "Reload canceled."; }
-        catch (Exception ex)
-        {
-            result = $"Reload failed: {ex.Message}";
-        }
-        if (channel is Atheriz.Core.Objects.Channel ch)
-        {
-            try { ch.Send(result); } catch (Exception) { }
-            try { go.Msg(result); } catch (Exception) { }
-        }
-        else
-        {
-            try { go.Msg(result); } catch (Exception) { }
-        }
+        catch (Exception ex) { result = $"Reload failed: {ex.Message}"; }
+        Announce(result, player);
     }
 }
 
@@ -225,6 +216,7 @@ public sealed class RestartCommand : LoggedInCommand
     {
         if (GatewayRestart is not { } restart) return false;
         player.Msg("Initiating server restart...");
+        ReloadCommand.BeginReload(player);
         restart(player);
         return true;
     }

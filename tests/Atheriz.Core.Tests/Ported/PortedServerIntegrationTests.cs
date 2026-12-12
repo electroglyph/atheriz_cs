@@ -165,7 +165,16 @@ public class PortedServerIntegrationTests
     [Theory(Timeout = 150000)]
     [InlineData("restart")]
     [InlineData("reload")]
-    public async Task GatewayRestartKeepsLiveSocketsAndRestoresMovement(string command)
+    public Task GatewayRestartKeepsLiveSocketsAndRestoresMovement(string command)
+        => RunGatewaySessionAsync(command, inGame: false);
+
+    [Theory(Timeout = 150000)]
+    [InlineData("restart")]
+    [InlineData("reload")]
+    public Task GatewayCommandReportsProgressAcrossWorkerChanges(string command)
+        => RunGatewaySessionAsync(command, inGame: true);
+
+    private static async Task RunGatewaySessionAsync(string command, bool inGame)
     {
         string dll = Path.Combine(SourceScan.RepoRoot(), "src", "Atheriz.Server", "bin", "Release", "net11.0", "Atheriz.Server.dll");
         if (!File.Exists(dll)) dll = typeof(Atheriz.Server.Cli.AtherizCli).Assembly.Location;
@@ -203,7 +212,7 @@ public class PortedServerIntegrationTests
                 byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(new object[] { "text", new[] { text }, new { } });
                 await socket.SendAsync(bytes.AsMemory(), WebSocketMessageType.Text, true, ct);
             }
-            async Task ReadUntil(string expected)
+            async Task<string> ReadUntil(string expected)
             {
                 byte[] buffer = new byte[65536];
                 StringBuilder messages = new();
@@ -214,6 +223,7 @@ public class PortedServerIntegrationTests
                     messages.Append(Encoding.UTF8.GetString(buffer.AsSpan(0, result.Count)));
                     Assert.DoesNotContain("not found", messages.ToString());
                 }
+                return messages.ToString();
             }
             async Task ReadTerminal(string expected)
             {
@@ -229,31 +239,77 @@ public class PortedServerIntegrationTests
             await ReadTerminal(">");
             await Send("connect gatewayadmin testpassword");
             await ReadUntil("Enter your choice");
-            // The wizard must remain live after a declined handoff.
-            string busy = await RunProcessAsync("dotnet", $"\"{dll}\" {command}", game, env);
-            Assert.Contains("prompt", busy);
+            if (!inGame)
+            {
+                // The wizard must remain live after a declined handoff.
+                string busy = await RunProcessAsync("dotnet", $"\"{dll}\" {command}", game, env);
+                Assert.Contains("prompt", busy);
+            }
             await Send("1");
             await ReadUntil("limbo,4,4,4");
-            await Send("east");
-            await ReadUntil("limbo,5,4,4");
-            await stream.WriteAsync("he"u8.ToArray(), ct);
-            using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}") };
-            var restart = RunProcessAsync("dotnet", $"\"{dll}\" {command}", game, env, 90000);
-            while (!restart.IsCompleted)
+            if (inGame)
             {
-                using var response = await http.GetAsync("/ready", ct);
-                if (response.StatusCode == HttpStatusCode.ServiceUnavailable) break;
-                await Task.Delay(20, ct);
+                async Task<string> ReadAnnouncement(string marker)
+                {
+                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    timeout.CancelAfter(TimeSpan.FromSeconds(30));
+                    byte[] buffer = new byte[65536];
+                    while (true)
+                    {
+                        using var data = new MemoryStream();
+                        ValueWebSocketReceiveResult result;
+                        do
+                        {
+                            result = await socket.ReceiveAsync(buffer.AsMemory(), timeout.Token);
+                            Assert.NotEqual(WebSocketMessageType.Close, result.MessageType);
+                            data.Write(buffer, 0, result.Count);
+                        } while (!result.EndOfMessage);
+                        using var json = JsonDocument.Parse(data.ToArray());
+                        var frame = json.RootElement;
+                        if (frame[0].GetString() != "text" || frame[1][0].GetString() is not { } text) continue;
+                        if (text.Contains("Server", StringComparison.Ordinal) && text.Contains(marker, StringComparison.OrdinalIgnoreCase)
+                            && text.Contains('[') && text.Contains(']')) return text;
+                    }
+                }
+                string source = Path.Combine(game, "GameSettings.cs");
+                await File.WriteAllTextAsync(source, "invalid source");
+                await Send(command);
+                await ReadAnnouncement("GatewayGame.csproj");
+                await ReadAnnouncement("failed");
+                await File.WriteAllTextAsync(source, "public static class GameSettings { }");
+                await Send(command);
+                await ReadAnnouncement("GatewayGame.csproj");
+                await ReadAnnouncement("webclient");
+                await ReadAnnouncement("saving");
+                string completion = await ReadAnnouncement("reloaded");
+                var duration = System.Text.RegularExpressions.Regex.Match(completion, @"\d+[.,]\d+ seconds");
+                Assert.True(duration.Success, completion);
+                await Send("look");
+                Assert.DoesNotContain(duration.Value, await ReadUntil("limbo,4,4,4"));
             }
-            Assert.False(restart.IsCompleted, restart.IsCompleted ? await restart : "");
-            await Send("east");
-            await stream.WriteAsync("lp\r\n"u8.ToArray(), ct);
-            string status = await restart;
-            Assert.True(status.Trim() == "ok", status + server.ReadOutput());
-            await ReadUntil("limbo,6,4,4");
-            await ReadTerminal("connect");
-            await Send("west");
-            await ReadUntil("limbo,5,4,4");
+            else
+            {
+                await Send("east");
+                await ReadUntil("limbo,5,4,4");
+                await stream.WriteAsync("he"u8.ToArray(), ct);
+                using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}") };
+                var restart = RunProcessAsync("dotnet", $"\"{dll}\" {command}", game, env, 90000);
+                while (!restart.IsCompleted)
+                {
+                    using var response = await http.GetAsync("/ready", ct);
+                    if (response.StatusCode == HttpStatusCode.ServiceUnavailable) break;
+                    await Task.Delay(20, ct);
+                }
+                Assert.False(restart.IsCompleted, restart.IsCompleted ? await restart : "");
+                await Send("east");
+                await stream.WriteAsync("lp\r\n"u8.ToArray(), ct);
+                string status = await restart;
+                Assert.True(status.Trim() == "ok", status + server.ReadOutput());
+                await ReadUntil("limbo,6,4,4");
+                await ReadTerminal("connect");
+                await Send("west");
+                await ReadUntil("limbo,5,4,4");
+            }
             Assert.False(server.Proc.HasExited);
             await RunProcessAsync("dotnet", $"\"{dll}\" stop", game, env);
             await server.Proc.WaitForExitAsync(ct);

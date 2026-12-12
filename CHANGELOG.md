@@ -8,6 +8,7 @@ Webclient release notes live in `webclient/CHANGELOG.md`.
 
 ### Server
 
+- In-game reloads report build progress and results on the Server channel. Gateway reloads and restarts also announce the save and session transfer, then report elapsed time when play resumes.
 - Direct hosts accept WebSocket connections when Telnet is disabled.
 - Games can write their own data through `SaveCommand.SaveGameData` in the same transaction as an explicit world save. A failed write rolls back both.
 

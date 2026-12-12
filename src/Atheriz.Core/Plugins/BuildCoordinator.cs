@@ -30,9 +30,11 @@ public static class BuildCoordinator
         Func<string, CancellationToken, Task<bool>>? engineBuild = null,
         Func<string, CancellationToken, Task<bool>>? gameBuild = null,
         Func<AtherizSettings, string?, CancellationToken, Task<WebclientBuilder.WebclientBuildResult>>? webclientBuild = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Action<string>? progress = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
+        progress?.Invoke("Checking server and game builds...");
         var engine = await EngineBuilder.EnsureEngineBuiltAsync(engineRoot, engineBuild, cancellationToken).ConfigureAwait(false);
         if (!engine.Ok) return new BuildAllResult(false, false, 0, $"Build failed: {engine.Message}");
         var projects = gameProjects ?? PluginBuilder.FindBuildProjects(settings);
@@ -65,6 +67,7 @@ public static class BuildCoordinator
         var summary = $"Build check done: engine {(engine.WasBuilt ? "rebuilt" : "up to date")}, {built} game project(s) built.";
         // The browser bundle is a build artifact too: a webclient-only
         // change otherwise sits unserved until someone rebuilds by hand.
+        progress?.Invoke("Checking webclient assets...");
         var webRoot = engineRoot;
         if (string.IsNullOrWhiteSpace(webRoot) && !EngineBuilder.TryResolveEngineRoot(out webRoot))
             webRoot = null;

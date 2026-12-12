@@ -145,7 +145,8 @@ internal static class GameWorker
                     pipe.Send(new(Kind.Resumed, request.Id));
                     break;
                 case Kind.Result:
-                    if (ObjectRegistry.GetSingle(checked((int)request.Id)) is { } player) player.Msg(request.Text);
+                    var requester = request.Id == 0 ? null : ObjectRegistry.GetSingle(checked((int)request.Id));
+                    ReloadCommand.Announce(request.Text, requester);
                     break;
                 case Kind.Stop:
                     ServerLifecycle.DoShutdown(settings);

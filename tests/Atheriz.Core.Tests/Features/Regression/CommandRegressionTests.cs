@@ -760,8 +760,8 @@ public class CommandRegressionTests
     {
         var src = SourceScan.Read("src", "Atheriz.Core", "Commands", "LoggedIn", "AdminCommands.cs");
         Assert.DoesNotContain("GetAwaiter().GetResult()", src);
-        var region = SourceScan.Region(src, "protected override void RunPuppetRaw(");
-        Assert.True(region.IndexOf("GetServerChannel()", StringComparison.Ordinal) > region.IndexOf("try", StringComparison.Ordinal));
+        var region = SourceScan.Region(src, "internal static void Announce(");
+        Assert.Matches(@"try\s*\{[^}]*GetServerChannel\(\)[^}]*\}\s*catch", region);
     }
 
     // stuck wanderers must not fail silently every tick.

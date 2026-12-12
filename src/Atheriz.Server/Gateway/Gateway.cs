@@ -41,7 +41,7 @@ internal sealed partial class Gateway(AtherizSettings settings)
             if (worker != _active) return;
             if (frame.Kind == Kind.Restart)
             {
-                _ = Task.Run(() => RequestAsync(worker, frame.Read<int>()));
+                _ = Task.Run(() => RequestAsync(frame.Read<int>()));
                 return;
             }
             if (frame.Kind is Kind.Accepted or Kind.Rejected)
@@ -59,12 +59,21 @@ internal sealed partial class Gateway(AtherizSettings settings)
         }
     }
 
-    private async Task RequestAsync(WorkerProcess worker, int player)
+    private async Task RequestAsync(int player)
     {
-        string? error = await RestartAsync();
-        if (error is null) return;
+        var timer = Stopwatch.StartNew();
+        string? error = await RestartAsync(message => Report(message));
+        Report(error is null
+            ? $"Server reloaded in {timer.Elapsed.TotalSeconds:F2} seconds."
+            : $"Restart failed: {error}", player);
+    }
+
+    // Only in-game requests report progress. Resolve the active worker again
+    // after the handoff so the restored sessions receive the final result.
+    private void Report(string message, int player = 0)
+    {
         lock (_gate)
-            if (_active == worker) worker.Link.TrySend(new(Kind.Result, player, Encoding.UTF8.GetBytes($"Restart failed: {error}")));
+            _active?.Link.TrySend(new(Kind.Result, player, Encoding.UTF8.GetBytes(message)));
     }
 
     private void Input(Frame frame)
@@ -159,7 +168,7 @@ internal sealed partial class Gateway(AtherizSettings settings)
         Console.WriteLine($"Gateway {Environment.ProcessId} serving worker {worker.Id}, {sessions.Count} session(s).");
     }
 
-    private async Task<WorkerProcess> BuildReplacementAsync()
+    private async Task<WorkerProcess> BuildReplacementAsync(Action<string>? progress)
     {
         string name = Path.GetFileName(WorkerProcess.Entry);
         string? project = PluginBuilder.FindGameHostProjects(settings).FirstOrDefault(path =>
@@ -174,15 +183,20 @@ internal sealed partial class Gateway(AtherizSettings settings)
             ? Directory.CreateTempSubdirectory("atheriz-").FullName : null;
         try
         {
-            Task<bool> Build(string path, CancellationToken token) =>
-                PluginBuilder.BuildAsync(path, token, null, stage);
-            var build = await BuildCoordinator.EnsureAllBuiltAsync(settings, engineBuild: Build, gameBuild: Build);
+            Task<bool> Build(string path, CancellationToken token)
+            {
+                progress?.Invoke($"Building {Path.GetFileName(path)}...");
+                return PluginBuilder.BuildAsync(path, token, null, stage);
+            }
+            var build = await BuildCoordinator.EnsureAllBuiltAsync(settings, engineBuild: Build, gameBuild: Build, progress: progress);
             if (!build.Ok) throw new InvalidOperationException(build.Summary);
+            progress?.Invoke(build.Summary);
             // The game's staleness check omits engine dependencies. Let MSBuild
             // update the typed executable on an engine-only change as well.
             if (project is not null && (stage is not null || name != "Atheriz.Server.dll") &&
                 !await Build(project, CancellationToken.None))
                 throw new InvalidOperationException($"Could not rebuild {Path.GetFileName(project)}.");
+            progress?.Invoke("Starting the replacement server...");
             return new WorkerProcess(Deliver, Exited, stage is null ? null : Path.Combine(stage, name));
         }
         catch
@@ -192,7 +206,7 @@ internal sealed partial class Gateway(AtherizSettings settings)
         }
     }
 
-    internal async Task<string?> RestartAsync()
+    internal async Task<string?> RestartAsync(Action<string>? progress = null)
     {
         if (!await _lifecycle.WaitAsync(0)) return "Restart already in progress.";
         WorkerProcess? candidate = null;
@@ -210,7 +224,7 @@ internal sealed partial class Gateway(AtherizSettings settings)
             do { response = await old.ReadAsync(reservation.Token); } while (response.Id != _attempt);
             if (response.Kind == Kind.Refused) return response.Read<string>();
             if (response.Kind != Kind.Reserved) throw new InvalidDataException("Invalid restart reservation.");
-            candidate = await BuildReplacementAsync();
+            candidate = await BuildReplacementAsync(progress);
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             await candidate.VerifyAsync(settings, deadline.Token);
             Console.WriteLine($"Gateway prepared worker {candidate.Id} in {watch.ElapsedMilliseconds} ms.");
@@ -229,6 +243,7 @@ internal sealed partial class Gateway(AtherizSettings settings)
             _streams.Dispose();
             _streams = new();
             await requests.WaitAsync(TimeSpan.FromSeconds(10), deadline.Token);
+            progress?.Invoke("Saving the world and transferring sessions...");
             old.Link.Send(new(Kind.Pause, _attempt));
             List<Frame> sessions = [];
             HashSet<long> seen = [];

@@ -287,13 +287,14 @@ public class Channel : GameObject
 
     public void Send(string text, GameObject? from = null) => Msg(text, from);
 
-    public void Msg(string text, GameObject? from = null)
+    public void Msg(string text, GameObject? from = null) => Send(text, from, recipient: null);
+
+    // Use the delivery snapshot to decide whether a separate reply is needed.
+    internal bool Send(string text, GameObject? from, GameObject? recipient)
     {
         string senderName = from?.Name ?? "";
         long timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-// history keeps the
-        // (timestamp, sender, message) entry; listeners receive the formatted
-        // form, and GetHistory re-formats on replay so both match.
+        // Store the raw entry so history can replay the same formatted message.
         string formatted = FormatMessage(timestamp, senderName, text);
         List<GameObject> listeners;
         long seq;
@@ -302,7 +303,7 @@ public class Channel : GameObject
             // A delete racing the send wins: the message is dropped instead
             // of appending to a dead channel's history (R5). User feedback
             // stays at the command layer, which already resolves liveness.
-            if (_channelDeleted) return;
+            if (_channelDeleted) return false;
             seq = ++_seqGen;
             _history.AddLast(new ChannelHistoryEntry(timestamp, senderName, text, seq));
             while (_history.Count > _historyLimit) _history.RemoveFirst();
@@ -315,13 +316,19 @@ public class Channel : GameObject
         // would ghost-deliver a dead-channel message to detached peers.
         // The history entry stays (harmless on a deleted channel); only
         // delivery is dropped. Volatile read, no lock (never nests).
-        if (IsDeletedSnapshot()) return;
+        if (IsDeletedSnapshot()) return false;
+        bool delivered = false;
         foreach (var listener in listeners)
         {
             // FormatMessage is a pure function of (timestamp, sender, text), so
             // format once instead of once per listener. The sender rides along
             // so per-receiver hooks (at_msg_receive) keep provenance.
-            try { listener.Msg(formatted, from); } catch (Exception logEx) { AtherizLogger.LogDebug($"Suppressed Channel.Msg: {logEx.Message}", "Channel"); }
+            try
+            {
+                listener.Msg(formatted, from);
+                if (ReferenceEquals(listener, recipient)) delivered = true;
+            }
+            catch (Exception logEx) { AtherizLogger.LogDebug($"Suppressed Channel.Msg: {logEx.Message}", "Channel"); }
         }
         // Live-log subscribers get the web text plus its epoch, outside the
         // lock and failure-isolated like listeners: a throwing stream must
@@ -329,6 +336,7 @@ public class Channel : GameObject
         // the server-formatted bytes; only the web log renders viewer-local
         // times from the epoch.
         try { MessagePosted?.Invoke(seq, timestamp, FormatWebText(senderName, text)); } catch (Exception logEx) { AtherizLogger.LogDebug($"Suppressed Channel.MessagePosted: {logEx.Message}", "Channel"); }
+        return delivered;
     }
 
     public virtual string FormatMessage(long timestamp, string sender, string message)

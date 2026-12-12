@@ -321,12 +321,16 @@ public static class PluginReloader
     public static Task<ReloadBuildResult> ReloadLiveAsync(AtherizSettings settings, CancellationToken cancellationToken = default)
         => ReloadLiveAsync(settings, null, cancellationToken);
 
+    internal static Task<ReloadBuildResult> ReloadLiveAsync(AtherizSettings settings, CancellationToken cancellationToken,
+        Action<string> progress) => ReloadLiveAsync(settings, null, cancellationToken, progress);
+
     private static async Task<ReloadBuildResult> ReloadLiveAsync(AtherizSettings settings,
-        Func<string, CancellationToken, Task<bool>>? build, CancellationToken cancellationToken)
+        Func<string, CancellationToken, Task<bool>>? build, CancellationToken cancellationToken, Action<string>? progress = null)
     {
         if (!TryEnterGate()) return new(ReloadBuildDisposition.Busy, "Reload already in progress; skipping.");
         try
         {
+            progress?.Invoke("Checking the server build...");
             EngineBuilder.TryResolveEngineRoot(out var engineRoot);
             var engine = await EngineBuilder.EnsureEngineBuiltAsync(engineRoot, cancellationToken: cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
@@ -342,6 +346,7 @@ public static class PluginReloader
                 var staging = build is null && OperatingSystem.IsWindows()
                     ? Path.Combine(directory, "obj", "reload", Path.GetFileNameWithoutExtension(project))
                     : null;
+                progress?.Invoke($"Building {Path.GetFileName(project)}...");
                 var succeeded = build is null
                     ? await PluginBuilder.BuildAsync(project, cancellationToken, null, staging).ConfigureAwait(false)
                     : !PluginBuilder.DllNeedsBuild(project, out _) || await build(project, cancellationToken).ConfigureAwait(false);
@@ -358,9 +363,11 @@ public static class PluginReloader
             var running = core.GetName().Version;
             foreach (var host in PluginBuilder.FindGameHostProjects(settings))
             {
+                progress?.Invoke($"Building {Path.GetFileName(host)}...");
                 if (!await PluginBuilder.BuildAsync(host, cancellationToken).ConfigureAwait(false))
                     return new(ReloadBuildDisposition.Failure, $"Reload aborted: build failed ({Path.GetFileName(host)}).");
             }
+            progress?.Invoke("Checking webclient assets...");
             var webclient = await BuildCoordinator.EnsureGameWebclientBuiltAsync(settings, engineRoot, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             if (!webclient.Ok)
@@ -369,6 +376,7 @@ public static class PluginReloader
             if (required > running)
                 return new(ReloadBuildDisposition.RestartRequired,
                     $"Game code requires Atheriz.Core {required}. The server is still running {running}. Use restart to activate the newer engine.{webMessage}");
+            progress?.Invoke("Applying game code...");
             var count = 0;
             foreach (var output in modules)
                 if (LiveGameModule.Apply(output)) count++;
