@@ -3,6 +3,19 @@
 Webclient (`webclient/`) release notes, split out from the engine `CHANGELOG.md`
 2026-09-25. Versioning follows `webclient/package.json`.
 
+## [1.14.3] - 2026-12-11
+
+### Terminal
+
+- Recalled commands stay editable after submission. Text and binary messages display in the order they arrive.
+
+### Map editor
+
+- Adjacent rooms move once per drag. Rapid drags preserve room identity, and rejected moves restore terrain and overlays without losing earlier accepted moves.
+- Room edits, exit changes and deletions target the selected room before and during a map save.
+- Saving during move validation captures the artwork at the time of the click and excludes rejected moves.
+- Large saves account for UTF-8 characters and room moves. The editor reports oversized shifts before they can disconnect the session.
+
 ## [1.14.2] - 2026-12-11
 
 - The map editor leaves the Rooms panel blank on a fresh map and reports server session problems in the bottom status bar.

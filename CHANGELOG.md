@@ -4,6 +4,14 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.61.0.1] - 2026-12-11
+
+### Webclient 1.14.3
+
+- The terminal preserves recalled commands while editing and displays messages in arrival order.
+- The map editor keeps rooms and terrain aligned through rapid drags, rejected moves and saves. Edits and deletions follow the selected room.
+- Large map saves account for encoded terrain and room moves when sizing requests.
+
 ## [0.61.0.0] - 2026-12-11
 
 ### World editing
