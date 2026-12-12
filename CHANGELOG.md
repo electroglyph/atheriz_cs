@@ -4,7 +4,7 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
-## [Unreleased]
+## [0.62.0.1] - 2026-12-12
 
 ### Launchers
 
@@ -12,8 +12,6 @@ Webclient release notes live in `webclient/CHANGELOG.md`.
 - PowerShell forwards short port options. Windows batch launchers preserve the server exit code and enter the created folder after a successful `new`.
 - Bash, Zsh and Fish enter the intended game even with a custom directory search path. Generated Fish launchers keep working after a directory change and avoid opening a second shell.
 - Generated launchers honor `Atheriz__SavePath` when checking for a running gateway before a restart.
-
-## [0.62.0.1] - 2026-12-12
 
 ### Server lifecycle
 
