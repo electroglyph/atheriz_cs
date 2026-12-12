@@ -149,6 +149,18 @@ public partial class GameObject
     private int _lastTouchedBy = -1;
     public int LastTouchedBy { get => Read(() => _lastTouchedBy); set => Write(() => _lastTouchedBy = value); }
 
+    private long _moveVersion;
+    internal long MoveVersion => Interlocked.Read(ref _moveVersion);
+
+    private void UpdateMapAfterMove(LocationRef previous, long version)
+    {
+        try
+        {
+            GlobalServices.GetMapHandlerOrDefault()?.ReconcileMove(this, previous, version);
+        }
+        catch (Exception ex) { AtherizLogger.LogDebug($"Could not update map after movement: {ex.Message}", "GameObject"); }
+    }
+
     internal void RemapRoomLocation(Coord from, Coord to)
     {
         _lock.EnterWriteLock();
@@ -244,6 +256,7 @@ public partial class GameObject
             if (!AtPreMove(destObj, toExit)) return false;
         }
 
+        long version;
         if (destObj is null)
         {
             var nullSnap = Location;
@@ -263,7 +276,9 @@ public partial class GameObject
                     // value-compare against the pre-acquire snapshot.
                     if (!Equals(_location, nullSnap)) return false;
                     locObj.RemoveChild(this.Id); locObj._flags.IsModified = true;
-                    _location = LocationRef.NullLocation.Instance; _flags.IsModified = true;
+                    _location = LocationRef.NullLocation.Instance;
+                    version = Interlocked.Increment(ref _moveVersion);
+                    _flags.IsModified = true;
                     changed = true;
                 }
                 finally
@@ -279,10 +294,12 @@ public partial class GameObject
                 {
                     if (!Equals(_location, nullSnap)) return false;
                     _location = LocationRef.NullLocation.Instance;
+                    version = Interlocked.Increment(ref _moveVersion);
                     _flags.IsModified = true;
                 }
                 finally { _lock.ExitWriteLock(); }
             }
+            UpdateMapAfterMove(nullSnap, version);
             AtPostMove(new(locObj, null, toExit, force));
             return true;
         }
@@ -406,6 +423,7 @@ public partial class GameObject
             // Own SyncRoot is already held (it joined the ordered toLock
             // set above), so assign directly — no nested acquire.
             _location = newLocRef;
+            version = Interlocked.Increment(ref _moveVersion);
             _lastTouchedBy = destObj.Id;
             _flags.IsModified = true;
 
@@ -420,6 +438,8 @@ public partial class GameObject
         {
             try { exitNode.AddExitsForObject(this); } catch (Exception logEx) { AtherizLogger.LogDebug($"Suppressed GameObject.MoveTo: {logEx.Message}", "GameObject"); }
         }
+
+        UpdateMapAfterMove(locSnapshot, version);
 
         // advisory leave/receive hooks run AFTER location locks are
         // released (oldLoc/destObj locals stay valid). No locks held here.
@@ -455,38 +475,7 @@ public partial class GameObject
             AnnounceMoveFrom(destObj, reverseName);
         }
 
-        if (destObj.IsNode && destObj is Node destNodeForMap)
-        {
-            try
-            {
-                var mapHandler = GlobalServices.GetMapHandlerOrDefault(); // best-effort global singleton if exists
-                if (mapHandler is not null)
-                {
-                    Coord? oldCoord = null;
-                    if (oldLoc is Node oldN2) oldCoord = oldN2.Coord;
-                    // oldCoord null if from object inventory or none
-                    // Fix double-map: IsPc+IsMapable PCs previously sent two maps for same toMap
-                    // (MoveListener.Render(true)+MoveMapable.Render(true)); second map overwrote first's
-                    // pendingBackground merge, losing highlight when background arrived before maps.
-                    // Use combined single render for both roles.
-                    if (this.IsPc && this.IsMapable) mapHandler.MoveListenerAndMapable(this, destNodeForMap.Coord, oldCoord);
-                    else
-                    {
-                        if (this.IsPc) mapHandler.MoveListener(this, destNodeForMap.Coord, oldCoord);
-                        if (this.IsMapable) mapHandler.MoveMapable(this, destNodeForMap.Coord, oldCoord);
-                    }
-                }
-            }
-            catch (Exception logEx) { AtherizLogger.LogDebug($"Suppressed GameObject.MoveTo: {logEx.Message}", "GameObject"); }
-        }
-
-        // Follow/wander invalidation — Port spec: clear followers if needed
-        // In Python, FollowScript handles follower movement; here we just keep spec stub: if NoFollow set, clear followers that are not builders (mirrors follow.py NoFollow)
-        // For MoveTo, the spec says follow/wander invalidation (clear followers if needed) — we treat as no-op but document.
-        // If this object is being followed, followers will be moved via FollowScript's at_post_move hook (already triggered above).
-        // No additional handling required for faithful port; leaving as stub.
-
-        if (IsPc && destObj.IsNode)
+        if (IsPc && destObj.IsNode && version == MoveVersion)
         {
             try
             {

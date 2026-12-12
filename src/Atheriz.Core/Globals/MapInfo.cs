@@ -576,6 +576,17 @@ public class MapInfo
         RenderLegend();
     }
 
+    internal void SetPresence(int id, GameObject obj, bool listener, bool mapable)
+    {
+        using (WriteScope())
+        {
+            if (listener) _listeners[id] = obj;
+            else _listeners.Remove(id);
+            if (mapable) _objects[id] = obj;
+            else _objects.Remove(id);
+        }
+    }
+
     public virtual void AddListener(GameObject listener, bool notify = false)
     {
         using (WriteScope()) { _listeners[listener.Id] = listener; }

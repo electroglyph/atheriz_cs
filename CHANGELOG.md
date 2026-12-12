@@ -17,6 +17,7 @@ Webclient release notes live in `webclient/CHANGELOG.md`.
 - Missing homes and unresolved destinations leave the mover at its current location.
 - Inventory movement avoids grid lock inversions. Room edits update only occupants still at the original coordinate.
 - Queued exits stop working when their room link is removed or redirected.
+- Moving into inventory or nowhere removes both map roles. Superseded moves cannot restore an older marker.
 
 ### Navigation
 

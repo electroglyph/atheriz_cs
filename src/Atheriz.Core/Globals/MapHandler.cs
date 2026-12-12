@@ -301,6 +301,48 @@ public class MapHandler
         mi?.RemoveListener(listener);
     }
 
+    private sealed class Presence
+    {
+        public readonly Lock Gate = new();
+        public Coord? Published;
+    }
+
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<GameObject, Presence> _presence = new();
+
+    internal void ReconcileMove(GameObject obj, Persistence.Dto.LocationRef previous, long version)
+    {
+        bool listener = obj.IsPc;
+        bool mapable = obj.IsMapable;
+        if (!listener && !mapable && !_presence.TryGetValue(obj, out _)) return;
+        var state = _presence.GetOrCreateValue(obj);
+        MapInfo? from;
+        MapInfo? to;
+        lock (state.Gate)
+        {
+            var current = obj.Location as Persistence.Dto.LocationRef.CoordLocation;
+            var origin = state.Published ?? (previous as Persistence.Dto.LocationRef.CoordLocation)?.Coord;
+            int id = obj.Id;
+            if (obj.IsDeleted || version != obj.MoveVersion) return;
+            from = origin is Coord old ? GetMapInfo(old.Area, old.Z) : null;
+            to = current is not null && (listener || mapable)
+                ? GetOrCreate(current.Coord.Area, current.Coord.Z) : null;
+            if (!ReferenceEquals(from, to)) from?.SetPresence(id, obj, false, false);
+            to?.SetPresence(id, obj, listener, mapable);
+            state.Published = current?.Coord;
+        }
+
+        // Callbacks may move the same object again. Publish both roles first.
+        if (from is not null && !ReferenceEquals(from, to))
+        {
+            if (listener) SendUnbackground(obj);
+            from.RenderLegend();
+            from.Render(false);
+        }
+        if (to is null || version != obj.MoveVersion) return;
+        if (mapable) to.RenderLegend();
+        if (version == obj.MoveVersion) to.Render(true);
+    }
+
     // Shared move resolve: snapshot fromMap under the handler read lock,
     // release, then GetOrCreate the destination. Covers snapshot + create
     // only; add/remove/render/SendUnbackground stay per caller. The read hold
