@@ -6,6 +6,7 @@ import { Terminal } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
 import '../../fonts/FiraCode.css';
 import '../../fonts/KreativeSquare.css';
+import { mapFontFamily } from '../utils/kreativeSquare';
 import { WebSocketConnection, GAME_CLIENT_MAX_RECONNECT_ATTEMPTS } from './connection';
 import { CommandHistory } from './history';
 import { launchDraw } from './launch';
@@ -48,7 +49,7 @@ const terminalOptions = {
 };
 
 const left = new Terminal(terminalOptions);
-const right = new Terminal({ ...terminalOptions, cursorBlink: false, cursorStyle: 'bar', screenReaderMode: screenReaderEnabled, fontFamily: 'KreativeSquare' });
+const right = new Terminal({ ...terminalOptions, cursorBlink: false, cursorStyle: 'bar', screenReaderMode: screenReaderEnabled, fontFamily: mapFontFamily });
 const leftFit = new FitAddon();
 const rightFit = new FitAddon();
 let mapEnabled = false;
@@ -94,6 +95,11 @@ left.loadAddon(new WebLinksAddon());
 right.loadAddon(new WebLinksAddon());
 left.loadAddon(new Unicode11Addon());
 right.loadAddon(new Unicode11Addon());
+// xterm caches its first measurement even when the map starts hidden.
+if (document.fonts?.load) {
+    const mapFont = `${right.options.fontSize}px ${right.options.fontFamily}`;
+    await Promise.allSettled([document.fonts.load(mapFont, 'W'), document.fonts.load(mapFont, '█')]);
+}
 left.open(elements.leftTerminal);
 right.open(elements.rightTerminal);
 // Custom scrollbar thumb for the left terminal (native thumbs stay

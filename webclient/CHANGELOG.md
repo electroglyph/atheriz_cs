@@ -3,6 +3,13 @@
 Webclient (`webclient/`) release notes, split out from the engine `CHANGELOG.md`
 2026-09-25. Versioning follows `webclient/package.json`.
 
+## [1.14.4] - 2026-12-12
+
+### Fonts and maps
+
+- Kreative Square uses Fira Code Medium for printable ASCII with tighter spacing in regular text.
+- The map terminal centers letters in square cells. The editor sizes tiles from the full block so adjacent symbols meet at their edges.
+
 ## [1.14.3] - 2026-12-11
 
 ### Terminal

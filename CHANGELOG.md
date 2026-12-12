@@ -4,6 +4,12 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.62.0.3] - 2026-12-12
+
+### Webclient
+
+- Webclient 1.14.4 brings tighter text spacing to Kreative Square and keeps map tiles aligned in the terminal and editor.
+
 ## [0.62.0.2] - 2026-12-12
 
 ### Server

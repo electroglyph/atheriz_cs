@@ -4,3 +4,10 @@
 	font-weight: normal;
 	font-style: normal;
 }
+
+/* xterm measures W for its entire grid. Only ASCII needs square advances. */
+@font-face {
+	font-family: 'KreativeSquareGrid';
+	src: url('KreativeSquareGrid.ttf') format('truetype');
+	unicode-range: U+0020-007E;
+}

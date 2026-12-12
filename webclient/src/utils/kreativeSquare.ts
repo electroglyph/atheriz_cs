@@ -1,5 +1,8 @@
 import fontUrl from '../../fonts/KreativeSquare.ttf?url';
 
+// The terminal uses W for both cell sizing and glyph rasterization.
+export const mapFontFamily = 'KreativeSquareGrid, KreativeSquare';
+
 export function isKreativeSquare(family: string): boolean {
     return /^(?:KreativeSquare|"KreativeSquare"|'KreativeSquare')(?:\s*,|$)/i.test(family.trim());
 }

@@ -1,3 +1,4 @@
+import { isKreativeSquare } from "./kreativeSquare";
 import { toCssFontFamily } from "./cssFont";
 
 export interface CellMetrics {
@@ -53,6 +54,15 @@ export function measureCellMetrics(
   const ctx = canvas.getContext("2d");
   if (!ctx) return fallback;
   ctx.font = font;
+
+  // The editor centers each glyph separately. Size its tiles from the artwork,
+  // since the printable ASCII letters have a narrower advance.
+  if (isKreativeSquare(fontFamily)) {
+    const advance = ctx.measureText("█").width;
+    if (!Number.isFinite(advance) || advance <= 0) return fallback;
+    const side = Math.ceil(advance);
+    return { width: side, height: side, font, advance };
+  }
 
   const tm = ctx.measureText("M") as TextMetricsInput;
   const { width, height } = deriveCellMetrics(fontSize, tm);
