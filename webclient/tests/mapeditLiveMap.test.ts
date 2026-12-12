@@ -162,6 +162,31 @@ describe('successive room drags', () => {
         return { session, socket, drag, ops, canvas };
     }
 
+    it.each(['room', 'exits'])('addresses the original room for %s edits before saving a shift', kind => {
+        const { session, socket, ops } = start();
+        session.validateRoomMoves([2, 3].map(fromX => ({ fromX, fromY: -10, toX: fromX + 1, toY: -10 })));
+        feed(socket, '["moves_ok",[1,"K2"],{}]');
+        if (kind === 'room') session.saveRoom(3, -10, 'Gate', null);
+        else session.setExits(3, -10, []);
+        expect(ops()).toMatchObject({ x: 2, y: -10 });
+        session.dispose();
+    });
+
+    it('deletes the selected shifted room and retains its neighbor', () => {
+        const { session, socket, ops } = start();
+        session.validateRoomMoves([2, 3].map(fromX => ({ fromX, fromY: -10, toX: fromX + 1, toY: -10 })));
+        feed(socket, '["moves_ok",[1,"K2"],{}]');
+        session.deleteRooms([{ x: 3, y: -10, fallback: { x: 4, y: -10 } }]);
+        const deletion = ops();
+        ack(socket, 2, 'K3');
+        session.saveToServer();
+        expect([deletion.rooms, ops()]).toEqual([
+            [{ x: 2, y: -10, fallback: { x: 3, y: -10 } }],
+            [['room', 3, -10, 4, -10]],
+        ]);
+        session.dispose();
+    });
+
     it('leaves later painting out of a save waiting on validation', () => {
         const { session, socket, drag, ops, canvas } = start();
         drag(3, 4);
@@ -172,6 +197,17 @@ describe('successive room drags', () => {
         ack(socket, 2, 'K3');
         session.saveToServer();
         expect(ops()[0].slice(0, 3)).toEqual([-2, -10, 'X']);
+        session.dispose();
+    });
+
+    it('sends queued room edits to their new server position after save', () => {
+        const { session, socket, drag, ops } = start();
+        drag(3, 4);
+        feed(socket, '["moves_ok",[1,"K2"],{}]');
+        session.saveToServer();
+        session.saveRoom(4, -10, 'Gate', null);
+        ack(socket, 2, 'K3');
+        expect(ops()).toMatchObject({ x: 4, y: -10 });
         session.dispose();
     });
 

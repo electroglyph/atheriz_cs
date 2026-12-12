@@ -238,6 +238,8 @@ function cellAttrs(cell: Cell | null): string[] {
     return attrs;
 }
 
+type RoomPosition = { x: number; y: number };
+
 type DeferredSave = {
     kind: 'save';
     settings?: EditorSettings;
@@ -248,10 +250,10 @@ type QueueItem =
     | { kind: 'edit'; cells: MapEditOp[]; isSave: boolean; settings?: EditorSettings; roomMoves?: RoomMove[] }
     | { kind: 'validate'; clientMoves: RoomMove[] }
     | { kind: 'legend'; legend: MapLegendEntry[] }
-    | { kind: 'room'; x: number; y: number; name: string | null; desc: string | null }
-    | { kind: 'exits'; x: number; y: number; exits: MapExitEdit[] }
+    | { kind: 'room'; source: RoomPosition; x: number; y: number; name: string | null; desc: string | null }
+    | { kind: 'exits'; source: RoomPosition; x: number; y: number; exits: MapExitEdit[] }
     | { kind: 'create'; rooms: { x: number; y: number; name: string | null; desc: string | null }[]; exits: { x: number; y: number; exits: MapExitEdit[] }[] }
-    | { kind: 'delete'; rooms: { x: number; y: number; fallback: { x: number; y: number } | null }[] };
+    | { kind: 'delete'; rooms: { x: number; y: number; source: RoomPosition; fallback: RoomPosition | null }[] };
 
 const coordKey = (x: number, y: number): string => `${x},${y}`;
 
@@ -382,7 +384,38 @@ export class MapEditSession {
 
     // Each key identifies one room at the last save. Adjacent rooms can
     // occupy each other's old squares, so never walk a chain of coordinates.
+    private serverPosition(x: number, y: number): RoomPosition {
+        // Follow one room back through each unanswered drag, newest first.
+        for (const item of [this.inFlight?.item, ...this.queue].reverse()) {
+            if (item?.kind !== 'validate') continue;
+            const move = item.clientMoves.find(m => m.toX === x && m.toY === y);
+            if (move) ({ fromX: x, fromY: y } = move);
+        }
+        const current = coordKey(x, y);
+        for (const [original, position] of this.roomPositions) {
+            if (position !== current) continue;
+            const [serverX, serverY] = original.split(',').map(Number);
+            return { x: serverX, y: serverY };
+        }
+        return { x, y };
+    }
+
     private commitPositions(): void {
+        // Queued edits retain their panel coordinates for notifications,
+        // but their wire addresses follow the rooms through this save.
+        const update = (source: RoomPosition) => {
+            const position = this.roomPositions.get(coordKey(source.x, source.y));
+            if (position) [source.x, source.y] = position.split(',').map(Number);
+        };
+        for (const item of this.queue) {
+            if (item.kind === 'room' || item.kind === 'exits') update(item.source);
+            if (item.kind === 'delete') {
+                for (const room of item.rooms) {
+                    update(room.source);
+                    if (room.fallback) update(room.fallback);
+                }
+            }
+        }
         this.roomPositions = new Map([...this.roomPositions.values()].map(position => [position, position]));
     }
 
@@ -521,7 +554,7 @@ export class MapEditSession {
             this.listener?.({ type: 'error', message: 'Invalid room coordinates.' });
             return;
         }
-        this.queue.push({ kind: 'room', x, y, name, desc });
+        this.queue.push({ kind: 'room', source: this.serverPosition(x, y), x, y, name, desc });
         this.flush();
     }
 
@@ -534,7 +567,7 @@ export class MapEditSession {
             this.listener?.({ type: 'error', message: 'Invalid exits payload.' });
             return;
         }
-        this.queue.push({ kind: 'exits', x, y, exits: exits.map((e) => ({ ...e, aliases: [...e.aliases], coord: [...e.coord] as [string, number, number, number] })) });
+        this.queue.push({ kind: 'exits', source: this.serverPosition(x, y), x, y, exits: exits.map((e) => ({ ...e, aliases: [...e.aliases], coord: [...e.coord] as [string, number, number, number] })) });
         this.flush();
     }
 
@@ -582,10 +615,16 @@ export class MapEditSession {
             rooms: rooms.map((r) => ({
                 x: r.x,
                 y: r.y,
-                fallback: r.fallback ? { x: r.fallback.x, y: r.fallback.y } : null,
+                source: this.serverPosition(r.x, r.y),
+                fallback: r.fallback ? this.serverPosition(r.fallback.x, r.fallback.y) : null,
             })),
         });
         this.flush();
+    }
+
+    private finishDeletion(rooms: (RoomPosition & { source: RoomPosition })[]): RoomPosition[] {
+        for (const { source } of rooms) this.roomPositions.delete(coordKey(source.x, source.y));
+        return rooms.map(({ x, y }) => ({ x, y }));
     }
 
     /** Current world coords of all known rooms (after validated moves). */
@@ -750,15 +789,14 @@ export class MapEditSession {
             return this.conn.send('map_edit_room', [
                 this.key,
                 seq,
-                { x: item.x, y: item.y, name: item.name, desc: item.desc },
+                { ...item.source, name: item.name, desc: item.desc },
             ]);
         } else if (item.kind === 'exits') {
             return this.conn.send('map_edit_exits', [
                 this.key,
                 seq,
                 {
-                    x: item.x,
-                    y: item.y,
+                    ...item.source,
                     exits: item.exits.map((e) => ({ name: e.name, aliases: [...e.aliases], coord: [...e.coord] })),
                 },
             ]);
@@ -781,8 +819,8 @@ export class MapEditSession {
                 seq,
                 {
                     rooms: item.rooms.map((r) => r.fallback
-                        ? { x: r.x, y: r.y, fallback: { x: r.fallback.x, y: r.fallback.y } }
-                        : { x: r.x, y: r.y }),
+                        ? { ...r.source, fallback: r.fallback }
+                        : r.source),
                 },
             ]);
         } else {
@@ -862,10 +900,9 @@ export class MapEditSession {
                     return;
                 }
                 if (this.inFlight.item.kind === 'delete') {
-                    const deleted = this.inFlight.item.rooms.map((r) => ({ x: r.x, y: r.y }));
+                    const deleted = this.finishDeletion(this.inFlight.item.rooms);
                     this.key = args[1];
                     this.inFlight = null;
-                    this.forgetRooms(deleted);
                     this.listener?.({ type: 'deleted', rooms: deleted });
                     this.listener?.({ type: 'synced' });
                     this.flush();
@@ -952,10 +989,9 @@ export class MapEditSession {
         } else if (message.command === 'delete_ok') {
             if (typeof args[0] !== 'number' || typeof args[1] !== 'string') return;
             if (this.inFlight && this.inFlight.item.kind === 'delete' && args[0] === this.inFlight.seq) {
-                const deleted = this.inFlight.item.rooms.map((r) => ({ x: r.x, y: r.y }));
+                const deleted = this.finishDeletion(this.inFlight.item.rooms);
                 this.key = args[1];
                 this.inFlight = null;
-                this.forgetRooms(deleted);
                 this.listener?.({ type: 'deleted', rooms: deleted });
                 this.listener?.({ type: 'synced' });
                 this.flush();
