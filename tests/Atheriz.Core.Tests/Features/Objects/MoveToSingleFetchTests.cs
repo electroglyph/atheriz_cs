@@ -173,4 +173,44 @@ public sealed class MoveToSingleFetchTests
         Assert.True(item.MoveToLocation(LocationRef.NullLocation.Instance, force: true));
         Assert.DoesNotContain(item.Id, bag.ContentsSnapshot);
     }
+
+    [Fact]
+    public async Task MovingIntoARoomContainerDoesNotNeedItsGridLock()
+    {
+        using var env = GlobalTestEnv.Enter();
+        var world = new NodeHandler(autoLoad: false);
+        NodeHandler.SetCurrent(world);
+        var room = new Node(new Coord("market", 0, 0, 0));
+        world.AddNode(room);
+        var bag = GameObject.Create("bag", isContainer: true);
+        var item = GameObject.Create("coin");
+        ObjectRegistry.AddObject(bag);
+        ObjectRegistry.AddObject(item);
+        room.AddObject(bag);
+        var grid = room.Grid;
+        Assert.NotNull(grid);
+        using var held = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var editor = Task.Run(() =>
+        {
+            grid.Lock.EnterWriteLock();
+            try
+            {
+                held.Set();
+                release.Wait(TimeSpan.FromSeconds(15));
+            }
+            finally { grid.Lock.ExitWriteLock(); }
+        });
+        try
+        {
+            Assert.True(held.Wait(TimeSpan.FromSeconds(5)));
+            Assert.True(await Task.Run(() => item.MoveTo(bag, force: true)).WaitAsync(TimeSpan.FromSeconds(5)));
+        }
+        finally
+        {
+            release.Set();
+            await editor;
+            NodeHandler.SetCurrent(null);
+        }
+    }
 }

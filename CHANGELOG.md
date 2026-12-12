@@ -13,6 +13,7 @@ Webclient release notes live in `webclient/CHANGELOG.md`.
 ### Movement
 
 - Missing homes and unresolved destinations leave the mover at its current location.
+- Inventory movement avoids grid lock inversions. Room edits update only occupants still at the original coordinate.
 
 ### Navigation
 

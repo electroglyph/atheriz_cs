@@ -296,12 +296,7 @@ public sealed class NodeGrid
                     {
                         var member = ObjectRegistry.GetSingle(cid);
                         if (member is null) continue;
-                        if (member.Location is Atheriz.Core.Persistence.Dto.LocationRef.CoordLocation cl
-                            && cl.Coord.Equals(oldCoord))
-                        {
-                            try { member.Location = Atheriz.Core.Persistence.Dto.LocationRef.FromCoord(newCoord); }
-                            catch (Exception logEx) { AtherizLogger.LogDebug($"Suppressed NodeGrid.ApplyMoves member remap: {logEx.Message}", "NodeGrid"); }
-                        }
+                        member.RemapRoomLocation(oldCoord, newCoord);
                     }
                 }
                 catch (Exception logEx) { AtherizLogger.LogDebug($"Suppressed NodeGrid.ApplyMoves member scan: {logEx.Message}", "NodeGrid"); }

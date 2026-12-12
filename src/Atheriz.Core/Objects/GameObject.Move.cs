@@ -149,12 +149,51 @@ public partial class GameObject
     private int _lastTouchedBy = -1;
     public int LastTouchedBy { get => Read(() => _lastTouchedBy); set => Write(() => _lastTouchedBy = value); }
 
-    // --- MoveTo ---
-    /// <summary>
-    /// Faithful: caller permission via Access("move") + at_pre_move gate (force bypass), cycle-into-self guard via contents recursion capped 100,
-    /// sort_locks (NodeGrid→Node→GameObject), CheckMoves stub, _contents sets, Location, IsModified, MoveVerb, at_post_move, at_object_leave/receive,
-    /// cross-node reverse_link, map MoveListener/MoveMapable, follow/wander invalidation stub, announce handling.
-    /// </summary>
+    internal void RemapRoomLocation(Coord from, Coord to)
+    {
+        _lock.EnterWriteLock();
+        try
+        {
+            if (_location is not LocationRef.CoordLocation current || current.Coord != from) return;
+            _location = LocationRef.FromCoord(to);
+            _flags.IsModified = true;
+        }
+        finally { _lock.ExitWriteLock(); }
+    }
+
+    // Discover the lock set before the hooks. A coordinate ends the chain:
+    // resolving it while holding object locks would invert grid edit order.
+    private bool CollectMoveChain(GameObject destination,
+        Dictionary<GameObject, LocationRef> parents, Dictionary<GameObject, HashSet<int>> descendants)
+    {
+        GameObject? current = destination;
+        while (current is not null && !current.IsNode)
+        {
+            var location = current.Location;
+            if (current.Id == Id || !parents.TryAdd(current, location)) return false;
+            if (location is LocationRef.CoordLocation) return true;
+            current = location is LocationRef.ObjectLocation parent
+                ? ObjectRegistry.GetSingle(parent.ObjectId) : null;
+        }
+        if (current is not null || !IsContainer) return true;
+
+        // An incomplete parent chain can hide stale downward membership.
+        Stack<GameObject> pending = new();
+        pending.Push(this);
+        while (pending.TryPop(out var container))
+        {
+            if (descendants.ContainsKey(container)) continue;
+            var contents = container.ContentsSnapshot;
+            descendants.Add(container, contents);
+            foreach (int id in contents)
+            {
+                if (id == destination.Id) return false;
+                if (ObjectRegistry.GetSingle(id) is { IsContainer: true } child) pending.Push(child);
+            }
+        }
+        return true;
+    }
+
     // Typed front doors: each forwards to the object core so callers get
     // compiler-checked destinations instead of manual is-dispatch at call sites.
     public bool MoveTo(GameObject? destination, GameObject? caller = null, bool force = false, bool announce = true, string? toExit = null)
@@ -241,55 +280,10 @@ public partial class GameObject
             return true;
         }
 
-        // Python: if dest is not Node: walk chain via location until Node or None checking self
-        // Note: no depth limit — seen set prevents infinite, and deep chains beyond 100 must still be detected (test_containment:105)
-        // Self/cycle guard also applies to Node destinations .
-        if (ReferenceEquals(destObj, this) || destObj.Id == this.Id) return false;
-        if (!destObj.IsNode)
-        {
-            var cur = destObj;
-            HashSet<int> seen = [];
-            // True when the walk positively reaches a Node: the chain from
-            // dest is then acyclic and complete, so the downward scan below
-            // (which guards only against broken/stale chains) can be skipped.
-            bool reachedNode = false;
-            while (cur is not null)
-            {
-                if (cur == this || cur.Id == this.Id) return false;
-                if (!seen.Add(cur.Id)) return false; // cycle
-                // Get next location in chain
-                var next = cur.ResolveLocationObject();
-                if (next is null) break;
-                if (next.IsNode) { reachedNode = true; break; } // stop at node per Python is_node check
-                cur = next;
-            }
-            // Also check direct dest is self (the :183 guard above already rejects
-            // both self-forms before the walk, and :194 re-checks during it,
-            // so this repeat is unreachable for self-moves — kept as a comment
-            // rather than a third test).
-            // Additional contents-recursion guard for flaky parallel tests (registry pollution may break location chain).
-            // Runs only when the upward walk did NOT reach a Node (dangling/
-            // stale chain): a clean walk to a Node already proves dest is not
-            // inside this container. No iteration cap: the visited set
-            // guarantees termination, and a cap silently allows cycles in
-            // wide containers.
-            if (IsContainer && !reachedNode)
-            {
-                HashSet<int> visited = [];
-                var stack = new Stack<int>(ContentsSnapshot);
-                while (stack.Count > 0)
-                {
-                    var cid = stack.Pop();
-                    if (!visited.Add(cid)) continue;
-                    if (cid == destObj.Id) return false;
-                    var obj = ObjectRegistry.GetSingle(cid);
-                    if (obj is not null && obj.IsContainer)
-                    {
-                        foreach (var sub in obj.ContentsSnapshot) stack.Push(sub);
-                    }
-                }
-            }
-        }
+        if (destObj.Id == Id) return false;
+        Dictionary<GameObject, LocationRef>? parents = null;
+        Dictionary<GameObject, HashSet<int>>? descendants = null;
+        if (!destObj.IsNode && !CollectMoveChain(destObj, parents = [], descendants = [])) return false;
 
         // Resolve old location from the live map first; if the in-memory link
         // is gone, fall back to the ever-created registry entry so an
@@ -299,29 +293,17 @@ public partial class GameObject
         if (oldLoc is null && Location is LocationRef.ObjectLocation olLoc)
             oldLoc = ObjectRegistry.GetEver(olLoc.ObjectId);
 
-        // --- lock order: NodeGrid before Node before GameObject (Id/Coord ordering) ---
-        // In Python: def get_key(o): if is_node: return (0, o.coord) else (1, o.id)
-        // At most two locks are ever taken, so order the pair directly — no
-        // List/sort. (Grid locks would precede Node locks; NodeGrid locks are
-        // not resolvable here, so only GameObject/Node SyncRoots are taken.)
-        // Shared with AddObject/RemoveObject so every multi-lock hold in this
-        // file follows one global order.
-        List<GameObject> toLock = new(3);
-        // Own lock joins the ordered set (dedupe by instance): acquiring
-        // self after dest/old inverts the global Node->Object/Id order and
-        // deadlocks opposite-direction moves (ABBA). All three are taken
-        // in CompareLockOrder sequence; the body below updates own fields
-        // directly with no nested acquire.
+        List<GameObject> toLock = [this, destObj];
+        if (oldLoc is not null && !ReferenceEquals(oldLoc, destObj) && !ReferenceEquals(oldLoc, this))
+            toLock.Add(oldLoc);
+        if (parents is not null && descendants is not null)
         {
-            List<GameObject> candidates = new(3) { destObj };
-            if (oldLoc is not null) candidates.Add(oldLoc);
-            candidates.Add(this);
-            List<GameObject> distinct = new(3);
-            foreach (var c in candidates)
-                if (!distinct.Any(d => ReferenceEquals(d, c))) distinct.Add(c);
-            distinct.Sort(CompareLockOrder);
-            toLock.AddRange(distinct);
+            HashSet<GameObject> participants = new(toLock, ReferenceEqualityComparer.Instance);
+            participants.UnionWith(parents.Keys);
+            participants.UnionWith(descendants.Keys);
+            toLock = [.. participants];
         }
+        toLock.Sort(CompareLockOrder);
 
         // pre-gates run with NO location locks held (user hooks can
         // move things and take other locks, so they must not run under the
@@ -361,73 +343,24 @@ public partial class GameObject
             if (!sameLoc) return false;
         }
 
-        // Try to acquire locks in order (deadlock avoidance)
-        // For C# we use ReaderWriterLockSlim EnterWriteLock with recursion; acquire all, do move, release reverse
-        // We do not have NodeGrid locks accessible, so we only lock GameObject/Node SyncRoots.
-        foreach (var o in toLock)
-        {
-            o.SyncRoot.EnterWriteLock();
-        }
-        bool success = false;
-        // Deferred past the lock release below .
-        bool installExits = false;
+        int acquired = 0;
         try
         {
+            foreach (var participant in toLock)
+            {
+                participant.SyncRoot.EnterWriteLock();
+                acquired++;
+            }
             // A deleted mover must not re-home into room contents:
             // AtPostPuppet re-MoveTo(force:true) and any racing thread
             // would otherwise plant a ghost member in a live room.
             if (destObj.IsDeleted || IsDeleted) return false;
-            // Re-run the self/cycle guard under the held locks. The
-            // lock-free walk above can lose to a graft landing between the
-            // guard and the acquire; only an under-lock re-check closes the
-            // window. Reads are re-entrant under the held write locks.
-            {
-                var walk = destObj;
-                HashSet<int> walkSeen = [];
-                bool walkNode = false;
-                while (walk is not null)
-                {
-                    if (walk.Id == Id) return false;
-                    if (!walkSeen.Add(walk.Id)) return false;
-                    var nextWalk = walk.ResolveLocationObject();
-                    if (nextWalk is null) break;
-                    if (nextWalk.IsNode) { walkNode = true; break; }
-                    walk = nextWalk;
-                }
-                if (IsContainer && !walkNode)
-                {
-                    HashSet<int> downSeen = [];
-                    var downStack = new Stack<int>(ContentsSnapshot);
-                    while (downStack.Count > 0)
-                    {
-                        var cid = downStack.Pop();
-                        if (!downSeen.Add(cid)) continue;
-                        if (cid == destObj.Id) return false;
-                        var downObj = ObjectRegistry.GetSingle(cid);
-                        if (downObj is not null && downObj.IsContainer)
-                        {
-                            foreach (var sub in downObj.ContentsSnapshot) downStack.Push(sub);
-                        }
-                    }
-                }
-            }
-            // No grid-presence probe here: the old probe's arms both fell through
-            // to the move (dead block paying a registry lookup per move for no
-            // decision), so unregistered-but-live nodes stay movable.
-
-            // A move to the current location skips the remove/add churn: the
-            // membership is already correct, and stamping both ends dirty
-            // buys a checkpoint write for no state change.
-            // Re-verify the source under the held locks: the pre-lock
-            // re-verify above can lose to a concurrent move landing between
-            // the check and the acquire, and the body below would then
-            // remove from a stale room while another room keeps a ghost
-            // member (race R6). Reads _location directly (own write lock is
-            // held) so no registry lock joins the ordered set. LocationRef
-            // is a record: value-compare against the pre-acquire snapshot,
-            // so any concurrent relocation aborts instead of
-            // double-inserting (an unresolvable source is NOT nowhere —
-            // oldLoc null with a live _location must still proceed).
+            if (parents is not null)
+                foreach (var (obj, location) in parents)
+                    if (obj._location != location || obj._flags.IsDeleted) return false;
+            if (descendants is not null)
+                foreach (var (container, contents) in descendants)
+                    if (!container._contents.SetEquals(contents)) return false;
             if (!Equals(_location, locSnapshot)) return false;
             // Same-id grafts stay id-compared, never instance-compared: a
             // hook may swap the location object for a fresh instance with
@@ -451,13 +384,6 @@ public partial class GameObject
                 changed = true;
             }
 
-            // Deferred until after both location locks release (see below):
-            // AddExitsForObject nests node->object and must not extend the
-            // two-lock hold. Every node arrival installs exits, including
-            // from nowhere: a room member with no exit commands cannot move.
-            if (destObj.IsNode)
-                installExits = true;
-
             LocationRef newLocRef;
             if (destObj.IsNode && destObj is Node destNode2)
                 newLocRef = LocationRef.FromCoord(destNode2.Coord);
@@ -471,22 +397,14 @@ public partial class GameObject
             _lastTouchedBy = destObj.Id;
             _flags.IsModified = true;
 
-            success = true;
         }
         finally
         {
-            // Release in reverse order
-            for (int i = toLock.Count - 1; i >= 0; i--)
-            {
-                try { toLock[i].SyncRoot.ExitWriteLock(); } catch (Exception logEx) { AtherizLogger.LogDebug($"Suppressed GameObject.MoveTo: {logEx.Message}", "GameObject"); }
-            }
+            for (int i = acquired - 1; i >= 0; i--)
+                toLock[i].SyncRoot.ExitWriteLock();
         }
 
-        if (!success) return false;
-
-        // Deferred exit installation : runs after both location
-        // locks released, alongside the leave/receive hooks below.
-        if (installExits && destObj is Node exitNode)
+        if (destObj is Node exitNode)
         {
             try { exitNode.AddExitsForObject(this); } catch (Exception logEx) { AtherizLogger.LogDebug($"Suppressed GameObject.MoveTo: {logEx.Message}", "GameObject"); }
         }
@@ -569,34 +487,11 @@ public partial class GameObject
         return true;
     }
 
-    // Global lock order for every multi-lock hold in this file:
-    // NodeGrid before Node before GameObject (Id/Coord ordering).
-    // In Python: def get_key(o): if is_node: return (0, o.coord) else (1, o.id)
+    // Coordinates change during room edits. Order nodes by stable identity.
     internal static int CompareLockOrder(GameObject a, GameObject b)
     {
-        bool aNode = a.IsNode;
-        bool bNode = b.IsNode;
-        if (aNode != bNode) return aNode ? -1 : 1;
-        if (aNode)
-        {
-            var ac = (a as Node)?.Coord;
-            var bc = (b as Node)?.Coord;
-            if (ac.HasValue && bc.HasValue)
-            {
-                var acv = ac.Value;
-                var bcv = bc.Value;
-                int c = string.Compare(acv.Area, bcv.Area, StringComparison.Ordinal);
-                if (c != 0) return c;
-                c = acv.X.CompareTo(bcv.X);
-                if (c != 0) return c;
-                c = acv.Y.CompareTo(bcv.Y);
-                if (c != 0) return c;
-                c = acv.Z.CompareTo(bcv.Z);
-                if (c != 0) return c;
-            }
-            return a.Id.CompareTo(b.Id);
-        }
-        return a.Id.CompareTo(b.Id);
+        int kind = b.IsNode.CompareTo(a.IsNode);
+        return kind != 0 ? kind : a.Id.CompareTo(b.Id);
     }
 
     private string? GetReverseLinkName(Node from, Node to)
