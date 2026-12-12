@@ -171,30 +171,30 @@ export class WebSocketConnection {
             this.restartWaitUntil = 0;
             this.setState('open');
         };
+        // A Blob may finish decoding after a later text frame. Keep the
+        // queue local to this socket so reconnects never wait for old data.
+        let decoding: Promise<void> | undefined;
+        const deliver = (raw: string | null) => {
+            if (this.socket !== socket) return;
+            if (raw === null || raw.length > MAX_INBOUND_FRAME_BYTES) this.onInvalidMessage?.();
+            else this.handleRaw(raw);
+        };
         socket.onmessage = (event) => {
             if (this.socket !== socket) return;
             const data: unknown = event.data;
-            if (isBlobLike(data)) {
-                void decodeWireDataAsync(data).then((raw) => {
-                    if (this.socket !== socket) return;
-                    if (raw === null || raw.length > MAX_INBOUND_FRAME_BYTES) {
-                        this.onInvalidMessage?.();
-                        return;
-                    }
-                    this.handleRaw(raw);
-                });
+            if (!decoding && !isBlobLike(data)) {
+                deliver(decodeWireData(data));
                 return;
             }
-            if (typeof data === 'string' && data.length > MAX_INBOUND_FRAME_BYTES) {
-                this.onInvalidMessage?.();
-                return;
-            }
-            const raw = decodeWireData(data);
-            if (raw === null || raw.length > MAX_INBOUND_FRAME_BYTES) {
-                this.onInvalidMessage?.();
-                return;
-            }
-            this.handleRaw(raw);
+            const next = async () => {
+                if (this.socket === socket) deliver(await decodeWireDataAsync(data));
+            };
+            const pending = decoding ? decoding.then(next, next) : next();
+            decoding = pending;
+            const release = () => {
+                if (decoding === pending) decoding = undefined;
+            };
+            void pending.then(release, release);
         };
         socket.onerror = (event) => {
             if (this.socket === socket) this.onError?.(event);

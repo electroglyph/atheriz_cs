@@ -309,3 +309,19 @@ describe('U9: ansiParser bounds (dims, canvas width, SGR bytes)', () => {
         expect(cells).toHaveLength(1);
     });
 });
+
+it('delivers text after earlier binary output even when Blob decoding is asynchronous', async () => {
+    const socket = new FakeSocket();
+    const received: unknown[] = [];
+    const connection = new WebSocketConnection({
+        createSocket: () => socket,
+        onMessage: message => received.push(message.args[0]),
+    });
+    connection.connect();
+    socket.open();
+    socket.deliver(new Blob(['["text",["first"],{}]']));
+    socket.deliver('["text",["second"],{}]');
+    await vi.waitFor(() => expect(received).toHaveLength(2));
+    connection.close();
+    expect(received).toEqual(['first', 'second']);
+});
