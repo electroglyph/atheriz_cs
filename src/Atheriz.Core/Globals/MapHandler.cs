@@ -335,12 +335,10 @@ public class MapHandler
         if (from is not null && !ReferenceEquals(from, to))
         {
             if (listener) SendUnbackground(obj);
-            from.RenderLegend();
-            from.Render(false);
+            from.RenderMovement(obj);
         }
         if (to is null || version != obj.MoveVersion) return;
-        if (mapable) to.RenderLegend();
-        if (version == obj.MoveVersion) to.Render(true);
+        to.RenderMovement(obj);
     }
 
     // Shared move resolve: snapshot fromMap under the handler read lock,
@@ -388,11 +386,17 @@ public class MapHandler
             return;
         bool areaChanged = fromCoord is not null && (fromCoord.Value.Area != toCoord.Area || fromCoord.Value.Z != toCoord.Z);
         ResolveMoveMaps(fromCoord, toCoord, out var fromMap, out var toMap);
+        if (ReferenceEquals(fromMap, toMap))
+        {
+            toMap.AddListener(listener);
+            toMap.RenderMovement(listener);
+            return;
+        }
         fromMap?.RemoveListener(listener);
         toMap.AddListener(listener);
         if (areaChanged) SendUnbackground(listener);
         fromMap?.Render(false);
-        toMap?.Render(true);
+        toMap.RenderMovement(listener);
     }
 
     private static void SendUnbackground(GameObject listener)
@@ -408,15 +412,15 @@ public class MapHandler
         if (fromCoord is not null && fromCoord.Value.Area == toCoord.Area && fromCoord.Value.Z == toCoord.Z)
         {
             var cur = GetOrCreate(toCoord.Area, toCoord.Z);
-            cur.AddMapable(mapable);
-            cur.Render(true);
+            cur.AddMapable(mapable, notify: false);
+            cur.RenderMovement(mapable);
             return;
         }
         ResolveMoveMaps(fromCoord, toCoord, out var fromMap, out var toMap);
         fromMap?.RemoveMapable(mapable);
-        toMap.AddMapable(mapable);
+        toMap.AddMapable(mapable, notify: false);
         fromMap?.Render(false);
-        toMap?.Render(true);
+        toMap.RenderMovement(mapable);
     }
 
     public void MoveListenerAndMapable(GameObject obj, Coord toCoord, Coord? fromCoord = null)
@@ -425,8 +429,7 @@ public class MapHandler
         {
             var cur = GetOrCreate(toCoord.Area, toCoord.Z);
             cur.AddListenerAndMapable(obj);
-            cur.RenderLegend();
-            cur.Render(true);
+            cur.RenderMovement(obj);
             return;
         }
         bool areaChanged = fromCoord is not null && (fromCoord.Value.Area != toCoord.Area || fromCoord.Value.Z != toCoord.Z);
@@ -444,16 +447,13 @@ public class MapHandler
             fromMap.RemoveListener(obj);
             fromMap.RemoveMapable(obj);
         }
-        toMap.AddListener(obj);
-        toMap.AddMapable(obj, false);
+        toMap.AddListenerAndMapable(obj);
         if (areaChanged) SendUnbackground(obj);
         if (fromMap is not null && !ReferenceEquals(fromMap, toMap))
         {
-            fromMap.RenderLegend();
             fromMap.Render(false);
         }
-        toMap.RenderLegend();
-        toMap.Render(true);
+        toMap.RenderMovement(obj);
     }
 
     public void RemoveMapable(GameObject mapable, string fromArea, int fromZ)

@@ -38,6 +38,7 @@ Webclient release notes live in `webclient/CHANGELOG.md`.
 ### Maps
 
 - Oversized terrain renders a bounded view around each player, including at extreme coordinates.
+- Movement reuses unchanged terrain and updates the mover immediately. Nearby observers receive the latest map at the configured frame rate.
 
 ## [0.60.0.3] - 2026-12-11
 

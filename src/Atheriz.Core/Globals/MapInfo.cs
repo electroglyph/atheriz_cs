@@ -243,9 +243,15 @@ public class MapInfo
             _height = (int)Math.Min(height, Math.Clamp(settings.MapSizeMaxHeight, 1, MaxCells / _width));
         }
 
+        private string? _fullText;
+
+        public Dictionary<(int X, int Y), string> CopyCells() => new(_cells);
+
         public (string Rendered, int MinX, int MaxY) Render(GameObject? viewer)
         {
             if (_cells.Count == 0) return ("", 0, 0);
+            bool full = (long)_maxX - _minX + 1 == _width && (long)_maxY - _minY + 1 == _height;
+            if (full && Volatile.Read(ref _fullText) is { } cached) return (cached, _minX, _maxY);
             int left = _minX;
             int top = _maxY;
             if (viewer is not null && TryGetLocationCoord(viewer, out var center))
@@ -260,7 +266,9 @@ public class MapInfo
                 for (int column = 0; column < _width; column++)
                     text.Append(_cells.GetValueOrDefault((left + column, top - row), " "));
             }
-            return (text.ToString(), left, top);
+            string rendered = text.ToString();
+            if (full) Volatile.Write(ref _fullText, rendered);
+            return (rendered, left, top);
         }
     }
 
@@ -330,46 +338,60 @@ public class MapInfo
         return "─";
     }
 
+    private Terrain? _terrain;
+    private readonly record struct TerrainStyle(string Single, string Double, string Rounded,
+        string Path, string Road, string Room, int Width, int Height);
+
+    private TerrainStyle _terrainSettings;
+
+    private TerrainStyle TerrainSettings =>
+        new(Settings.SingleWallPlaceholder, Settings.DoubleWallPlaceholder, Settings.RoundedWallPlaceholder,
+         Settings.PathPlaceholder, Settings.RoadPlaceholder, Settings.RoomPlaceholder,
+         Settings.MapSizeMaxWidth, Settings.MapSizeMaxHeight);
+
     public void PreRender()
     {
-        using (WriteScope())
+        using (WriteScope()) ResolveTerrain();
+    }
+
+    private void ResolveTerrain()
+    {
+        _terrain = null;
+        Dictionary<string, string> placeholderStyles = new()
         {
-            Dictionary<string, string> placeholderStyles = new()
+            [Settings.SingleWallPlaceholder] = "single",
+            [Settings.DoubleWallPlaceholder] = "double",
+            [Settings.RoundedWallPlaceholder] = "rounded",
+            [Settings.PathPlaceholder] = "rounded",
+            [Settings.RoadPlaceholder] = "double",
+        };
+        var allSymbols = new HashSet<string>(Settings.AllSymbols);
+        // No working copy of the grid: the resolve pass reads PreGrid
+        // (stable under the held write lock, identical to the old copy)
+        // and the publish pass writes PostGrid, so in-progress glyphs
+        // never pollute neighbor reads. The style table stays per-call:
+        // placeholders and symbols are per-Settings-instance.
+        Dictionary<(int, int), string> toPlace = [];
+        foreach (var kv in _preGrid)
+        {
+            // StripAnsi first: colored walls carry the same placeholder
+            // core with an ANSI wrapper, and they must resolve to box
+            // glyphs that keep their color (bare placeholders take the
+            // byte-identical path via RewrapWall).
+            var core = GameUtils.StripAnsi(kv.Value);
+            if (placeholderStyles.TryGetValue(core, out var style))
             {
-                [Settings.SingleWallPlaceholder] = "single",
-                [Settings.DoubleWallPlaceholder] = "double",
-                [Settings.RoundedWallPlaceholder] = "rounded",
-                [Settings.PathPlaceholder] = "rounded",
-                [Settings.RoadPlaceholder] = "double",
-            };
-            var allSymbols = new HashSet<string>(Settings.AllSymbols);
-            // No working copy of the grid: the resolve pass reads PreGrid
-            // (stable under the held write lock, identical to the old copy)
-            // and the publish pass writes PostGrid, so in-progress glyphs
-            // never pollute neighbor reads. The style table stays per-call:
-            // placeholders and symbols are per-Settings-instance.
-            Dictionary<(int, int), string> toPlace = [];
-            foreach (var kv in _preGrid)
-            {
-                // StripAnsi first: colored walls carry the same placeholder
-                // core with an ANSI wrapper, and they must resolve to box
-                // glyphs that keep their color (bare placeholders take the
-                // byte-identical path via RewrapWall).
-                var core = GameUtils.StripAnsi(kv.Value);
-                if (placeholderStyles.TryGetValue(core, out var style))
-                {
-                    var (n, s, e, w) = GetDirs(_preGrid, kv.Key, allSymbols);
-                    toPlace[kv.Key] = RewrapWall(kv.Value, core, ResolveChar(n, s, e, w, style));
-                }
-                else if (kv.Value == Settings.RoomPlaceholder)
-                {
-                    toPlace[kv.Key] = " ";
-                }
+                var (n, s, e, w) = GetDirs(_preGrid, kv.Key, allSymbols);
+                toPlace[kv.Key] = RewrapWall(kv.Value, core, ResolveChar(n, s, e, w, style));
             }
-            _postGrid.Clear();
-            _postGrid.EnsureCapacity(_preGrid.Count);
-            foreach (var kv in _preGrid) _postGrid[kv.Key] = toPlace.TryGetValue(kv.Key, out var resolved) ? resolved : kv.Value;
+            else if (kv.Value == Settings.RoomPlaceholder)
+            {
+                toPlace[kv.Key] = " ";
+            }
         }
+        _postGrid.Clear();
+        _postGrid.EnsureCapacity(_preGrid.Count);
+        foreach (var kv in _preGrid) _postGrid[kv.Key] = toPlace.TryGetValue(kv.Key, out var resolved) ? resolved : kv.Value;
     }
 
     // Re-apply a colored placeholder's ANSI wrapper to its resolved box
@@ -548,27 +570,78 @@ public class MapInfo
         }
     }
 
-    public virtual void Render(bool force = false)
-    {
-        bool needsPre;
-        long gen;
-        using (ReadScope()) { needsPre = (force || MapChanged) && _preGrid.Count > 0; gen = _mapGen; }
-        if (needsPre) PreRender();
-        using (WriteScope()) { if (_mapGen == gen) MapChanged = false; }
+    public virtual void Render(bool force = false) => RenderCore(force);
 
+    internal void RenderMovement(GameObject mover)
+    {
+        // Custom map implementations own their rendering policy.
+        if (GetType() != typeof(MapInfo)) Render(true);
+        else RenderCore(false, mover);
+    }
+
+    private HashSet<GameObject>? _waitingViewers;
+
+    private void QueueObserver(GameObject viewer, double interval)
+    {
+        using (WriteScope())
+        {
+            if (_waitingViewers is not null)
+            {
+                _waitingViewers.Add(viewer);
+                return;
+            }
+            _waitingViewers = new(ReferenceEqualityComparer.Instance) { viewer };
+        }
+        _ = FlushObserversAsync(interval);
+    }
+
+    private async Task FlushObserversAsync(double interval)
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(Math.Max(1, interval * 1000))).ConfigureAwait(false);
+            HashSet<GameObject>? viewers;
+            using (WriteScope())
+            {
+                viewers = _waitingViewers;
+                _waitingViewers = null;
+            }
+            if (viewers is { Count: > 0 }) RenderCore(true, deferred: viewers);
+        }
+        catch (Exception ex) { AtherizLogger.LogWarning($"Could not refresh map {Name}: {ex.Message}"); }
+    }
+
+    private void RenderCore(bool force, GameObject? mover = null, HashSet<GameObject>? deferred = null)
+    {
         List<GameObject> listeners;
-        Dictionary<(int X, int Y), string> gridSnapshot;
+        Terrain terrain;
         List<GameObject> objectsSnapshot;
         List<LegendEntry> staticSnapshot;
         bool showLegend;
-        using (ReadScope())
+        using (WriteScope())
         {
+            if (_batchUpdate > 0)
+            {
+                // The final batch render must also deliver any pending movement.
+                MapChanged = true;
+                return;
+            }
+            var settings = TerrainSettings;
+            if (MapChanged || _terrainSettings != settings)
+            {
+                long generation = _mapGen;
+                if (_preGrid.Count > 0) ResolveTerrain();
+                _terrain = null;
+                _terrainSettings = settings;
+                if (_mapGen == generation) MapChanged = false;
+            }
             if (_listeners.Count == 0) return;
             showLegend = !IsOverLegendCap();
-            listeners = _listeners.Values.ToList();
-            objectsSnapshot = _objects.Values.ToList();
-            staticSnapshot = _legendEntries.ToList();
-            gridSnapshot = new(_postGrid);
+            listeners = deferred is null ? [.. _listeners.Values] : _listeners.Values.Where(deferred.Contains).ToList();
+            if (listeners.Count == 0) return;
+            objectsSnapshot = [.. _objects.Values];
+            staticSnapshot = [.. _legendEntries];
+            terrain = _terrain ??= new Terrain(new(_postGrid), Settings);
         }
 
         var (objEntries, staticEntries) = BuildEntries(objectsSnapshot, staticSnapshot);
@@ -579,20 +652,33 @@ public class MapInfo
         double fpsLimit = Suppress(() => { int limit = Settings.MapFpsLimit; return limit > 0 ? 1.0 / limit : 0; }, 0.0, "MapFpsLimit");
         double now = global::Atheriz.Core.Utils.GameClock.MonotonicSeconds();
 
-        for (int listenerIndex = 0; listenerIndex < listeners.Count; listenerIndex++)
+        foreach (var listener in listeners)
         {
-            var l = listeners[listenerIndex];
-            if (!Suppress(() => l.MapEnabled, true, "MapEnabled")) continue;
-            var last = Suppress<double?>(() => l.LastMapTime, null, "LastMapTime");
-            bool hasLast = last.HasValue && last.Value != 0;
-            if (hasLast && !force && fpsLimit > 0 && (now - last!.Value) <= fpsLimit) continue;
-            var entries = EntriesForViewer(objEntries, staticEntries, l, ref sharedEntries);
-            var gridCopy = listenerIndex == listeners.Count - 1
-                ? gridSnapshot
-                : new Dictionary<(int X, int Y), string>(gridSnapshot);
-            gridCopy = Suppress(() => l.AtPreMapRender(gridCopy), gridCopy, "AtPreMapRender");
-            var (mapStr, minX, maxY) = new Terrain(gridCopy, Settings).Render(l);
-            Suppress(() => { l.AtMapUpdate(mapStr, entries, minX, maxY, showLegend, Name); }, "AtMapUpdate");
+            if (!listener.MapEnabled) continue;
+            if (!force && !ReferenceEquals(listener, mover) && fpsLimit > 0
+                && listener.LastMapTime is double last && last != 0 && now - last <= fpsLimit)
+            {
+                if (mover is not null) QueueObserver(listener, fpsLimit);
+                continue;
+            }
+            if (deferred is null && Volatile.Read(ref _waitingViewers) is not null)
+            {
+                using (WriteScope()) _waitingViewers?.Remove(listener);
+            }
+            var entries = EntriesForViewer(objEntries, staticEntries, listener, ref sharedEntries);
+            bool custom = listener.GetType() != typeof(GameObject);
+            if ((mover is not null || deferred is not null) && (custom || listener.HasHook(HookName.AtLegendUpdate)))
+                Suppress(() => listener.AtLegendUpdate([.. entries], showLegend, Name), "AtLegendUpdate");
+
+            var view = terrain;
+            if (custom || listener.HasHook(HookName.AtPreMapRender))
+            {
+                var copy = terrain.CopyCells();
+                var overlay = Suppress(() => listener.AtPreMapRender(copy), copy, "AtPreMapRender");
+                view = new Terrain(overlay, Settings);
+            }
+            var (mapStr, minX, maxY) = view.Render(listener);
+            Suppress(() => listener.AtMapUpdate(mapStr, entries, minX, maxY, showLegend, Name), "AtMapUpdate");
         }
     }
 
@@ -690,6 +776,7 @@ public class MapInfo
     {
         using (WriteScope())
         {
+            _terrain = null;
             _postGrid[coord] = symbol;
             IsModified = true;
         }
@@ -702,6 +789,7 @@ public class MapInfo
     {
         using (WriteScope())
         {
+            _terrain = null;
             _postGrid[coord] = glyph;
             IsModified = true;
             if (_preGrid.Count > 0) { _preGrid[coord] = glyph; MapChanged = true; }

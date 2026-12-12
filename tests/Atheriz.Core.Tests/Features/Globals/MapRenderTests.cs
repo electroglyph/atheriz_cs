@@ -100,4 +100,42 @@ public class MapRenderTests
         }
         Assert.Equal(("   \n  b", int.MaxValue - 2, int.MinValue + 1), viewer.View);
     }
+
+    [Fact]
+    public async Task RapidMovementRefreshesTheMoverAndCoalescesObserverUpdates()
+    {
+        using var env = GlobalTestEnv.Enter();
+        var maps = new MapHandler(new AtherizSettings { MapFpsLimit = 2 }, autoLoad: false);
+        var map = maps.EnsureMapInfo("street", 0);
+        var first = new Coord("street", 0, 0, 0);
+        var last = first with { X = 2 };
+        var mover = GameObject.Create("mover", isPc: true);
+        var observer = GameObject.Create("observer", isPc: true);
+        map.AddListener(observer);
+        map.UpdateGrid((0, 0), ".");
+        observer.ClearMessages();
+        mover.Location = LocationRef.FromCoord(last);
+        maps.MoveListenerAndMapable(mover, last, first);
+        maps.MoveListenerAndMapable(mover, last, last);
+        Assert.Equal(2, mover.PeekMessages().Count);
+        Assert.Empty(observer.PeekMessages());
+        Assert.True(await PortedHelpers.WaitAsync(() => observer.PeekMessages().Count > 0, 3000));
+        Assert.Single(observer.PeekMessages());
+    }
+
+    [Fact]
+    public void TerrainCacheTracksStyleAndGridChanges()
+    {
+        var settings = new AtherizSettings { RoomPlaceholder = "q" };
+        var map = new MapInfo { Settings = settings };
+        var viewer = new Viewer();
+        map.AddListener(viewer);
+        map.UpdateGrid((1, 1), "q");
+        Assert.Equal(" ", viewer.View.Text);
+        settings.RoomPlaceholder = "r";
+        map.Render(true);
+        Assert.Equal("q", viewer.View.Text);
+        map.UpdateGrid((1, 1), "z");
+        Assert.Equal("z", viewer.View.Text);
+    }
 }
