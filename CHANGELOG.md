@@ -4,6 +4,8 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.61.0.0] - 2026-12-11
+
 ## [0.60.0.3] - 2026-12-11
 
 ### Thread pool
