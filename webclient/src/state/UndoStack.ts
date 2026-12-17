@@ -29,7 +29,7 @@ export class UndoStack {
      * Should be called BEFORE a modification happens.
      */
     public push(state: CanvasState) {
-        return this.pushEntry(state.clone());
+        return this.pushEntry(state.snapshot(this.undoStack.at(-1)?.state));
     }
 
     public pushSelection(): void {
@@ -66,10 +66,13 @@ export class UndoStack {
         if (!this.canUndo() || !this.currentState) return null;
         
         const { id, state, selection } = this.undoStack.pop()!;
-        this.redoStack.push({ id, state: state && this.currentState.clone(), selection: this.selection?.getSelectedCells() });
+        this.redoStack.push({
+            id, state: state && this.currentState.snapshot(this.redoStack.at(-1)?.state),
+            selection: this.selection?.getSelectedCells(),
+        });
         this.lastUndoId = id;
         this.lastRedoId = undefined;
-        if (state) this.currentState = state;
+        if (state) this.currentState = state.clone();
         if (selection) this.selection?.setSelection(selection);
         this.notify();
         return this.currentState;
@@ -79,10 +82,13 @@ export class UndoStack {
         if (!this.canRedo() || !this.currentState) return null;
         
         const { id, state, selection } = this.redoStack.pop()!;
-        this.undoStack.push({ id, state: state && this.currentState.clone(), selection: this.selection?.getSelectedCells() });
+        this.undoStack.push({
+            id, state: state && this.currentState.snapshot(this.undoStack.at(-1)?.state),
+            selection: this.selection?.getSelectedCells(),
+        });
         this.lastUndoId = undefined;
         this.lastRedoId = id;
-        if (state) this.currentState = state;
+        if (state) this.currentState = state.clone();
         if (selection) this.selection?.setSelection(selection);
         this.notify();
         return this.currentState;

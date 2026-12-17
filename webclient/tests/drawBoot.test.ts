@@ -403,6 +403,40 @@ describe('draw boot wiring', () => {
         expect(socket.sent.map(frame => JSON.parse(frame)[0])).not.toContain('map_validate_moves');
     });
 
+    it.each(['switch', 'delete'])('moves an earlier paste after positioning six copies and a layer %s', async action => {
+        await bootWithRoom();
+        const { AnsiExporter } = await import('../src/export/AnsiExporter');
+        const download = vi.spyOn(AnsiExporter, 'download').mockImplementation(() => {});
+        const snapshot = () => {
+            document.getElementById('btn-export')!.click();
+            return download.mock.lastCall![0];
+        };
+        const shortcut = (key: string) => window.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: true }));
+        drawGesture('select', 0, 1, 0, 2);
+        shortcut('c');
+        for (let col = 1; col <= 6; col++) {
+            shortcut('v');
+            drawGesture('move', 0, 1, col, 1);
+            expect(snapshot().getCell(col, 1)?.char).toBe('A');
+        }
+        const source = action === 'switch' ? 1 : 5;
+        if (action === 'switch') {
+            document.querySelectorAll<HTMLElement>('.layer-item')[5].click();
+        } else {
+            vi.spyOn(window, 'confirm').mockReturnValueOnce(true);
+            document.querySelector<HTMLButtonElement>('.layer-item.active .delete-btn')!.click();
+        }
+        drawGesture('move', source, 1, 8, 1);
+        const moved = snapshot();
+        expect(moved.getCell(8, 1)?.char).toBe('A');
+        expect(moved.getCell(source, 1)?.char).toBe('');
+        expect(moved.getCompositeCell(3, 1)?.char).toBe('A');
+        document.getElementById('btn-undo')!.click();
+        expect(snapshot().getCell(source, 1)?.char).toBe('A');
+        document.getElementById('btn-undo')!.click();
+        expect(snapshot().getCell(6, 1)?.char).toBe('A');
+    });
+
     it('flattens the full stack from the layer panel and restores it with one undo', async () => {
         await bootDrawApp();
         const flatten = () => document.querySelector<HTMLButtonElement>('.flatten-layers-btn')!;

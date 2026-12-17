@@ -8,7 +8,10 @@ export class LayerManager {
 
     private renderBound = () => this.render();
 
-    constructor(containerId: string, state: CanvasState, undoStack: UndoStack) {
+    constructor(
+        containerId: string, state: CanvasState, undoStack: UndoStack,
+        private readonly clearSelection?: () => void,
+    ) {
         this.container = document.getElementById(containerId)!;
         this.undoStack = undoStack;
         this.updateState(state);
@@ -39,7 +42,11 @@ export class LayerManager {
             item.addEventListener('click', (e) => {
                 if (!(e.target as Element).closest('button') && this.state.activeLayerIndex !== i) {
                     this.undoStack.push(this.state);
+                    // The last paste's outline belongs to its own layer. On another
+                    // layer those same coordinates may be empty or cover different art.
+                    const resetSelection = layer.artworkOnly || this.state.getActiveLayer().artworkOnly;
                     this.state.activeLayerIndex = i;
+                    if (resetSelection) this.clearSelection?.();
                     this.state.notify();
                 }
             });
@@ -164,12 +171,14 @@ export class LayerManager {
         if (this.state.layers.length <= 1) return;
         this.undoStack.push(this.state);
         
+        const deletedPaste = this.state.activeLayerIndex === index && this.state.layers[index].artworkOnly;
         this.state.layers.splice(index, 1);
         
         if (this.state.activeLayerIndex >= index) {
             this.state.activeLayerIndex = Math.max(0, this.state.activeLayerIndex - 1);
         }
         
+        if (deletedPaste) this.clearSelection?.();
         this.state.notify();
     }
 

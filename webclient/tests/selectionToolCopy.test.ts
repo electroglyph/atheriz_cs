@@ -125,6 +125,27 @@ describe('tile clipboard shortcuts', () => {
     document.body.replaceChildren();
   });
 
+  it('keeps moving each paste after older undo entries are evicted', () => {
+    const ctx = setup();
+    shortcut('c');
+    const move = new MoveTool();
+    const start = { x: 0, y: 0 };
+    const end = { x: 1, y: 0 };
+    for (let i = 0; i < 70; i++) {
+      shortcut('v');
+      move.onMouseDown(ctx, start);
+      move.onDrag(ctx, start, end);
+      move.onMouseUp(ctx, end);
+      expect(ctx.state.activeLayerIndex).toBe(i + 1);
+      expect(ctx.state.getCell(1, 0)).toEqual(tile);
+      expect(ctx.state.getCell(0, 0)?.char).toBe('');
+    }
+    expect(ctx.undoStack.undo()!.getCell(0, 0)).toEqual(tile);
+    expect(select.getSelectedCells()).toEqual(selection);
+    expect(ctx.undoStack.redo()!.getCell(1, 0)).toEqual(tile);
+    expect(select.getSelectedCells()).toEqual(new Set(['1,0', '3,0']));
+  });
+
   it('previews a copy over identical artwork and undoes the drop and growth together', () => {
     const ctx = setup();
     shortcut('c');

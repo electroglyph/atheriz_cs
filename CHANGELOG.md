@@ -9,6 +9,7 @@ Webclient release notes live in `webclient/CHANGELOG.md`.
 ### Webclient
 
 - Webclient 1.15.4 adds Flatten all to the map editor and preserves overlays when merging layers.
+- Fixed moving earlier pasted layers and reduced map editor memory use during repeated pastes.
 
 ## [0.63.0.3] - 2026-12-17
 

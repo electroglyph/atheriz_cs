@@ -9,6 +9,8 @@ Webclient (`webclient/`) release notes, split out from the engine `CHANGELOG.md`
 
 - Flatten all combines the layer stack in one undoable step and asks before including hidden layers.
 - Merge Down now preserves overlay glyphs and their colors, including outside the canvas.
+- Switching between pasted layers or deleting the active paste clears the previous selection so Move can reposition the whole layer.
+- Undo history shares unchanged rows to reduce memory use during repeated pastes and moves.
 
 ## [1.15.3] - 2026-12-17
 

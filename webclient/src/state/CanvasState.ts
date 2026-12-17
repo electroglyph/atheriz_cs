@@ -1,4 +1,5 @@
 import { Cell, CellOverlay, Layer, ServerBounds, ViewportGrowth } from '../types';
+import { cellEquals } from '../utils/colors';
 import { parseCellKey } from '../utils/cellKeys';
 
 export function cloneCell(cell: Cell): Cell {
@@ -388,20 +389,31 @@ export class CanvasState {
     }
 
     public clone(): CanvasState {
-        const copy = new CanvasState(this.width, this.height, false);
+        return this.snapshot();
+    }
+
+    // History snapshots can share unchanged rows with each other. Clone a
+    // snapshot before exposing it to tools that mutate cells in place.
+    public snapshot(previous?: CanvasState): CanvasState {
+        const copy = new CanvasState(1, 1, false);
+        copy.width = this.width;
+        copy.height = this.height;
         copy.layers = [];
         copy.layerIdCounter = this.layerIdCounter;
         copy.activeLayerIndex = this.activeLayerIndex;
         copy.serverBounds = { ...this.serverBounds };
-        
-        for (const layer of this.layers) {
-            const newCells = this.createEmptyCells();
-            for (let r = 0; r < this.height; r++) {
-                for (let c = 0; c < this.width; c++) {
-                    const src = layer.cells[r][c];
-                    newCells[r][c] = cloneCell(src);
-                }
-            }
+
+        for (const [index, layer] of this.layers.entries()) {
+            const prior = previous?.layers[index];
+            const newCells = layer.cells.map((row, r) => {
+                const old = prior?.cells[r];
+                if (old?.length === row.length && row.every((cell, c) => {
+                    const other = old[c];
+                    return cell.bold === other.bold && cell.italic === other.italic &&
+                        cell.underline === other.underline && cellEquals(cell, other);
+                })) return old;
+                return row.map(cloneCell);
+            });
             copy.layers.push({
                 id: layer.id,
                 name: layer.name,

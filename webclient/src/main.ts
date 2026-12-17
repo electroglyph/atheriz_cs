@@ -398,7 +398,7 @@ async function initApp() {
     const bgPicker = new ColorPicker('bg-picker-container', false, appState, paintChanged);
     const gradientPicker = new GradientPicker('gradient-picker-container', appState);
 
-    const layerManager = new LayerManager('layer-manager-container', canvasState, undoStack);
+    const layerManager = new LayerManager('layer-manager-container', canvasState, undoStack, () => selectionTool.clearSelection(context));
 
     // Authoritative room list for the panel (panel holds its own copy for
     // typing; every committed exit edit adopts into this list first).
