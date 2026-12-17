@@ -1,10 +1,22 @@
-import { Color, AppState } from '../types';
+import { Color, AppState, GradientPattern } from '../types';
 import { cssColor, sampleGradient, colorEquals, isValidColor } from '../utils/colors';
+import { gradientPosition } from '../tools/gradient';
 import { ColorPickerModal } from './ColorPickerModal';
+
+const patterns: Record<GradientPattern, string> = {
+    linear: 'Drag from the first color to the last.',
+    radial: 'Start at the center. Drag to set the radius.',
+    diamond: 'Drag from the center to a corner of the diamond.',
+    reflected: 'Start on the mirror axis. Drag to fade equally on both sides.',
+    conic: 'Drag from the center to set the starting ray. Colors sweep clockwise.',
+    rings: 'Drag from the center to the first ring. Colors repeat out and back.',
+};
 
 export class GradientPicker {
     private appState: AppState;
     private container: HTMLElement;
+    private readonly swatches = new Map<GradientPattern, HTMLCanvasElement>();
+    private readonly hint = document.createElement('p');
     private previewBar!: HTMLElement;
     private stopsContainer!: HTMLElement;
 
@@ -39,6 +51,31 @@ export class GradientPicker {
     private render() {
         this.container.innerHTML = '';
 
+        const choices = document.createElement('div');
+        choices.className = 'gradient-patterns';
+        choices.setAttribute('role', 'group');
+        choices.setAttribute('aria-label', 'Gradient pattern');
+        for (const pattern of Object.keys(patterns) as GradientPattern[]) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.title = patterns[pattern];
+            const canvas = document.createElement('canvas');
+            canvas.width = 65;
+            canvas.height = 33;
+            canvas.setAttribute('aria-hidden', 'true');
+            this.swatches.set(pattern, canvas);
+            button.append(canvas, pattern[0].toUpperCase() + pattern.slice(1));
+            button.addEventListener('click', () => {
+                this.appState.gradientPattern = pattern;
+                this.showPattern();
+            });
+            choices.append(button);
+        }
+        this.hint.className = 'gradient-hint';
+        this.hint.setAttribute('aria-live', 'polite');
+        this.container.append(choices, this.hint);
+        this.showPattern();
+
         this.previewBar = document.createElement('div');
         this.previewBar.className = 'gradient-preview-bar';
 
@@ -57,7 +94,33 @@ export class GradientPicker {
         this.container.appendChild(this.stopsContainer);
     }
 
+    private showPattern() {
+        const current = this.appState.gradientPattern ?? 'linear';
+        for (const [pattern, canvas] of this.swatches) {
+            canvas.parentElement!.setAttribute('aria-pressed', String(pattern === current));
+        }
+        this.hint.textContent = patterns[current] + ' Start anywhere, even outside a selection.';
+    }
+
+    private drawPatterns() {
+        const colors = Array.from({ length: 256 }, (_, i) => cssColor(sampleGradient(this.stops, i / 255)));
+        for (const [pattern, canvas] of this.swatches) {
+            const ctx = canvas.getContext('2d');
+            if (!ctx) continue;
+            const start = { x: pattern === 'linear' ? 0 : 32, y: 16 };
+            const span = pattern === 'linear' ? 64 : pattern === 'rings' ? 9 : 24;
+            const position = gradientPosition(pattern, start, { x: start.x + span, y: start.y });
+            for (let y = 0; y < canvas.height; y++) {
+                for (let x = 0; x < canvas.width; x++) {
+                    ctx.fillStyle = colors[Math.round(position(x, y) * 255)];
+                    ctx.fillRect(x, y, 1, 1);
+                }
+            }
+        }
+    }
+
     private updateUI() {
+        this.drawPatterns();
         const stops = this.stops;
         const colorStops = stops.map((c: Color, i: number) => {
             const pct = stops.length === 1 ? 0 : (i / (stops.length - 1)) * 100;

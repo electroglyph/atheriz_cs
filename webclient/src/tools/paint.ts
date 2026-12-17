@@ -21,12 +21,13 @@ export function paintUpdates(ctx: ToolContext, updates: PaintUpdate[]): PaintUpd
     return updates.map(({ col, row, cell }) => ({ col, row, cell: paintCell(ctx, col, row, cell) }));
 }
 
-export function previewPaintedCells(ctx: ToolContext, updates: PaintUpdate[]): void {
+export function previewPaintedCells(ctx: ToolContext, updates: PaintUpdate[], guide?: { start: Point; end: Point }): void {
     const previews = updates.map(({ col, row, cell }) => {
         const composite = ctx.appState.drawOverlay ? ctx.state.getCompositeCell(col, row, cell) : null;
         return { col, row, cell: composite ?? cell, ...(composite && { overlayOnly: true }) };
     });
-    ctx.renderer.setPreview(previews);
+    if (guide) ctx.renderer.setPreview(previews, undefined, guide);
+    else ctx.renderer.setPreview(previews);
 }
 
 export function previewPaint(ctx: ToolContext, updates: PaintUpdate[]): void {

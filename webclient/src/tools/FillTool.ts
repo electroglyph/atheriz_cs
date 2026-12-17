@@ -181,7 +181,7 @@ export class FillTool implements Tool {
     private renderPreview(ctx: ToolContext) {
         if (!this.anchor || !this.currentTarget || this.fillCells.size === 0) return;
         const updates = this.applyGradientFill(ctx, this.anchor, this.currentTarget);
-        previewPaintedCells(ctx, updates);
+        previewPaintedCells(ctx, updates, { start: this.anchor, end: this.currentTarget });
     }
 
     private applyFill(ctx: ToolContext, targets: Set<string>): { col: number, row: number, cell: Cell }[] {

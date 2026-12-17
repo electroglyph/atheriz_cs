@@ -294,6 +294,49 @@ button:focus-visible, summary:focus-visible { outline: 2px solid #a8d6e6; outlin
   gap: 4px;
 }
 
+.gradient-patterns {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.gradient-patterns button {
+  display: block;
+  min-width: 0;
+  text-align: center;
+  background: #1c1c1e;
+  border: 1px solid #515155;
+  border-radius: 5px;
+  padding: 3px;
+  color: #ddd;
+  font: 11px/1.5 system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.gradient-patterns canvas {
+  cursor: inherit;
+  box-shadow: none;
+  display: block;
+  width: 100%;
+  border-radius: 2px;
+  margin-bottom: 2px;
+}
+
+.gradient-patterns button:hover { border-color: #aaa; }
+.gradient-patterns button[aria-pressed="true"] {
+  border-color: #a8d6e6;
+  background: #a8d6e6;
+  color: #11232b;
+  font-weight: 650;
+}
+
+.gradient-hint {
+  margin: 3px 0 5px;
+  color: #c4c6c8;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
 .gradient-preview-bar {
   width: 100%;
   height: 36px;

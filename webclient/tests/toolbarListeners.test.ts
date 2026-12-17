@@ -5,6 +5,7 @@ import editorHtml from '../index.html?raw';
 import { CanvasController } from '../src/canvas/CanvasController';
 import { GridRenderer } from '../src/canvas/GridRenderer';
 import { CanvasState } from '../src/state/CanvasState';
+import { GradientPicker } from '../src/ui/GradientPicker';
 import { Toolbar } from '../src/ui/Toolbar';
 import { UndoStack } from '../src/state/UndoStack';
 import { GradientTool } from '../src/tools/GradientTool';
@@ -116,6 +117,7 @@ describe('Map editor gradient selection', () => {
       state.setCell(col, 0, { char: 'X', fg: originalColor, bg: [-1, -1, -1] });
     }
     const appState = { ...makeAppState(), selectMode: 'single', gradientTarget: 'foreground', gradientStops: stops };
+    new GradientPicker('gradient-picker-container', appState);
     const undoStack = new UndoStack();
     renderer = new GridRenderer(document.createElement('canvas'), state, {
       width: 8, height: 16, font: '16px monospace', advance: 8,
@@ -143,6 +145,28 @@ describe('Map editor gradient selection', () => {
     selection.destroy();
     vi.restoreAllMocks();
     document.body.replaceChildren();
+  });
+
+  it('uses the radial swatch and the actual click in the canvas margin', () => {
+    document.getElementById('tool-gradient').click();
+    const buttons = Array.from(document.querySelectorAll('.gradient-patterns button'));
+    const radial = buttons.find(button => button.textContent === 'Radial');
+    radial.click();
+    expect(radial.getAttribute('aria-pressed')).toBe('true');
+    const canvas = document.getElementById('main-canvas');
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 480, 480));
+    const controller = new CanvasController(canvas, { width: 8, height: 8 }, tools);
+    controller.setStateOffset(20, 20);
+    try {
+      canvas.dispatchEvent(new MouseEvent('mousedown', { clientX: 164, clientY: 4 }));
+      window.dispatchEvent(new MouseEvent('mousemove', { clientX: 404, clientY: 4 }));
+      window.dispatchEvent(new MouseEvent('mouseup', { clientX: 404, clientY: 4 }));
+      expect(state.getCell(0, 0).fg).toEqual([107, 87, 153]);
+      expect(state.getCell(1, 0).fg).toEqual(originalColor);
+      expect(state.getCell(2, 0).fg).not.toEqual(stops[1]);
+    } finally {
+      controller.destroy();
+    }
   });
 
   it('keeps the selection outline when clicking Gradient', () => {
@@ -339,5 +363,23 @@ describe('Map editor tool options', () => {
     expect(toolbar.onRotateAction).not.toHaveBeenCalled();
     document.getElementById('apply-transform').click();
     expect(toolbar.onRotateAction).toHaveBeenCalledWith('ccw90');
+  });
+});
+
+describe('gradient pattern thumbnails', () => {
+  it('renders distinct graphics and redraws them in the chosen colors', () => {
+    const container = document.createElement('div');
+    container.id = 'pattern-test';
+    document.body.append(container);
+    try {
+      const picker = new GradientPicker(container.id, makeAppState());
+      const images = () => Array.from(container.querySelectorAll('canvas'), canvas => canvas.toDataURL());
+      const original = images();
+      expect(new Set(original).size).toBe(6);
+      picker.setStops([[255, 0, 0], [0, 0, 255]]);
+      expect(images().every((image, i) => image !== original[i])).toBe(true);
+    } finally {
+      container.remove();
+    }
   });
 });

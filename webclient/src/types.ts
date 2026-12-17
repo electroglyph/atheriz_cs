@@ -20,6 +20,7 @@ export type TypeStyle = "regular" | "bold" | "italic" | "underline";
 export type RectMode = "light" | "rounded" | "double" | "heavy" | "custom";
 export type OvalMode = "light" | "rounded" | "double" | "heavy" | "circle" | "custom";
 export type LineMode = "light" | "rounded" | "double" | "heavy" | "custom";
+export type GradientPattern = "linear" | "radial" | "diamond" | "reflected" | "conic" | "rings";
 export type GradientTarget = "foreground" | "background" | "both" | "luminance" | "inverse-luminance";
 export type EyedropperTarget = "fg-fg" | "fg-bg" | "bg-fg" | "bg-bg";
 export type SelectMode = "single" | "rectangle" | "lasso" | "magic" | "color-match" | "color-fuzzy";
@@ -41,6 +42,7 @@ export interface AppState {
   ovalMode: OvalMode;
   lineMode: LineMode;
   gradientTarget: GradientTarget;
+  gradientPattern?: GradientPattern;
   typeStyle: TypeStyle;
   selectedChar: string;
   fgColor: Color;

@@ -49,7 +49,7 @@ export class GradientTool implements Tool {
     private renderPreview(ctx: ToolContext) {
         if (!this.anchor || !this.currentTarget) return;
         const updates = this.getGradientUpdates(ctx, this.anchor, this.currentTarget);
-        previewPaintedCells(ctx, updates);
+        previewPaintedCells(ctx, updates, { start: this.anchor, end: this.currentTarget });
     }
 
     private getGradientUpdates(ctx: ToolContext, start: Point, end: Point): {col: number, row: number, cell: Cell}[] {

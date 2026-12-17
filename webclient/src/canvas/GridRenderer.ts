@@ -1,7 +1,7 @@
 import { CanvasState } from '../state/CanvasState';
 import { CellMetrics } from '../utils/fontMetrics';
 import { parseCellKey } from '../utils/cellKeys';
-import { Cell, Color, ServerBounds } from '../types';
+import { Cell, Color, Point, ServerBounds } from '../types';
 
 /** Violet server-grid outline: the rect actually sent back to the server. */
 export const SERVER_BOUNDS_COLOR = '#A855F7';
@@ -136,6 +136,7 @@ export class GridRenderer {
 
     // Optional overlays for previewing tool actions
     private previewCells = new Map<string, { cell: Cell; overlayOnly?: boolean }>();
+    private gradientGuide?: { start: Point; end: Point };
     private previewBounds: CellRect | null = null;
     private movePreview: { selection: Set<string>; bounds?: ServerBounds; rooms?: Set<string> } | undefined;
     private selectedCells: Set<string> = new Set();
@@ -304,7 +305,9 @@ export class GridRenderer {
     public setPreview(
         cells: { col: number; row: number; cell: Cell; overlayOnly?: boolean }[],
         move?: { selection: Set<string>; bounds?: ServerBounds; rooms?: Set<string> },
+        guide?: { start: Point; end: Point },
     ) {
+        this.gradientGuide = guide;
         const previous = this.previewBounds;
         const previousMove = this.movePreview;
         this.movePreview = move;
@@ -318,6 +321,10 @@ export class GridRenderer {
             footprint.right = Math.max(footprint.right, x + 1);
             footprint.bottom = Math.max(footprint.bottom, y + 1);
         };
+        if (guide) {
+            include(guide.start.x, guide.start.y);
+            include(guide.end.x, guide.end.y);
+        }
         for (const c of cells) {
             this.previewCells.set(`${c.col},${c.row}`, c);
             include(c.col, c.row);
@@ -628,6 +635,33 @@ export class GridRenderer {
             this.ctx.clip();
             this.ctx.fillStyle = `rgba(${color.join(',')},${opacity})`;
             this.ctx.fillText(text, x, y, width);
+            this.ctx.restore();
+        }
+
+        if (this.gradientGuide) {
+            const { start, end } = this.gradientGuide;
+            const x = ox + (start.x + 0.5) * width;
+            const y = oy + (start.y + 0.5) * height;
+            const ex = ox + (end.x + 0.5) * width;
+            const ey = oy + (end.y + 0.5) * height;
+            this.ctx.save();
+            this.ctx.beginPath();
+            this.ctx.moveTo(x, y);
+            this.ctx.lineTo(ex, ey);
+            this.ctx.strokeStyle = '#000b';
+            this.ctx.lineWidth = 3;
+            this.ctx.stroke();
+            this.ctx.strokeStyle = '#fff';
+            this.ctx.lineWidth = 1;
+            this.ctx.setLineDash([4, 3]);
+            this.ctx.stroke();
+            this.ctx.setLineDash([]);
+            this.ctx.fillStyle = '#111';
+            this.ctx.beginPath();
+            this.ctx.arc(x, y, 4, 0, Math.PI * 2);
+            if (x !== ex || y !== ey) this.ctx.rect(ex - 3, ey - 3, 6, 6);
+            this.ctx.fill();
+            this.ctx.stroke();
             this.ctx.restore();
         }
     }

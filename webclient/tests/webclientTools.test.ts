@@ -185,6 +185,33 @@ describe('rotate aspect uses measured metrics not hardcoded', () => {
 });
 
 describe.each([GradientTool, FillTool].map(Tool => ({ name: Tool.name, Tool })))('$name selection', ({ Tool }) => {
+    it.each([
+        ['linear', 0.5],
+        ['radial', Math.sqrt(0.3125)],
+        ['diamond', 0.75],
+        ['reflected', 0.5],
+        ['conic', Math.atan2(10, 20) / (2 * Math.PI)],
+        ['rings', Math.sqrt(0.3125)],
+    ] as const)('%s uses the distant pointer origin across a disjoint selection', (gradientPattern, fraction) => {
+        const state = new CanvasState(3, 1);
+        const ctx = makeCtx(state, { gradientPattern, fillMode: 'gradient', gradientTarget: 'background' },
+            new Set(['0,0', '2,0']));
+        const tool = new Tool();
+        const preview = vi.spyOn(ctx.renderer, 'setPreview');
+        const start = { x: -20, y: -10 };
+        const end = { x: 20, y: -10 };
+        tool.onMouseDown(ctx, start);
+        tool.onDrag(ctx, start, end);
+        const cells = preview.mock.lastCall![0];
+        expect(cells.map(c => c.col)).toEqual([0, 2]);
+        const value = Math.round(255 * fraction);
+        expect(cells[0].cell.bg).toEqual([value, value, value]);
+        tool.onMouseUp(ctx, end);
+        for (const { col, cell } of cells) expect(state.getCell(col, 0)).toEqual(cell);
+        expect(state.getCell(1, 0)?.bg).toEqual([0, 0, 0]);
+        expect(state.serverBounds).toEqual({ col: 0, row: 0, w: 3, h: 1 });
+    });
+
     it.each(['foreground', 'background'] as const)('applies only the %s gradient on bright backgrounds', gradientTarget => {
         const state = new CanvasState(3, 1);
         const tile: Cell = { char: '#', fg: [12, 15, 20], bg: [225, 230, 242] };
@@ -206,7 +233,8 @@ describe.each([GradientTool, FillTool].map(Tool => ({ name: Tool.name, Tool })))
         expect(state.getCell(0, 0)).toEqual(expected);
         expect(state.getCell(1, 0)).toEqual(gradientTarget === 'foreground' ? { ...blank, fg: last } : { ...blank, bg: last });
         expect(state.getCell(2, 0)).toEqual(tile);
-        expect(preview).toHaveBeenLastCalledWith(expect.arrayContaining([{ col: 0, row: 0, cell: expected }]));
+        expect(preview.mock.lastCall?.[0]).toContainEqual({ col: 0, row: 0, cell: expected });
+        expect(preview.mock.lastCall?.[2]).toEqual({ start, end });
     });
 });
 
@@ -401,4 +429,24 @@ it('canceling a line leaves later edits in the undo history', () => {
     expect(ctx.state.getCell(2, 0)?.char).toBe(ctx.appState.selectedChar);
     expect(ctx.undoStack.undo()?.getCell(1, 0)?.char).toBeTruthy();
     line.destroy(ctx);
+});
+
+describe('gradient geometry', () => {
+    it.each([
+        ['linear', 0, 0, 255],
+        ['radial', 128, 128, 255],
+        ['reflected', 128, 0, 255],
+        ['diamond', 128, 128, 255],
+        ['conic', 128, 64, 0],
+        ['rings', 128, 128, 0],
+    ] as const)('%s handles tiles behind, beside and beyond the drag', (gradientPattern, behind, beside, beyond) => {
+        const state = new CanvasState(6, 2);
+        const ctx = makeCtx(state, { gradientPattern, gradientTarget: 'background' });
+        const tool = new GradientTool();
+        tool.onMouseDown(ctx, { x: 1, y: 0 });
+        tool.onMouseUp(ctx, { x: 3, y: 0 });
+        expect(state.getCell(0, 0)?.bg[0]).toBe(behind);
+        expect(state.getCell(1, 1)?.bg[0]).toBe(beside);
+        expect(state.getCell(5, 0)?.bg[0]).toBe(beyond);
+    });
 });
