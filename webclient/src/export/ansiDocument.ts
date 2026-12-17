@@ -91,6 +91,7 @@ export function readDocument(text: string): { state: CanvasState; context?: Docu
     const palette: Cell[] = doc.palette;
     const restored = layers.map((layer: Omit<Layer, 'cells' | 'overflowCells'> & { cells: number[][]; overflowCells: [string, Cell][] }) => {
         check(typeof layer.id === 'string' && typeof layer.name === 'string' && typeof layer.visible === 'boolean');
+        check(layer.artworkOnly === undefined || typeof layer.artworkOnly === 'boolean');
         check(Array.isArray(layer.cells) && layer.cells.length === height);
         for (const line of layer.cells) {
             check(Array.isArray(line) && line.length === width);

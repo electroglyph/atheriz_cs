@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, afterEach } from 'vitest';
 import { SelectionTool } from '../src/tools/SelectionTool';
+import { encodeDocument, readDocument } from '../src/export/ansiDocument';
 import { CanvasState } from '../src/state/CanvasState';
 import { UndoStack } from '../src/state/UndoStack';
 import { ToolContext } from '../src/tools/Tool';
@@ -97,6 +98,7 @@ describe('tile clipboard shortcuts', () => {
     state.setCell(2, 0, { char: ' ', fg: [1, 2, 3], bg: [-1, -1, -1] });
     const ctx = makeCtx(state);
     select = new SelectionTool();
+    ctx.selectionSync = select;
     ctx.undoStack = new UndoStack(select);
     ctx.undoStack.setCurrentState(state);
     const tools = new ToolManager(ctx);
@@ -121,6 +123,82 @@ describe('tile clipboard shortcuts', () => {
     controller.destroy();
     select.destroy();
     document.body.replaceChildren();
+  });
+
+  it('previews a copy over identical artwork and undoes the drop and growth together', () => {
+    const ctx = setup();
+    shortcut('c');
+    const move = new MoveTool();
+    const start = { x: 0, y: 0 };
+    const end = { x: 1, y: 0 };
+    let preview: Parameters<GridRenderer['setPreview']>[0] = [];
+    ctx.renderer.setPreview = cells => { preview = cells; };
+    move.onMouseDown(ctx, start);
+    move.onMouseUp(ctx, start);
+    move.onMouseDown(ctx, start);
+    move.onDrag(ctx, start, end);
+    expect(ctx.state.layers).toHaveLength(1);
+    expect(preview.map(item => item.col)).toEqual([1, 3]);
+    move.onMouseUp(ctx, end);
+    expect(ctx.state.getCell(1, 0)).toEqual(tile);
+    expect(ctx.state.getCell(3, 0)).toEqual(ctx.state.layers[0].cells[0][2]);
+    expect(select.getSelectedCells()).toEqual(new Set(['1,0', '3,0']));
+    for (const item of preview) expect(ctx.state.getCompositeCell(item.col, item.row)).toEqual(item.cell);
+    const before = ctx.undoStack.undo()!;
+    expect(before.layers).toHaveLength(1);
+    expect(before.width).toBe(3);
+    expect(select.getSelectedCells()).toEqual(selection);
+    expect(ctx.undoStack.redo()?.getCell(1, 0)).toEqual(tile);
+  });
+
+  it.each(['redo', 'ANSI reload'])('keeps pasted artwork separate from rooms after %s', restore => {
+    const ctx = setup();
+    shortcut('c');
+    shortcut('v');
+    if (restore === 'redo') {
+      ctx.undoStack.undo();
+      ctx.state = ctx.undoStack.redo()!;
+    } else {
+      ctx.state = readDocument(encodeDocument(ctx.state))!.state;
+    }
+    ctx.renderer.getRoomCells = () => new Set(['0,0']);
+    const moves: unknown[] = [];
+    ctx.onCellsMoved = batch => moves.push(...batch);
+    const move = new MoveTool();
+    move.onMouseDown(ctx, { x: 0, y: 0 });
+    move.onMouseUp(ctx, { x: 1, y: 0 });
+    expect(ctx.state.layers).toHaveLength(2);
+    expect(ctx.state.getCell(0, 0)?.char).toBe('');
+    expect(ctx.state.getCell(1, 0)).toEqual(tile);
+    expect(moves).toEqual([]);
+  });
+
+  it('moves the current layer after a layer switch and retains the clipboard', () => {
+    const ctx = setup();
+    shortcut('c');
+    ctx.state.addLayer();
+    ctx.state.setCell(0, 0, { ...tile, char: 'Z' });
+    const move = new MoveTool();
+    move.onMouseDown(ctx, { x: 0, y: 0 });
+    move.onMouseUp(ctx, { x: 1, y: 0 });
+    expect(ctx.state.layers).toHaveLength(2);
+    expect(ctx.state.getCell(1, 0)?.char).toBe('Z');
+    shortcut('v');
+    expect(ctx.state.getCell(0, 0)).toEqual(tile);
+  });
+
+  it('moves a new selection normally while keeping the previous copy available for paste', () => {
+    const ctx = setup();
+    shortcut('c');
+    select.setSelection(new Set(['1,0']));
+    const move = new MoveTool();
+    move.onMouseDown(ctx, { x: 1, y: 0 });
+    move.onMouseUp(ctx, { x: 2, y: 0 });
+    expect(ctx.state.layers).toHaveLength(1);
+    expect(ctx.state.getCell(1, 0)?.char).toBe('');
+    expect(ctx.state.getCell(2, 0)).toEqual(tile);
+    shortcut('v');
+    expect(select.getSelectedCells()).toEqual(selection);
   });
 
   it('copies a sparse selection in Move and pastes its original attributes in Gradient', () => {

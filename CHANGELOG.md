@@ -9,6 +9,7 @@ Webclient release notes live in `webclient/CHANGELOG.md`.
 ### Webclient
 
 - Webclient 1.15.3 restores map editor copy and paste across tools. Each paste creates a separate layer with the copied tile attributes.
+- Map editor users can drag a copied selection directly onto a new layer without moving the underlying rooms.
 
 ## [0.63.0.2] - 2026-12-17
 

@@ -28,6 +28,8 @@ export type RotateMode = "cw90" | "ccw90" | "180" | "flip-h" | "flip-v" | "free"
 export type FillMode = "brush" | "foreground" | "background" | "both" | "gradient";
 
 export interface Layer {
+  /** Pasted tiles are artwork independent of the rooms underneath. */
+  artworkOnly?: boolean;
   id: string;
   name: string;
   visible: boolean;

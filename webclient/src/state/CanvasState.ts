@@ -205,11 +205,20 @@ export class CanvasState {
     }
 
     public addLayer(name?: string, initializeBlack: boolean = false) {
+        this.insertLayer(name, initializeBlack, false);
+    }
+
+    public addPasteLayer() {
+        this.insertLayer('Pasted', false, true);
+    }
+
+    private insertLayer(name: string | undefined, initializeBlack: boolean, artworkOnly: boolean) {
         this.layerIdCounter++;
         this.layers.push({
             id: `layer-${this.layerIdCounter}`,
             name: name || `Layer ${this.layers.length + 1}`,
             visible: true,
+            ...(artworkOnly && { artworkOnly: true }),
             cells: this.createEmptyCells(initializeBlack),
             overflowCells: new Map()
         });
@@ -233,7 +242,7 @@ export class CanvasState {
      * Resolves the final visible cell at (col, row) by blending layers from the top (foreground) 
      * to the bottom (background). Once an opaque background is found, lower layers are obscured.
      */
-    public getCompositeCell(col: number, row: number, activeLayerCell?: Cell, includeOverflow = false): Cell | null {
+    public getCompositeCell(col: number, row: number, previewCell?: Cell, includeOverflow = false, previewLayer: 'active' | 'top' = 'active'): Cell | null {
         const inStorage = col >= 0 && col < this.width && row >= 0 && row < this.height;
         if (!inStorage && !includeOverflow) return null;
         
@@ -247,17 +256,15 @@ export class CanvasState {
         let charFound = false;
         let bgFound = false;
 
-        for (let i = this.layers.length - 1; i >= 0; i--) {
+        // A copy drag previews a new layer above the current stack.
+        const previewIndex = previewLayer === 'top' ? this.layers.length : this.activeLayerIndex;
+        for (let i = previewLayer === 'top' ? this.layers.length : this.layers.length - 1; i >= 0; i--) {
             const layer = this.layers[i];
-            if (!layer.visible) continue;
+            if (layer && !layer.visible) continue;
             
-            const cell = (i === this.activeLayerIndex ? activeLayerCell : undefined) ??
-                (inStorage ? layer.cells[row][col] : layer.overflowCells?.get(`${col},${row}`));
-            if (!cell) {
-                // Storage growth fills the base layer with opaque black.
-                if (i === 0) bgFound = true;
-                continue;
-            }
+            const cell = (i === previewIndex ? previewCell : undefined) ??
+                (inStorage ? layer?.cells[row][col] : layer?.overflowCells?.get(`${col},${row}`));
+            if (!cell) continue;
             overlay ??= cell.overlay;
 
             if (!charFound && cell.char && cell.char.trim() !== '') {
@@ -361,6 +368,7 @@ export class CanvasState {
                 id: layer.id,
                 name: layer.name,
                 visible: layer.visible,
+                ...(layer.artworkOnly && { artworkOnly: true }),
                 cells: newCells,
                 overflowCells: layer.overflowCells ? new Map(Array.from(layer.overflowCells.entries()).map(([k, cell]) => [k, cloneCell(cell)])) : new Map()
             });

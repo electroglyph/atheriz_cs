@@ -376,6 +376,33 @@ describe('draw boot wiring', () => {
         expect(layers()).toHaveLength(originalCount + 1);
     });
 
+    it.each([false, true])('drags copied tiles without relocating their original room (paste first: %s)', async pasteFirst => {
+        const socket = await bootWithRoom();
+        const { AnsiExporter } = await import('../src/export/AnsiExporter');
+        const download = vi.spyOn(AnsiExporter, 'download').mockImplementation(() => {});
+        const snapshot = () => {
+            document.getElementById('btn-export')!.click();
+            return download.mock.lastCall![0];
+        };
+        drawGesture('select', 0, 1, 1, 1);
+        const original = snapshot().getCell(0, 1);
+        expect(original?.char).toBe('A');
+        const shortcut = (key: string) => window.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: true }));
+        shortcut('c');
+        if (pasteFirst) shortcut('v');
+        drawGesture('move', 0, 1, 2, 1);
+        const moved = snapshot();
+        expect(moved.layers).toHaveLength(2);
+        expect(moved.layers[0].cells[1][0]).toEqual(original);
+        expect(moved.getCell(2, 1)).toEqual(original);
+        expect(moved.getCell(0, 1)?.char).toBe('');
+        drawGesture('move', 2, 1, 3, 1);
+        expect(snapshot().layers).toHaveLength(2);
+        expect(snapshot().getCell(2, 1)?.char).toBe('');
+        expect(snapshot().getCell(3, 1)).toEqual(original);
+        expect(socket.sent.map(frame => JSON.parse(frame)[0])).not.toContain('map_validate_moves');
+    });
+
     it('undoes layer activation and visibility independently', async () => {
         await bootDrawApp();
         const layers = () => document.querySelectorAll<HTMLElement>('.layer-item');

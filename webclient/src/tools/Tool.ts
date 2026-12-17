@@ -1,4 +1,4 @@
-import { Point, AppState, ViewportGrowth } from '../types';
+import { Point, Cell, AppState, ViewportGrowth } from '../types';
 import { CanvasState } from '../state/CanvasState';
 import { UndoStack } from '../state/UndoStack';
 import { GridRenderer } from '../canvas/GridRenderer';
@@ -39,6 +39,7 @@ export interface ToolContext {
 }
 
 export interface SelectionSync {
+    copyForMove?(ctx: ToolContext): readonly { col: number; row: number; cell: Cell }[] | undefined;
     setSelection(cells: Set<string>): void;
     clearSelection(): void;
 }

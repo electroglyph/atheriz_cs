@@ -8,6 +8,7 @@ Webclient (`webclient/`) release notes, split out from the engine `CHANGELOG.md`
 ### Map editor
 
 - Ctrl+C copies selected tiles from the active layer across tool changes, including colors, text styles and overlays. Each Ctrl+V creates a new active layer and selects the pasted tiles.
+- After Ctrl+C, drag with Move to place the copy on a new layer. Moving pasted artwork leaves the original rooms in place.
 
 ## [1.15.2] - 2026-12-17
 

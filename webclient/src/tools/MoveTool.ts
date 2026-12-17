@@ -17,6 +17,7 @@ export class MoveTool implements Tool {
     private anchor: Point | null = null;
     private movingCells: CellUpdate[] = [];
     private hasSelection = false;
+    private copying = false;
 
     onMouseDown(ctx: ToolContext, cell: Point): void {
         this.anchor = cell;
@@ -25,7 +26,11 @@ export class MoveTool implements Tool {
         this.hasSelection = selected.size > 0;
         const layer = ctx.state.getActiveLayer();
 
-        if (this.hasSelection) {
+        const copy = this.hasSelection ? ctx.selectionSync?.copyForMove?.(ctx) : undefined;
+        this.copying = !!copy;
+        if (copy) {
+            this.movingCells = [...copy];
+        } else if (this.hasSelection) {
             // Keep blank cells inside the selection so rooms and intentionally
             // selected blank areas move along with the artwork.
             for (const key of selected) {
@@ -58,13 +63,16 @@ export class MoveTool implements Tool {
         const endCol = ctx.state.width + growth.addedRight;
         const endRow = ctx.state.height + growth.addedBottom;
         const updates = new Map<string, CellUpdate>();
-        for (const { col, row } of this.movingCells) {
-            if (col >= minCol && col < endCol && row >= minRow && row < endRow) {
-                updates.set(`${col},${row}`, { col, row, cell: clearedCell });
+        if (!this.copying) {
+            for (const { col, row } of this.movingCells) {
+                if (col >= minCol && col < endCol && row >= minRow && row < endRow) {
+                    updates.set(`${col},${row}`, { col, row, cell: clearedCell });
+                }
             }
         }
 
         const selection = new Set<string>();
+        const moveRooms = !this.copying && !ctx.state.getActiveLayer().artworkOnly;
         const moves = [];
         const bounds = ctx.state.serverBounds;
         let left = bounds.col, top = bounds.row, right = left + bounds.w, bottom = top + bounds.h;
@@ -74,7 +82,7 @@ export class MoveTool implements Tool {
             if (droppedKeys.has(key)) continue;
             updates.set(key, update);
             if (this.hasSelection) selection.add(key);
-            moves.push({ fromCol: col - dx, fromRow: row - dy, toCol: col, toRow: row });
+            if (moveRooms) moves.push({ fromCol: col - dx, fromRow: row - dy, toCol: col, toRow: row });
             left = Math.min(left, col);
             top = Math.min(top, row);
             right = Math.max(right, col + 1);
@@ -86,13 +94,14 @@ export class MoveTool implements Tool {
                 ? undefined
                 : { col: left, row: top, w: right - left, h: bottom - top };
 
-        const rooms = ctx.onCellsMoved ? ctx.renderer.getRoomCells() : undefined;
+        const rooms = moveRooms && ctx.onCellsMoved ? ctx.renderer.getRoomCells() : undefined;
         const roomMoves = rooms ? moves.filter(({ fromCol, fromRow }) => rooms.has(`${fromCol},${fromRow}`)) : [];
         const batch = [...updates.values()].filter(({ col, row, cell }) => {
+            if (this.copying) return true;
             const current = ctx.state.getCell(col, row);
             return !current || !cellEquals(current, cell);
         });
-        return { dest, batch, selection, moves, roomMoves, rooms, expandedBounds };
+        return { dest, batch, selection, moves, moveRooms, roomMoves, rooms, expandedBounds };
     }
 
     onDrag(ctx: ToolContext, _from: Point, to: Point): void {
@@ -110,7 +119,7 @@ export class MoveTool implements Tool {
             return;
         }
         const cells = plan.batch.map(({ col, row, cell }) => ({
-            col, row, cell: ctx.state.getCompositeCell(col, row, cell, true) ?? cell,
+            col, row, cell: ctx.state.getCompositeCell(col, row, cell, true, this.copying ? 'top' : 'active') ?? cell,
         }));
         let rooms: Set<string> | undefined;
         if (plan.roomMoves.length) {
@@ -135,11 +144,15 @@ export class MoveTool implements Tool {
         const { col: shiftCol, row: shiftRow } = cap.shift;
         if (!cap.pushed) ctx.undoStack.push(ctx.state);
 
-        // Report before painting so the host can snapshot the pre-move tiles.
-        ctx.onCellsMoved?.(plan.moves.map(({ fromCol, fromRow, toCol, toRow }) => ({
-            fromCol: fromCol + shiftCol, fromRow: fromRow + shiftRow,
-            toCol: toCol + shiftCol, toRow: toRow + shiftRow,
-        })));
+        if (this.copying) {
+            ctx.state.addPasteLayer();
+        } else if (plan.moveRooms) {
+            // Report before painting so the host can snapshot the pre-move tiles.
+            ctx.onCellsMoved?.(plan.moves.map(({ fromCol, fromRow, toCol, toRow }) => ({
+                fromCol: fromCol + shiftCol, fromRow: fromRow + shiftRow,
+                toCol: toCol + shiftCol, toRow: toRow + shiftRow,
+            })));
+        }
         ctx.state.applyBatch(plan.batch.map(({ col, row, cell }) => ({ col: col + shiftCol, row: row + shiftRow, cell })));
 
         if (this.hasSelection) {

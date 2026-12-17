@@ -21,6 +21,7 @@ const LIGHT_ROUNDED_CHARS = new Set([...LIGHT_CHARS, ...ROUNDED_CHARS]);
 
 export class SelectionTool implements Tool, SelectionSync {
     private selectedCells: Set<string> = new Set();
+    private copiedFrom?: { layerId: string; undoId?: number };
     private clipboard: { col: number; row: number; cell: Cell }[] = [];
     private anchor: Point | null = null;
     private lassoPath: Point[] = [];
@@ -85,6 +86,7 @@ export class SelectionTool implements Tool, SelectionSync {
     private selectionListeners = new Set<(cells: Set<string>) => void>();
 
     private notifySelection(): void {
+        this.copiedFrom = undefined;
         const snapshot = this.getSelectedCells();
         for (const listener of this.selectionListeners) listener(snapshot);
     }
@@ -526,7 +528,14 @@ export class SelectionTool implements Tool, SelectionSync {
         }
         if (!cells.length) return false;
         this.clipboard = cells;
+        this.copiedFrom = { layerId: ctx.state.getActiveLayer().id, undoId: ctx.undoStack.nextUndoId };
         return true;
+    }
+
+    public copyForMove(ctx: ToolContext) {
+        if (this.copiedFrom?.layerId === ctx.state.getActiveLayer().id &&
+            this.copiedFrom.undoId === ctx.undoStack.nextUndoId) return this.clipboard;
+        return undefined;
     }
 
     private pasteClipboard(ctx: ToolContext): boolean {
@@ -536,7 +545,7 @@ export class SelectionTool implements Tool, SelectionSync {
         if (!cap.pushed) ctx.undoStack.push(ctx.state);
 
         ctx.renderer.clearPreview();
-        ctx.state.addLayer('Pasted');
+        ctx.state.addPasteLayer();
         const pasted = new Set<string>();
         for (const item of this.clipboard) {
             const col = item.col + cap.shift.col;
