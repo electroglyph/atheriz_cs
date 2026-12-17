@@ -69,7 +69,7 @@ Rounded, double, and heavy lines follow slopes with connected steps in the selec
 
 Turn on **Overlay** in the tool options row to paint over existing tiles. Overlay glyphs use the selected font and stay within the underlying cell. They survive map saves and cropped exports. ANSI export shows the composite and retains the full editable document for reimport. The character picker can show Kreative Square's glyphs, including its private-use symbols.
 
-To duplicate selected tiles, press **Ctrl+C**, choose **Move**, and drag the selection. Dropping creates a new layer and selects the copy. Drag again to reposition it. **Ctrl+V** also creates a new layer, placing the copy at its original coordinates. Both methods copy artwork from the active layer, including colors, styles and overlays. Rooms stay in place.
+To duplicate selected tiles, press **Ctrl+C**, choose **Move**, and drag the selection. Dropping creates a new layer and selects the copy. Drag again to reposition it. **Ctrl+V** places the copy on a new layer at its original coordinates and activates **Move** so you can drag it immediately. Copy takes tiles from the active layer, including colors, styles and overlays. Where that layer is empty, it picks up visible artwork from other layers. Rooms stay in place.
 
 Choose **Flatten all** below **Add Layer** to combine the whole stack into one layer. If any layers are hidden, the editor asks before including them. Press **Ctrl+Z** once to restore the separate layers.
 

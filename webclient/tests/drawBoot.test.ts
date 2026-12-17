@@ -147,6 +147,10 @@ function createCanvas() {
 
 function drawGesture(tool: string, col: number, row: number, endCol = col, endRow = row) {
     document.getElementById('tool-' + tool)!.click();
+    canvasGesture(col, row, endCol, endRow);
+}
+
+function canvasGesture(col: number, row: number, endCol: number, endRow: number) {
     const canvas = document.querySelector<HTMLCanvasElement>('#main-canvas')!;
     vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({
         x: 0, y: 0, left: 0, top: 0, right: canvas.width, bottom: canvas.height,
@@ -357,6 +361,43 @@ describe('draw boot wiring', () => {
         expect(roomSelected()).toBe(true);
         button('btn-redo').click();
         expect(roomSelected()).toBe(false);
+    });
+
+    it('activates Move after pasting and accepts a drag without another toolbar click', async () => {
+        await bootDrawApp();
+        const { AnsiExporter } = await import('../src/export/AnsiExporter');
+        const download = vi.spyOn(AnsiExporter, 'download').mockImplementation(() => {});
+        drawGesture('brush', 2, 2, 3, 2);
+        drawGesture('select', 2, 2, 3, 2);
+        const shortcut = (key: string) => window.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: true }));
+        shortcut('v');
+        expect(document.body.classList.contains('tool-move-active')).toBe(false);
+        shortcut('c');
+        document.getElementById('tool-brush')!.click();
+        shortcut('v');
+        expect(document.body.classList.contains('tool-move-active')).toBe(true);
+        expect(document.body.classList.contains('tool-brush-active')).toBe(false);
+        canvasGesture(2, 2, 6, 2);
+        document.getElementById('btn-export')!.click();
+        const state = download.mock.lastCall![0];
+        expect(state.getCell(6, 2)).toEqual(state.layers[0].cells[2][2]);
+        expect(state.getCell(2, 2)?.char).toBe('');
+    });
+
+    it('copies the original visible tiles again after moving a paste off them', async () => {
+        await bootDrawApp();
+        const { AnsiExporter } = await import('../src/export/AnsiExporter');
+        const download = vi.spyOn(AnsiExporter, 'download').mockImplementation(() => {});
+        drawGesture('brush', 2, 2, 3, 2);
+        for (const col of [6, 10, 14]) {
+            drawGesture('select', 2, 2, 3, 2);
+            for (const key of ['c', 'v']) window.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: true }));
+            drawGesture('move', 2, 2, col, 2);
+            document.getElementById('btn-export')!.click();
+            const state = download.mock.lastCall![0];
+            expect(state.getCell(col, 2)).toEqual(state.layers[0].cells[2][2]);
+            expect(state.getCell(col + 1, 2)).toEqual(state.layers[0].cells[2][3]);
+        }
     });
 
     it('adds a new active layer for each keyboard paste after switching to Move', async () => {

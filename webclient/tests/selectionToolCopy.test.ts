@@ -51,7 +51,37 @@ function makeCtx(state: CanvasState): ToolContext {
   };
 }
 
-describe('SelectionTool copy reads the active layer only', () => {
+describe('SelectionTool copy across layers', () => {
+  it('includes visible edges and active artwork in the same rectangle without copying hidden tiles', () => {
+    const state = new CanvasState(4, 1, false);
+    const source: Cell = { char: 'W', fg: [40, 50, 60], bg: [-1, -1, -1], italic: true,
+      overlay: { char: '+', fg: [80, 90, 100] } };
+    state.setCell(0, 0, source);
+    state.addLayer();
+    state.setCell(0, 0, { ...source, char: 'H' });
+    state.setCell(1, 0, source);
+    state.getActiveLayer().visible = false;
+    state.addPasteLayer();
+    const active = { ...source, char: 'A' };
+    state.setCell(2, 0, active);
+    const ctx = makeCtx(state);
+    ctx.renderer.getRoomCells = () => new Set();
+    ctx.appState.selectMode = 'rectangle';
+    const select = new SelectionTool();
+    try {
+      select.onMouseDown(ctx, { x: 0, y: 0 });
+      select.onMouseUp(ctx, { x: 3, y: 0 });
+      select.onKeyDown(ctx, 'ctrl+c');
+      select.onKeyDown(ctx, 'ctrl+v');
+      expect(state.getCell(0, 0)).toEqual(source);
+      expect(state.getCell(1, 0)?.char).toBe('');
+      expect(state.getCell(2, 0)).toEqual(active);
+      expect(select.getSelectedCells()).toEqual(new Set(['0,0', '1,0', '2,0']));
+    } finally {
+      select.destroy();
+    }
+  });
+
   it('copies the active-layer cell even when an upper layer shares the coordinate', () => {
     const state = new CanvasState(5, 5);
     state.addLayer('Content'); // becomes active layer 1
@@ -252,6 +282,16 @@ describe('tile clipboard shortcuts', () => {
     expect(restored.getActiveLayer().id).toBe(second);
     expect(restored.getCell(0, 0)).toEqual(tile);
     expect(ctx.undoStack.depth).toBe(2);
+  });
+
+  it('avoids pasting an empty layer or stale artwork after copying only transparent cells', () => {
+    const ctx = setup();
+    shortcut('c');
+    ctx.state.addPasteLayer();
+    select.setSelection(new Set(['2,0']));
+    expect(shortcut('c')).toBe(false);
+    expect(shortcut('v')).toBe(false);
+    expect(ctx.state.layers).toHaveLength(2);
   });
 
   it('keeps native clipboard shortcuts available when editing text or without tile data', () => {

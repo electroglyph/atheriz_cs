@@ -1190,6 +1190,12 @@ async function initApp() {
     }, () => {
         textToolDialog.open();
     });
+    context.onPaste = () => {
+        finishLine();
+        if (linkPick) endLinkPick();
+        appState.activeToolId = 'move';
+        toolbarInst.refreshToolDisplay();
+    };
     toolbarInst.clearSelectionCallback = () => selectionTool.deselect();
     toolbarInst.onRotateAction = (mode) => {
         rotateTool.applyTransform(context, mode);

@@ -1,5 +1,5 @@
 import { Cell, CellOverlay, Layer, ServerBounds, ViewportGrowth } from '../types';
-import { cellEquals } from '../utils/colors';
+import { cellEquals, cellHasContent } from '../utils/colors';
 import { parseCellKey } from '../utils/cellKeys';
 
 export function cloneCell(cell: Cell): Cell {
@@ -277,11 +277,23 @@ export class CanvasState {
         return this.layers[this.activeLayerIndex];
     }
 
-    /**
-     * Resolves the final visible cell at (col, row) by blending layers from the top (foreground) 
-     * to the bottom (background). Once an opaque background is found, lower layers are obscured.
-     */
+    // A moved paste leaves transparent cells over the original artwork.
+    // Preserve active-layer attributes wherever the layer supplies a tile.
+    public getCopyCell(col: number, row: number): Cell | null {
+        const active = this.getCell(col, row);
+        if (this.layers.length === 1 || (active && cellHasContent(active, this.activeLayerIndex === 0))) return active;
+        const visible = this.composeCell(col, row, undefined, true);
+        return visible && cellHasContent(visible, true) ? visible : active;
+    }
+
     public getCompositeCell(col: number, row: number, previewCell?: Cell, includeOverflow = false, previewLayer: 'active' | 'top' = 'active'): Cell | null {
+        const cell = this.composeCell(col, row, previewCell, includeOverflow, previewLayer);
+        // Black is the display backdrop. Clipboard data retains transparency.
+        if (cell && cell.bg[0] === -1) cell.bg = [0, 0, 0];
+        return cell;
+    }
+
+    private composeCell(col: number, row: number, previewCell?: Cell, includeOverflow = false, previewLayer: 'active' | 'top' = 'active'): Cell | null {
         const inStorage = col >= 0 && col < this.width && row >= 0 && row < this.height;
         if (!inStorage && !includeOverflow) return null;
         
@@ -323,8 +335,6 @@ export class CanvasState {
             if (charFound && bgFound && overlay) break;
         }
 
-        if (!bgFound) finalBg = [0, 0, 0];
-        
         return { char: finalChar, fg: finalFg, bg: finalBg, bold: finalBold, italic: finalItalic, underline: finalUnderline, ...(overlay && { overlay }) };
     }
 

@@ -21,6 +21,7 @@ export interface ToolContext {
         ctrlKey: boolean;
     };
     restoreState?: (state: CanvasState) => void;
+    onPaste?: () => void;
     onCellsMoved?: (moves: CellMove[]) => void;
     /**
      * Owner of the authoritative selection set, if the host wires one.

@@ -4,6 +4,12 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.63.0.5] - 2026-12-17
+
+### Webclient
+
+- Webclient 1.15.5 fixes empty copies after repositioning pasted artwork and activates Move automatically after paste.
+
 ## [0.63.0.4] - 2026-12-17
 
 ### Webclient

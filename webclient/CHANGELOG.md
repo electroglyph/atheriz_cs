@@ -3,6 +3,13 @@
 Webclient (`webclient/`) release notes, split out from the engine `CHANGELOG.md`
 2026-09-25. Versioning follows `webclient/package.json`.
 
+## [1.15.5] - 2026-12-17
+
+### Map editor
+
+- Pasting automatically activates Move so you can drag the new layer immediately.
+- Copy picks up visible artwork where the active layer is empty, including when you reselect the original tiles after moving a paste. Copying only transparent cells no longer creates an empty paste layer.
+
 ## [1.15.4] - 2026-12-17
 
 ### Map editor

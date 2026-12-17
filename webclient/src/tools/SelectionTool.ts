@@ -277,7 +277,7 @@ export class SelectionTool implements Tool, SelectionSync {
             if (!point) continue;
             const { col, row } = point;
             coords.push({ col, row, cellKey });
-            const cell = ctx.state.getCell(col, row);
+            const cell = ctx.state.getCopyCell(col, row);
             if (rooms.has(cellKey) || (cell && cellHasContent(cell, baseLayer))) {
                 minCol = Math.min(minCol, col);
                 minRow = Math.min(minRow, row);
@@ -519,14 +519,19 @@ export class SelectionTool implements Tool, SelectionSync {
     }
 
     private copySelected(ctx: ToolContext): boolean {
+        if (!this.hasSelection) return false;
         const cells = [];
         for (const cellKey of this.selectedCells) {
             const point = parseCellKey(cellKey);
             if (!point) continue;
-            const cell = ctx.state.getCell(point.col, point.row);
+            const cell = ctx.state.getCopyCell(point.col, point.row);
             if (cell) cells.push({ ...point, cell: cloneCell(cell) });
         }
-        if (!cells.length) return false;
+        if (!cells.some(({ cell }) => cellHasContent(cell, false))) {
+            this.clipboard = [];
+            this.copiedFrom = undefined;
+            return false;
+        }
         this.clipboard = cells;
         this.copiedFrom = { layerId: ctx.state.getActiveLayer().id, undoId: ctx.undoStack.nextUndoId };
         return true;
@@ -557,6 +562,7 @@ export class SelectionTool implements Tool, SelectionSync {
         }
         this.lastRenderer = ctx.renderer;
         this.setSelection(pasted);
+        ctx.onPaste?.();
         ctx.state.notify();
         return true;
     }
