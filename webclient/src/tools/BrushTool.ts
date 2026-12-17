@@ -1,4 +1,4 @@
-import { paintCell, previewPaint } from './paint';
+import { paintCell } from './paint';
 import { Tool, ToolContext } from './Tool';
 import { Point, Cell } from '../types';
 import { getLinePoints } from '../utils/geometry';
@@ -90,12 +90,10 @@ export class BrushTool implements Tool {
     }
 
     onHover(ctx: ToolContext, cell: Point): void {
-        // Show what we're about to paint
-        previewPaint(ctx, [{
-            col: cell.x,
-            row: cell.y,
-            cell: this.getPreviewCell(ctx)
-        }]);
+        const { x: col, y: row } = cell;
+        const ink = paintCell(ctx, col, row, this.getPreviewCell(ctx));
+        const composite = ctx.state.getCompositeCell(col, row, ink, true);
+        ctx.renderer.setPreview([{ col, row, cell: composite ?? ink, brushCursor: true }]);
     }
 
     onMouseLeave(ctx: ToolContext): void {

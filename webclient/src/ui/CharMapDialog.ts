@@ -225,7 +225,7 @@ export class CharMapDialog {
                         this.updatePreview();
                     });
 
-                    cellEl.title = `U+${codePoint.toString(16).toUpperCase().padStart(4, '0')}`;
+                    cellEl.setAttribute('aria-label', `U+${codePoint.toString(16).toUpperCase().padStart(4, '0')}`);
                 } catch {
                       cellEl.classList.add('empty');
                 }
@@ -253,7 +253,7 @@ export class CharMapDialog {
             const badge = document.createElement('span');
             badge.className = 'selected-char-badge';
             badge.textContent = char;
-            badge.title = 'Click to remove';
+            badge.setAttribute('aria-label', `Remove ${char}`);
             badge.addEventListener('click', () => {
                 this.selectedChars.delete(char);
                 this.updatePreview();

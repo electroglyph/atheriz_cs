@@ -1,6 +1,8 @@
 // @ts-nocheck
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import editorHtml from '../index.html?raw';
 import { CanvasController } from '../src/canvas/CanvasController';
 import { GridRenderer } from '../src/canvas/GridRenderer';
@@ -230,6 +232,23 @@ describe('Map editor tool options', () => {
   afterEach(() => {
     toolbar.destroy();
     document.body.replaceChildren();
+  });
+
+  it('hides the pointer only over the main canvas while brushing', () => {
+    const style = document.createElement('style');
+    style.textContent = readFileSync(resolve(import.meta.dirname, '../src/style.css'), 'utf8');
+    document.head.append(style);
+    try {
+      const brush = document.getElementById('tool-brush');
+      const canvas = document.getElementById('main-canvas');
+      brush.click();
+      expect(getComputedStyle(canvas).cursor).toBe('none');
+      expect(getComputedStyle(brush).cursor).not.toBe('none');
+      document.getElementById('tool-erase').click();
+      expect(getComputedStyle(canvas).cursor).not.toBe('none');
+    } finally {
+      style.remove();
+    }
   });
 
   it('updates the sizing label when switching between font faces', () => {

@@ -128,6 +128,14 @@ export function roomBoundaryEdges(cells: Set<string>): Array<[number, number, nu
     return edges;
 }
 
+interface PreviewCell {
+    col: number;
+    row: number;
+    cell: Cell;
+    overlayOnly?: boolean;
+    brushCursor?: boolean;
+}
+
 export class GridRenderer {
     private canvas: HTMLCanvasElement;
     private ctx: CanvasRenderingContext2D;
@@ -135,7 +143,7 @@ export class GridRenderer {
     private metrics: CellMetrics;
 
     // Optional overlays for previewing tool actions
-    private previewCells = new Map<string, { cell: Cell; overlayOnly?: boolean }>();
+    private previewCells = new Map<string, PreviewCell>();
     private gradientGuide?: { start: Point; end: Point };
     private previewBounds: CellRect | null = null;
     private movePreview: { selection: Set<string>; bounds?: ServerBounds; rooms?: Set<string> } | undefined;
@@ -303,7 +311,7 @@ export class GridRenderer {
     }
 
     public setPreview(
-        cells: { col: number; row: number; cell: Cell; overlayOnly?: boolean }[],
+        cells: PreviewCell[],
         move?: { selection: Set<string>; bounds?: ServerBounds; rooms?: Set<string> },
         guide?: { start: Point; end: Point },
     ) {
@@ -471,6 +479,7 @@ export class GridRenderer {
             }
         };
 
+        let brushCursor: PreviewCell | undefined;
         // The grid covers empty margins, but only storage and tool previews contain ink.
         const firstCol = Math.max(left, Math.min(this.offsetCol, this.previewBounds?.left ?? Infinity));
         const firstRow = Math.max(top, Math.min(this.offsetRow, this.previewBounds?.top ?? Infinity));
@@ -483,7 +492,8 @@ export class GridRenderer {
                 const preview = this.previewCells.get(`${scol},${srow}`);
                 const cell = preview?.cell ?? this.state.getCompositeCell(scol, srow);
                 if (!cell) continue;
-                const opacity = preview && !this.movePreview ? 0.7 : 1.0;
+                if (preview?.brushCursor) brushCursor = preview;
+                const opacity = preview && !preview.brushCursor && !this.movePreview ? 0.7 : 1.0;
 
                 // Resolve the transparent-background marker on the preview path
                 // exactly like getCompositeCell does, so a raw transparent
@@ -635,6 +645,15 @@ export class GridRenderer {
             this.ctx.clip();
             this.ctx.fillStyle = `rgba(${color.join(',')},${opacity})`;
             this.ctx.fillText(text, x, y, width);
+            this.ctx.restore();
+        }
+
+        if (brushCursor) {
+            this.ctx.save();
+            this.ctx.strokeStyle = '#fff';
+            this.ctx.lineWidth = 1;
+            this.ctx.strokeRect(ox + brushCursor.col * width + 0.5, oy + brushCursor.row * height + 0.5,
+                width - 1, height - 1);
             this.ctx.restore();
         }
 

@@ -90,6 +90,16 @@ describe('char palette isolates custom characters per instance', () => {
         localStorage.clear();
     });
 
+    it.each(['KreativeSquare', 'Unifont'])('shows %s palette glyphs without hover popups', fontFamily => {
+        const appState = { selectedChar: '█', fontFamily };
+        const palette = new CharPalette('palette-a', appState, () => {});
+        palette.addCustomChars(['☃']);
+        const cells = Array.from(document.querySelectorAll('#palette-a .char-cell:not(.add-btn)'));
+        expect(cells.some(cell => cell.hasAttribute('title'))).toBe(false);
+        cells.find(cell => cell.textContent === '☃').click();
+        expect(appState.selectedChar).toBe('☃');
+    });
+
     it('does not mutate global CHAR_GROUPS when adding', () => {
         const initialGlobalLen = CHAR_GROUPS.find((group) => group.name === 'Custom')!.chars.length;
         const appState: any = { selectedChar: '█' };
@@ -278,6 +288,19 @@ describe('char map dialog removes badge efficiently', () => {
             </div>`;
     });
     afterEach(() => document.body.innerHTML = '');
+
+    it('selects character map glyphs without hover popups', async () => {
+        const { CharMapDialog } = await import('../src/ui/CharMapDialog');
+        const dialog = new CharMapDialog(() => {});
+        dialog.validGlyphs = [0x2603];
+        dialog.renderRow(0);
+        const cell = document.querySelector('[data-char]');
+        cell.click();
+        const badge = document.querySelector('.selected-char-badge');
+        expect(badge.textContent).toBe(cell.textContent);
+        expect([cell, badge].some(item => item.hasAttribute('title'))).toBe(false);
+        dialog.destroy();
+    });
 
     it('removes selected class via data-char selector', async () => {
         const { CharMapDialog } = await import('../src/ui/CharMapDialog');

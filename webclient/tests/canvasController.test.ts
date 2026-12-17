@@ -241,3 +241,46 @@ describe('CanvasController state inset', () => {
     expect(seen).toEqual([{ x: 5, y: 5 }]);
   });
 });
+describe('brush cursor on the canvas', () => {
+  function mountBrush() {
+    const canvas = makeCanvasDom();
+    document.body.append(canvas);
+    const state = new CanvasState(10, 10);
+    const ctx = makeContext(state);
+    ctx.renderer = new GridRenderer(canvas, state, metrics, 1);
+    const controller = new CanvasController(canvas, metrics, new ToolManager(ctx));
+    const surface = canvas.getContext('2d')!;
+    const pixel = (x: number, y: number) => Array.from(surface.getImageData(x, y, 1, 1).data);
+    const send = (type: string, x: number) => canvas.dispatchEvent(new MouseEvent(type, {
+      bubbles: true, clientX: x, clientY: 45,
+    }));
+    return { ctx, pixel, send, dispose: () => { controller.destroy(); canvas.remove(); } };
+  }
+
+  it('outlines the hovered tile in white without editing the map', () => {
+    const { ctx, pixel, send, dispose } = mountBrush();
+    try {
+      const before = pixel(40, 45);
+      send('mousemove', 45);
+      expect(pixel(40, 45)).toEqual([255, 255, 255, 255]);
+      expect(ctx.state.getCell(4, 4)?.char).toBe('');
+      expect(ctx.undoStack.canUndo()).toBe(false);
+      send('mouseleave', 45);
+      expect(pixel(40, 45)).toEqual(before);
+    } finally { dispose(); }
+  });
+
+  it('moves the outline with the drag and leaves the painted tiles behind', () => {
+    const { ctx, pixel, send, dispose } = mountBrush();
+    try {
+      send('mousedown', 45);
+      send('mousemove', 65);
+      expect(pixel(40, 45)).not.toEqual(pixel(60, 45));
+      expect(pixel(60, 45)).toEqual([255, 255, 255, 255]);
+      send('mouseup', 65);
+      send('mouseleave', 65);
+      expect(pixel(40, 45)).toEqual(pixel(60, 45));
+      expect(ctx.state.getCell(6, 4)?.char).toBe(ctx.appState.selectedChar);
+    } finally { dispose(); }
+  });
+});

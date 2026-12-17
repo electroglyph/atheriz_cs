@@ -14,6 +14,17 @@ export class CanvasController {
     private offsetX = 0;
     private offsetY = 0;
 
+    private enterCanvas = (event: MouseEvent) => {
+        if (this.toolManager.brushActive) this.toolManager.onHover(this.getCellCoord(event));
+    };
+
+    private leaveCanvas = () => {
+        if (this.toolManager.brushActive) {
+            this.toolManager.onMouseLeave();
+            if (!this.isDragging) this.lastCell = null;
+        }
+    };
+
     private boundOnMouseDown = this.onMouseDown.bind(this);
     private boundOnMouseMove = this.onMouseMove.bind(this);
     private boundOnMouseUp = this.onMouseUp.bind(this);
@@ -28,6 +39,8 @@ export class CanvasController {
         // Prevent context menu
         this.canvas.addEventListener('contextmenu', this.handleContextMenu);
 
+        this.canvas.addEventListener('mouseenter', this.enterCanvas);
+        this.canvas.addEventListener('mouseleave', this.leaveCanvas);
         this.canvas.addEventListener('mousedown', this.boundOnMouseDown);
 
         window.addEventListener('mousemove', this.boundOnMouseMove);
@@ -37,6 +50,8 @@ export class CanvasController {
 
     public destroy() {
         this.canvas.removeEventListener('contextmenu', this.handleContextMenu);
+        this.canvas.removeEventListener('mouseenter', this.enterCanvas);
+        this.canvas.removeEventListener('mouseleave', this.leaveCanvas);
         this.canvas.removeEventListener('mousedown', this.boundOnMouseDown);
 
         window.removeEventListener('mousemove', this.boundOnMouseMove);
@@ -80,6 +95,7 @@ export class CanvasController {
         this.lastCell = cell;
         
         this.toolManager.onMouseDown(cell);
+        if (this.toolManager.brushActive) this.toolManager.onHover(cell);
     }
 
     private onMouseMove(e: MouseEvent) {
@@ -110,6 +126,7 @@ export class CanvasController {
             if (this.lastCell && (this.lastCell.x !== cell.x || this.lastCell.y !== cell.y)) {
                 this.toolManager.onDrag(this.lastCell, cell);
                 this.lastCell = cell;
+                if (this.toolManager.brushActive && e.target === this.canvas) this.toolManager.onHover(cell);
             }
         } else {
             if (!this.lastCell || this.lastCell.x !== cell.x || this.lastCell.y !== cell.y) {

@@ -392,6 +392,7 @@ export class Toolbar {
         const gradient = document.getElementById('gradient-options');
         if (gradient) gradient.hidden = !showGradient;
 
+        document.body.classList.toggle('tool-brush-active', tool === 'brush');
         if (this.appState.activeToolId === 'gradient' || this.appState.activeToolId === 'line') {
             document.body.classList.add('tool-gradient-active');
         } else {

@@ -3,6 +3,13 @@
 Webclient (`webclient/`) release notes, split out from the engine `CHANGELOG.md`
 2026-09-25. Versioning follows `webclient/package.json`.
 
+## [1.15.2] - 2026-12-17
+
+### Map editor
+
+- The brush previews the tile at full strength with a thin white outline in place of the cursor over the canvas.
+- Glyphs in the palette and character map no longer show hover popups.
+
 ## [1.15.1] - 2026-12-17
 
 ### Map editor

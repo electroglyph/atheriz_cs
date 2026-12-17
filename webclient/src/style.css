@@ -1026,6 +1026,10 @@ canvas {
   cursor: crosshair;
 }
 
+body.tool-brush-active #main-canvas {
+  cursor: none;
+}
+
 body[data-selection-modifier="add"] #main-canvas {
   cursor: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 28 28" fill="none"><path stroke="black" stroke-width="3.5" d="M2 10h16M10 2v16M18 22h8M22 18v8"/><path stroke="white" stroke-width="1.5" d="M2 10h16M10 2v16M18 22h8M22 18v8"/></svg>') 10 10, crosshair;
 }

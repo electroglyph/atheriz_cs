@@ -81,7 +81,7 @@ export class CharPalette {
                 const cell = document.createElement('div');
                 cell.className = 'char-cell';
                 cell.textContent = char;
-                cell.title = CHAR_NAMES[char] || char;
+                cell.setAttribute('aria-label', CHAR_NAMES[char] || char);
                 if (char === this.appState.selectedChar) {
                     cell.classList.add('active');
                 }

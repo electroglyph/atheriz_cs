@@ -50,6 +50,10 @@ export class ToolManager {
         this.getActiveTool()?.onMouseDown(this.context, cell);
     }
 
+    public get brushActive(): boolean {
+        return this.context.appState.activeToolId === 'brush';
+    }
+
     public onDrag(from: Point, to: Point) {
         this.getActiveTool()?.onDrag(this.context, from, to);
     }
