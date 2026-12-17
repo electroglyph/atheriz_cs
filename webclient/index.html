@@ -49,7 +49,20 @@
         <button id="btn-redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M16 5l5 5-5 5 M21 10H10a6 6 0 0 0 0 12"/></svg></button>
         <button id="btn-edit-legend" title="Edit map legend" aria-label="Edit legend">Edit legend</button>
         <button id="btn-save-server" title="Save changes to server" aria-label="Save to server"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 3h13l4 4v14H4z M8 3v6h8V3 M8 21v-8h9v8"/></svg>Save to server</button>
+        <button id="btn-about" type="button" aria-haspopup="dialog" aria-controls="about-editor">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6 M12 7v1"/></svg>About
+        </button>
       </header>
+      <dialog id="about-editor" aria-labelledby="about-title" aria-describedby="about-description">
+        <h2 id="about-title">AtheriZ Draw</h2>
+        <p class="about-version">Webclient version <span id="about-version"></span></p>
+        <p id="about-description">A map editor for the AtheriZ MUD server. Draw ANSI maps, place rooms and connect exits.</p>
+        <nav aria-label="Project links">
+          <a href="https://github.com/electroglyph/atheriz_cs" target="_blank" rel="noopener noreferrer">View on GitHub ↗</a>
+          <a href="https://github.com/electroglyph/atheriz_cs/blob/HEAD/webclient/CHANGELOG.md" target="_blank" rel="noopener noreferrer">Release notes ↗</a>
+        </nav>
+        <form method="dialog"><button type="submit" autofocus>Close</button></form>
+      </dialog>
       <div id="tool-options" aria-label="Tool options">
         <strong id="tool-name">Brush</strong>
         <button id="toggle-overlay" type="button" aria-pressed="false" title="Draw foreground glyphs over existing tiles">Overlay</button>

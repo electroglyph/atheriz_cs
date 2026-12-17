@@ -4,6 +4,12 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.63.0.1] - 2026-12-17
+
+### Webclient
+
+- Webclient 1.15.1 adds an About window to the map editor with version information and project links.
+
 ## [0.63.0.0] - 2026-12-17
 
 ### Webclient

@@ -154,6 +154,25 @@ button.primary:hover {
   border-color: #65686b;
 }
 
+#about-editor {
+  margin: auto;
+  width: min(380px, 92vw);
+  padding: 24px;
+  color: #e0e0e0;
+  background: #26282a;
+  border: 1px solid #53565a;
+  border-radius: 8px;
+  box-shadow: 0 12px 40px #0008;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+#about-editor::backdrop { background: #0009; }
+#about-editor .about-version { color: #a8d6e6; margin-bottom: 14px; }
+#about-editor nav { display: flex; flex-wrap: wrap; gap: 16px; margin: 16px 0; }
+#about-editor a { color: #a8d6e6; text-underline-offset: 3px; }
+#about-editor button { margin-inline-start: auto; }
+
 #file-menu { position: relative; }
 #file-menu summary { cursor: pointer; border-radius: 4px; }
 .file-actions {

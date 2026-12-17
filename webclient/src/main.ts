@@ -1262,6 +1262,12 @@ async function initApp() {
 
     await restoreSettings(mapPayload?.editorSettings);
     updatePaintPreview();
+    const about = document.querySelector<HTMLDialogElement>('#about-editor')!;
+    about.querySelector('#about-version')!.textContent = __WEBCLIENT_VERSION__;
+    document.getElementById('btn-about')!.addEventListener('click', () => about.showModal());
+    // Keep editor shortcuts from changing the map while the dialog has focus.
+    about.addEventListener('keydown', event => event.stopPropagation());
+
     const fileMenu = document.querySelector<HTMLDetailsElement>('#file-menu');
     if (fileMenu) {
         document.addEventListener('click', (event) => {

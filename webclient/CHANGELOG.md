@@ -3,6 +3,12 @@
 Webclient (`webclient/`) release notes, split out from the engine `CHANGELOG.md`
 2026-09-25. Versioning follows `webclient/package.json`.
 
+## [1.15.1] - 2026-12-17
+
+### Map editor
+
+- The About window shows the webclient version and links to the GitHub project and release notes.
+
 ## [1.15.0] - 2026-12-17
 
 ### Map editor

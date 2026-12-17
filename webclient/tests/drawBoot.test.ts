@@ -4,6 +4,7 @@
 // view grows to cover the viewport and the loaded grid is scrolled into
 // view instead of opening on empty margin.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { version } from '../package.json';
 import editorHtml from '../index.html?raw';
 
 const MAIN_IDS = [
@@ -104,6 +105,7 @@ function installStubs(): void {
     }
     document.body.innerHTML = html;
     const markup = new DOMParser().parseFromString(editorHtml, 'text/html');
+    document.body.append(markup.getElementById('btn-about')!, markup.getElementById('about-editor')!);
     document.getElementById('fill-mode-select')!.replaceWith(markup.getElementById('fill-mode-select')!);
     document.getElementById('map-error-modal')!.classList.add('hidden');
     // ColorAdjustDialog drags its modal by .modal-content > h2.
@@ -234,6 +236,33 @@ describe('draw boot wiring', () => {
         vi.restoreAllMocks();
         vi.resetModules();
         installStubs();
+    });
+
+    it('opens About with the installed webclient version and project links', async () => {
+        await bootDrawApp();
+        const dialog = document.querySelector<HTMLDialogElement>('#about-editor')!;
+        // jsdom lacks the native modal API.
+        dialog.showModal = () => { dialog.open = true; };
+        document.getElementById('btn-about')!.click();
+        expect(dialog.open).toBe(true);
+        expect(dialog.textContent).toContain(version);
+        const [project, notes] = Array.from(dialog.querySelectorAll('a'));
+        expect(new URL(project.href).hostname).toBe('github.com');
+        expect(notes.href.startsWith(project.href + '/')).toBe(true);
+        expect(notes.pathname).toMatch(/CHANGELOG\.md$/);
+    });
+
+    it('keeps undo shortcuts inside the About dialog away from the canvas', async () => {
+        await bootDrawApp();
+        const shortcut = vi.fn();
+        window.addEventListener('keydown', shortcut);
+        try {
+            document.querySelector('#about-editor button')!.dispatchEvent(
+                new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }));
+            expect(shortcut).not.toHaveBeenCalled();
+        } finally {
+            window.removeEventListener('keydown', shortcut);
+        }
     });
 
     it('keeps the connection warning visible while reconnecting and clears it after the socket opens', async () => {
