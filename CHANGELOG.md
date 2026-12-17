@@ -4,6 +4,12 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.62.0.4] - 2026-12-17
+
+### Webclient
+
+- Webclient 1.14.5 fixes map editor color targeting, overlay selection, grid growth, transforms and undo.
+
 ## [0.62.0.3] - 2026-12-12
 
 ### Webclient

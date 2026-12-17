@@ -3,6 +3,19 @@
 Webclient (`webclient/`) release notes, split out from the engine `CHANGELOG.md`
 2026-09-25. Versioning follows `webclient/package.json`.
 
+## [1.14.5] - 2026-12-17
+
+### Map editor
+
+- Gradient and Gradient Fill respect the chosen color channel on bright backgrounds and blank tiles. Fill now shows the gradient target selector.
+- Selecting by color uses the glyph foreground or a blank tile’s background. Transparent blanks and opaque black tiles are distinct.
+- Magic selection, color selection and the foreground eyedropper read overlays in overlay mode. Copied overlays keep independent colors.
+- Filling a selection only expands the grid for selected tiles. Gradient fills stay anchored when the grid grows left or up.
+- Brush and eraser strokes stay continuous across grid edges. Undo restores the entire stroke and grid size together.
+- Rectangles and ovals grow the grid to fit centered and constrained shapes. Free rotation expands it only for the resulting tiles.
+- Moving and rotating a layer includes opaque black tiles above the background.
+- Escape cancels a chained line and restores the canvas. Repeating an identical fill, line or typed string skips the redundant undo step.
+
 ## [1.14.4] - 2026-12-12
 
 ### Fonts and maps
