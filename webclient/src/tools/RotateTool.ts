@@ -1,6 +1,6 @@
 import { Tool, ToolContext } from './Tool';
 import { Point, Cell, RotateMode } from '../types';
-import { cellEquals } from '../utils/colors';
+import { cellEquals, cellHasContent } from '../utils/colors';
 
 import { transformCharacter } from '../utils/transformMappings';
 import { measureCellMetrics } from '../utils/fontMetrics';
@@ -81,9 +81,7 @@ export class RotateTool implements Tool {
             for (let row = 0; row < ctx.state.height; row++) {
                 for (let col = 0; col < ctx.state.width; col++) {
                     const c = activeLayer.cells[row][col];
-                    const isBlackBg = c.bg[0] === 0 && c.bg[1] === 0 && c.bg[2] === 0;
-                    const isEmpty = !c.overlay && (!c.char || c.char.trim() === '') && (c.bg[0] === -1 || isBlackBg);
-                    if (!isEmpty) {
+                    if (cellHasContent(c, ctx.state.activeLayerIndex === 0)) {
                         targetCells.push({ col, row, originCell: c });
                     }
                 }
@@ -223,9 +221,7 @@ export class RotateTool implements Tool {
             for (let row = 0; row < ctx.state.height; row++) {
                 for (let col = 0; col < ctx.state.width; col++) {
                     const c = activeLayer.cells[row][col];
-                    const isBlackBg = c.bg[0] === 0 && c.bg[1] === 0 && c.bg[2] === 0;
-                    const isEmpty = !c.overlay && (!c.char || c.char.trim() === '') && (c.bg[0] === -1 || isBlackBg);
-                    if (!isEmpty) {
+                    if (cellHasContent(c, ctx.state.activeLayerIndex === 0)) {
                         this.movingCells.push({ col, row, originCell: c });
                     }
                 }
@@ -273,9 +269,6 @@ export class RotateTool implements Tool {
     private updateFreeHover(ctx: ToolContext, theta: number) {
         const previewMap = new Map<string, { col: number, row: number, cell: Cell }>();
 
-        const W = getCellAspect(ctx.appState.fontFamily);
-        const H = 1.0;
-
         // 1. Hide original positions
         for (const mc of this.movingCells) {
             previewMap.set(`${mc.col},${mc.row}`, {
@@ -285,6 +278,16 @@ export class RotateTool implements Tool {
             });
         }
 
+        for (const update of this.rotatedCells(ctx, theta)) {
+            previewMap.set(`${update.col},${update.row}`, update);
+        }
+        ctx.renderer.setPreview(Array.from(previewMap.values()));
+    }
+
+    private rotatedCells(ctx: ToolContext, theta: number) {
+        const cells: { col: number; row: number; cell: Cell }[] = [];
+        const W = getCellAspect(ctx.appState.fontFamily);
+        const H = 1.0;
         const cosInv = Math.cos(-theta);
         const sinInv = Math.sin(-theta);
 
@@ -325,17 +328,10 @@ export class RotateTool implements Tool {
                 const sr = Math.round((oy / H) + this.cy);
                 
                 const oCell = originHash.get(`${sc},${sr}`);
-                if (oCell) {
-                    previewMap.set(`${c},${r}`, {
-                        col: c,
-                        row: r,
-                        cell: oCell
-                    });
-                }
+                if (oCell) cells.push({ col: c, row: r, cell: oCell });
             }
         }
-
-        ctx.renderer.setPreview(Array.from(previewMap.values()));
+        return cells;
     }
 
     onMouseUp(ctx: ToolContext, cell: Point) {
@@ -356,71 +352,23 @@ export class RotateTool implements Tool {
             return;
         }
 
-        const W = getCellAspect(ctx.appState.fontFamily);
-        const H = 1.0;
-        const cosInv = Math.cos(-this.currentTheta);
-        const sinInv = Math.sin(-this.currentTheta);
-        
-        let Rmax = 0;
-        for (const mc of this.movingCells) {
-             const distx = (mc.col - this.cx) * W;
-             const disty = (mc.row - this.cy) * H;
-             const r = Math.sqrt(distx*distx + disty*disty);
-             if (r > Rmax) Rmax = r;
-        }
-
-        const RmaxCol = Math.ceil(Rmax / W);
-        const RmaxRow = Math.ceil(Rmax / H);
-        const minC = Math.floor(this.cx - RmaxCol);
-        const maxC = Math.ceil(this.cx + RmaxCol);
-        const minR = Math.floor(this.cy - RmaxRow);
-        const maxR = Math.ceil(this.cy + RmaxRow);
-
-        // Grow past the violet line for the rotated bbox before sampling.
-        // The rotation is translation-invariant, so re-frame center, loop,
-        // and source hash into post-growth storage: left/top inserts shift
-        // every stored coord (see BrushTool.onMouseDown). The loop's
-        // in-bounds gate then reads post-growth storage.
-        const cap = ensureToolCapacity(ctx, [
-            { col: minC - 1, row: minR - 1 },
-            { col: maxC + 1, row: minR - 1 },
-            { col: minC - 1, row: maxR + 1 },
-            { col: maxC + 1, row: maxR + 1 },
-        ]);
-        const sh = cap.shift;
-        const ccx = this.cx + sh.col;
-        const ccy = this.cy + sh.row;
-
-        const originHash = new Map<string, Cell>();
-        for (const mc of this.movingCells) originHash.set(`${mc.col + sh.col},${mc.row + sh.row}`, mc.originCell);
-
-        const newTargetCells: { col: number, row: number, originCell: Cell }[] = [];
-        const mappedSelection = new Set<string>();
+        // Only the sampled destination cells need storage. The search area
+        // includes padding that may extend well beyond the rotated artwork.
+        const destinations = this.rotatedCells(ctx, this.currentTheta);
         const wasSelected = ctx.renderer.getSelectedCells().size > 0;
-
-        for (let r = minR - 1 + sh.row; r <= maxR + 1 + sh.row; r++) {
-            for (let c = minC - 1 + sh.col; c <= maxC + 1 + sh.col; c++) {
-                const px = (c - ccx) * W;
-                const py = (r - ccy) * H;
-                const ox = px * cosInv - py * sinInv;
-                const oy = px * sinInv + py * cosInv;
-                const sc = Math.round((ox / W) + ccx);
-                const sr = Math.round((oy / H) + ccy);
-
-                const oCell = originHash.get(`${sc},${sr}`);
-                if (oCell && RotateTool.inBounds(ctx, c, r)) {
-                    newTargetCells.push({ col: c, row: r, originCell: oCell });
-                    if (wasSelected) mappedSelection.add(`${c},${r}`);
-                }
-            }
+        const cap = ensureToolCapacity(ctx, destinations);
+        const sh = cap.shift;
+        const mappedSelection = new Set<string>();
+        if (wasSelected) {
+            for (const { col, row } of cap.points) mappedSelection.add(`${col},${row}`);
         }
 
         const clearUpdates = this.movingCells.map(mc => ({
             col: mc.col + sh.col, row: mc.row + sh.row, cell: { char: '', fg: [204, 204, 204] as [number, number, number], bg: [-1, -1, -1] as [number, number, number] }
         }));
 
-        const placeUpdates = newTargetCells.map(ntc => ({
-            col: ntc.col, row: ntc.row, cell: ntc.originCell
+        const placeUpdates = destinations.map(({ col, row, cell }) => ({
+            col: col + sh.col, row: row + sh.row, cell,
         }));
 
         // Content-identical or fully-clipped rotations push no undo entry.

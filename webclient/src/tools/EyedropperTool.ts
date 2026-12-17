@@ -23,7 +23,7 @@ export class EyedropperTool implements Tool {
 
         if (targetCell) {
             if (appState.eyedropperTarget === 'fg-fg' || appState.eyedropperTarget === 'fg-bg') {
-                pickedColor = targetCell.fg;
+                pickedColor = appState.drawOverlay ? targetCell.overlay?.fg ?? targetCell.fg : targetCell.fg;
                 isSavingToFg = (appState.eyedropperTarget === 'fg-fg');
             } else if (appState.eyedropperTarget === 'bg-fg' || appState.eyedropperTarget === 'bg-bg') {
                 // Transparency must be read from the ACTIVE LAYER cell, not
@@ -51,7 +51,7 @@ export class EyedropperTool implements Tool {
             window.dispatchEvent(new CustomEvent('colorPicked', {
                 detail: {
                     isFg: isSavingToFg,
-                    color: pickedColor
+                    color: [...pickedColor]
                 }
             }));
         }

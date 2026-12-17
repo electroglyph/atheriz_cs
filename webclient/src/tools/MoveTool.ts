@@ -37,7 +37,7 @@ export class MoveTool implements Tool {
             for (let row = 0; row < ctx.state.height; row++) {
                 for (let col = 0; col < ctx.state.width; col++) {
                     const cell = layer.cells[row][col];
-                    if (cellHasContent(cell, true)) {
+                    if (cellHasContent(cell, ctx.state.activeLayerIndex === 0)) {
                         this.movingCells.push({ col, row, cell: cloneCell(cell) });
                     }
                 }

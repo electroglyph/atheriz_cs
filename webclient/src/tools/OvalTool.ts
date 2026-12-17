@@ -1,9 +1,8 @@
-import { paintUpdates, previewPaint } from './paint';
+import { commitPaint, shapeCorners, paintUpdates, previewPaint } from './paint';
 import { Tool, ToolContext } from './Tool';
 import { Point, Cell } from '../types';
 import { getEllipsePerimeter } from '../utils/geometry';
 import { LIGHT_BOX, ROUNDED_BOX, DOUBLE_BOX, HEAVY_BOX } from '../utils/characters';
-import { cellEquals } from '../utils/colors';
 import { ensureToolCapacity } from '../canvas/ensureCapacity';
 
 export class OvalTool implements Tool {
@@ -26,32 +25,18 @@ export class OvalTool implements Tool {
         if (!this.anchor) return;
         this.currentTarget = cell;
 
-        // Grow here (not in getOvalCells, which stays pure for preview):
-        // the bbox corners cover the whole oval, expanding the viewport
-        // past the violet line instead of clipping. Junction voting reads
-        // post-growth storage, so corners stay correct. Only 2048-capped
-        // points are still dropped.
         const anchor = this.anchor;
         const target = this.currentTarget;
-        const cap = ensureToolCapacity(ctx, [
-            { col: anchor.x, row: anchor.y },
-            { col: target.x, row: target.y },
-        ]);
+        const corners = shapeCorners(ctx, anchor, target);
+        const cap = ensureToolCapacity(ctx, corners.map(({ x, y }) => ({ col: x, row: y })));
         // Re-frame into post-growth storage before building cells.
         const sh = cap.shift;
         const a = { x: anchor.x + sh.col, y: anchor.y + sh.row };
         const t = { x: target.x + sh.col, y: target.y + sh.row };
         const cells = paintUpdates(ctx, this.getOvalCells(ctx, a, t)
-            .filter(u => !cap.dropped.has(`${u.col},${u.row}`)));
+            .filter(u => u.col >= 0 && u.row >= 0 && u.col < ctx.state.width && u.row < ctx.state.height));
 
-        // Only record undo when at least one cell actually changes.
-        if (cells.some(u => {
-            const current = ctx.state.getCell(u.col, u.row);
-            return !current || !cellEquals(current, u.cell);
-        })) {
-            if (!cap.pushed) ctx.undoStack.push(ctx.state);
-            ctx.state.applyBatch(cells);
-        }
+        commitPaint(ctx, cells, cap.pushed);
 
         ctx.renderer.clearPreview();
         this.anchor = null;
@@ -80,26 +65,7 @@ export class OvalTool implements Tool {
     }
 
     private getOvalCells(ctx: ToolContext, from: Point, to: Point): {col: number, row: number, cell: Cell}[] {
-        let x0 = from.x;
-        let y0 = from.y;
-        let x1 = to.x;
-        let y1 = to.y;
-
-        if (ctx.modifiers.altKey) {
-            const dx = Math.abs(x1 - x0);
-            const dy = Math.abs(y1 - y0);
-            x0 = x0 - dx;
-            x1 = x0 + 2 * dx;
-            y0 = y0 - dy;
-            y1 = y0 + 2 * dy;
-        }
-
-        if (ctx.modifiers.shiftKey) {
-            const size = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
-            x1 = x0 + (x1 >= x0 ? size : -size);
-            y1 = y0 + (y1 >= y0 ? size : -size);
-        }
-
+        const [{ x: x0, y: y0 }, { x: x1, y: y1 }] = shapeCorners(ctx, from, to);
         const mode = ctx.appState.ovalMode;
         const fg = ctx.appState.fgColor;
         const bg = ctx.appState.bgColor;

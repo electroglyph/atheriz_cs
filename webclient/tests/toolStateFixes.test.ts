@@ -240,6 +240,7 @@ describe('T4 line drag-release commits and ESC undoes the gesture', () => {
     tool.onMouseDown(ctx, { x: 2, y: 0 });
     expect(ctx.undoStack.canUndo()).toBe(true);
     expect(tool.onKeyDown(ctx, 'Escape')).toBe(true);
+    expect(ctx.state.getCell(0, 0)?.char).toBe('');
     expect(ctx.undoStack.canUndo()).toBe(false);
     expect(ctx.undoStack.canRedo()).toBe(true);
     tool.destroy(ctx);
@@ -392,8 +393,8 @@ describe('T6 move/rotate noop guards and clipping', () => {
 });
 
 describe('T7 eyedropper reads the active layer for transparency', () => {
-  function pickAt(state: CanvasState, target: AppState['eyedropperTarget'], x: number, y: number) {
-    const ctx = makeCtx(state, { eyedropperTarget: target });
+  function pickAt(state: CanvasState, target: AppState['eyedropperTarget'], x: number, y: number, drawOverlay = false) {
+    const ctx = makeCtx(state, { eyedropperTarget: target, drawOverlay });
     let detail: { isFg: boolean; color: number[] } | null = null;
     const listener = (e: Event) => {
       detail = (e as CustomEvent).detail;
@@ -406,6 +407,14 @@ describe('T7 eyedropper reads the active layer for transparency', () => {
     }
     return detail;
   }
+
+  it('samples the visible overlay for foreground picks in overlay mode', () => {
+    const state = new CanvasState(1, 1);
+    state.setCell(0, 0, { char: 'X', fg: [40, 0, 0], bg: [0, 0, 0], overlay: { char: '+', fg: [0, 200, 10] } });
+    const detail = pickAt(state, 'fg-bg', 0, 0, true);
+    expect(detail!.color).toEqual(state.getCell(0, 0)?.overlay?.fg);
+    expect(detail!.isFg).toBe(false);
+  });
 
   it('picks black for a transparent active-layer cell over bg content', () => {
     const state = new CanvasState(3, 3);

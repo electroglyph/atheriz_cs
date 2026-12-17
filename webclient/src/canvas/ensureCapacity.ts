@@ -101,7 +101,7 @@ export function originDeltaForGrowth(growth: Omit<ViewportGrowth, 'col' | 'row' 
 export function ensureToolCapacity(
     ctx: ToolContext,
     points: { col: number; row: number }[],
-    options?: { expandBounds?: boolean; keepViewPosition?: boolean },
+    options?: { expandBounds?: boolean; keepViewPosition?: boolean; undoRecorded?: boolean },
 ): CapacityResult {
     const state = ctx.state;
     const expandBounds = options?.expandBounds ?? true;
@@ -115,12 +115,12 @@ export function ensureToolCapacity(
     const planned = planCapacityFor(state.width, state.height, points);
     const needsStorage = planned.growth.addedLeft !== 0 || planned.growth.addedTop !== 0 ||
         planned.growth.addedRight !== 0 || planned.growth.addedBottom !== 0;
-    let pushed = false;
+    let pushed = options?.undoRecorded ?? false;
     let remapped = planned.surviving;
     let shiftCol = 0;
     let shiftRow = 0;
     if (needsStorage) {
-        ctx.undoStack.push(state);
+        if (!pushed) ctx.undoStack.push(state);
         pushed = true;
         // Insert left/top first, then append once at the far corner.
         const corners: { col: number; row: number }[] = [];

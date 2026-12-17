@@ -1,8 +1,12 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CanvasState } from '../src/state/CanvasState';
 import { UndoStack } from '../src/state/UndoStack';
-import { AppState } from '../src/types';
+import { AppState, Cell } from '../src/types';
+import { BrushTool } from '../src/tools/BrushTool';
+import { EraserTool } from '../src/tools/EraserTool';
+import { MoveTool } from '../src/tools/MoveTool';
+import { GradientTool } from '../src/tools/GradientTool';
 import { GridRenderer } from '../src/canvas/GridRenderer';
 import { SelectionTool } from '../src/tools/SelectionTool';
 import { RectangleTool } from '../src/tools/RectangleTool';
@@ -178,4 +182,223 @@ describe('rotate aspect uses measured metrics not hardcoded', () => {
         expect(Array.isArray(preview)).toBe(true);
         expect((preview as unknown[]).length).toBeGreaterThan(0);
     });
+});
+
+describe.each([GradientTool, FillTool].map(Tool => ({ name: Tool.name, Tool })))('$name selection', ({ Tool }) => {
+    it.each(['foreground', 'background'] as const)('applies only the %s gradient on bright backgrounds', gradientTarget => {
+        const state = new CanvasState(3, 1);
+        const tile: Cell = { char: '#', fg: [12, 15, 20], bg: [225, 230, 242] };
+        const blank = { ...tile, char: ' ' };
+        state.setCell(0, 0, tile);
+        state.setCell(1, 0, blank);
+        state.setCell(2, 0, tile);
+        const ctx = makeCtx(state, { fillMode: 'gradient', gradientTarget, gradientStops: [[200, 0, 0], [0, 160, 0]] }, new Set(['0,0', '1,0']));
+        const preview = vi.spyOn(ctx.renderer, 'setPreview');
+        const tool = new Tool();
+        const start = { x: 0, y: 0 };
+        const end = { x: 1, y: 0 };
+        tool.onMouseDown(ctx, start);
+        tool.onDrag(ctx, start, end);
+        tool.onMouseUp(ctx, end);
+
+        const [first, last] = ctx.appState.gradientStops;
+        const expected = gradientTarget === 'foreground' ? { ...tile, fg: first } : { ...tile, bg: first };
+        expect(state.getCell(0, 0)).toEqual(expected);
+        expect(state.getCell(1, 0)).toEqual(gradientTarget === 'foreground' ? { ...blank, fg: last } : { ...blank, bg: last });
+        expect(state.getCell(2, 0)).toEqual(tile);
+        expect(preview).toHaveBeenLastCalledWith(expect.arrayContaining([{ col: 0, row: 0, cell: expected }]));
+    });
+});
+
+describe('map editor gestures', () => {
+    const start = { x: 0, y: 0 };
+    const end = { x: 1, y: 0 };
+    const black: Cell = { char: ' ', fg: [30, 40, 50], bg: [0, 0, 0] };
+
+    it('keeps a growing chain of lines in one undo step', () => {
+        const state = new CanvasState(2, 1);
+        state.setCell(0, 0, { ...black, char: 'a' });
+        const ctx = makeCtx(state);
+        ctx.undoStack.setCurrentState(state);
+        const tool = new LineTool();
+        tool.onMouseDown(ctx, start);
+        tool.onDrag(ctx, start, end);
+        tool.onMouseUp(ctx, end);
+        tool.onDrag(ctx, end, { x: 3, y: 0 });
+        tool.onMouseUp(ctx, { x: 3, y: 0 });
+        tool.destroy(ctx);
+        expect(ctx.undoStack.undo()?.getCell(0, 0)?.char).toBe('a');
+    });
+
+    it.each([BrushTool, EraserTool].map(Tool => ({ name: Tool.name, Tool })))('$name covers newly inserted cells on the left', ({ Tool }) => {
+        const state = new CanvasState(2, 1);
+        const ctx = makeCtx(state);
+        state.setCell(-1, 0, { ...black, char: 'a' });
+        const tool = new Tool();
+        tool.onMouseDown(ctx, start);
+        tool.onDrag(ctx, start, { x: -1, y: 0 });
+        expect(state.getCell(0, 0)?.char).toBe(tool instanceof BrushTool ? ctx.appState.selectedChar : '');
+    });
+
+    it.each([RectangleTool, OvalTool].map(Tool => ({ name: Tool.name, Tool })))('$name grows to fit the constrained shape', ({ Tool }) => {
+        const state = new CanvasState(4, 1);
+        const ctx = makeCtx(state);
+        ctx.modifiers.shiftKey = true;
+        const tool = new Tool();
+        tool.onMouseDown(ctx, start);
+        tool.onMouseUp(ctx, { x: 3, y: 0 });
+        expect(state.serverBounds.h).toBe(4);
+        expect(state.getActiveLayer().cells[3].some(cell => cell.char)).toBe(true);
+    });
+
+    it.each(['move', 'flip'])('%s includes opaque black on a transparent layer', action => {
+        const state = new CanvasState(3, 1);
+        state.addLayer();
+        state.setCell(0, 0, black);
+        state.setCell(1, 0, { ...black, char: 'x' });
+        const ctx = makeCtx(state);
+        if (action === 'flip') new RotateTool().applyTransform(ctx, 'flip-h');
+        else {
+            const move = new MoveTool();
+            move.onMouseDown(ctx, start);
+            move.onMouseUp(ctx, end);
+        }
+        expect(state.getCell(1, 0)).toEqual(black);
+    });
+
+    it('starts a gradient fill at the pointer after growing left', () => {
+        const state = new CanvasState(2, 1);
+        state.addLayer();
+        const ctx = makeCtx(state, { fillMode: 'gradient', gradientTarget: 'background' });
+        const tool = new FillTool();
+        tool.onMouseDown(ctx, { x: -1, y: 0 });
+        tool.onMouseUp(ctx, end);
+        expect(state.getCell(0, 0)?.bg).toEqual([0, 0, 0]);
+        expect(state.getCell(1, 0)?.bg).toEqual([255, 255, 255]);
+    });
+});
+
+describe('map editor color isolation', () => {
+    const point = { x: 0, y: 0 };
+    const tile: Cell = { char: 'X', fg: [22, 34, 56], bg: [245, 224, 200], overlay: { char: '+', fg: [91, 87, 34] } };
+
+    it.each([GradientTool, FillTool].map(Tool => ({ name: Tool.name, Tool })))('$name colors only the overlay in overlay mode', ({ Tool }) => {
+        const state = new CanvasState(1, 1);
+        state.setCell(0, 0, tile);
+        const ctx = makeCtx(state, { drawOverlay: true, fillMode: 'gradient', gradientTarget: 'both' }, new Set(['0,0']));
+        const tool = new Tool();
+        tool.onMouseDown(ctx, point);
+        tool.onMouseUp(ctx, point);
+        const cell = state.getCell(0, 0)!;
+        expect(cell.overlay?.fg).not.toEqual(tile.overlay?.fg);
+        expect(cell).toEqual({ ...tile, overlay: { ...tile.overlay, fg: cell.overlay?.fg } });
+    });
+
+    it('keeps pasted overlay colors independent of the source and clipboard', () => {
+        const state = new CanvasState(1, 1);
+        state.setCell(0, 0, tile);
+        const ctx = makeCtx(state, { selectMode: 'single' });
+        const selection = new SelectionTool();
+        selection.onMouseDown(ctx, point);
+        selection.onKeyDown(ctx, 'ctrl+c');
+        state.getCell(0, 0)!.overlay!.fg[0] = 1;
+        selection.onKeyDown(ctx, 'ctrl+v');
+        expect(state.getCell(0, 0)).toEqual(tile);
+        state.getCell(0, 0)!.overlay!.fg[0] = 2;
+        selection.onKeyDown(ctx, 'ctrl+v');
+        expect(state.getCell(0, 0)).toEqual(tile);
+    });
+
+    it('filling a selection from outside the canvas leaves the grid size alone', () => {
+        const state = new CanvasState(1, 1);
+        const ctx = makeCtx(state, {}, new Set(['0,0']));
+        new FillTool().onMouseDown(ctx, { x: 5, y: 3 });
+        expect(state.getCell(0, 0)?.char).toBe(ctx.appState.selectedChar);
+        expect(state.serverBounds).toEqual({ col: 0, row: 0, w: 1, h: 1 });
+    });
+
+    it.each(['foreground', 'background', 'gradient'] as const)('repeating a %s fill adds no undo step', fillMode => {
+        const state = new CanvasState(1, 1);
+        state.setCell(0, 0, tile);
+        const ctx = makeCtx(state, { fillMode }, new Set(['0,0']));
+        const tool = new FillTool();
+        for (let i = 0; i < 2; i++) {
+            tool.onMouseDown(ctx, point);
+            tool.onMouseUp(ctx, point);
+        }
+        expect(ctx.undoStack.depth).toBe(1);
+    });
+});
+
+describe('map selection by color', () => {
+    const mark: Cell = { char: 'x', fg: [160, 0, 0], bg: [255, 255, 255] };
+
+    it.each(['magic', 'color-match', 'color-fuzzy'] as const)('%s distinguishes different glyph colors on white', selectMode => {
+        const state = new CanvasState(2, 1);
+        state.setCell(0, 0, mark);
+        state.setCell(1, 0, { ...mark, fg: [0, 0, 180] });
+        const ctx = makeCtx(state, { selectMode });
+        new SelectionTool().onMouseDown(ctx, { x: 0, y: 0 });
+        expect(ctx.renderer.getSelectedCells()).toEqual(new Set(['0,0']));
+    });
+
+    it.each(['magic', 'color-match', 'color-fuzzy'] as const)('%s follows overlays across different base tiles', selectMode => {
+        const state = new CanvasState(3, 1);
+        const overlay = { char: '+', fg: mark.fg };
+        state.setCell(0, 0, { ...mark, overlay });
+        state.setCell(1, 0, { ...mark, char: 'y', fg: [0, 0, 220], overlay });
+        state.setCell(2, 0, mark);
+        const ctx = makeCtx(state, { selectMode, drawOverlay: true });
+        new SelectionTool().onMouseDown(ctx, { x: 0, y: 0 });
+        expect(ctx.renderer.getSelectedCells()).toEqual(new Set(['0,0', '1,0']));
+    });
+
+    it('keeps transparent blanks separate from opaque black', () => {
+        const state = new CanvasState(2, 1);
+        state.addLayer();
+        state.setCell(1, 0, { ...mark, char: '', bg: [0, 0, 0] });
+        const ctx = makeCtx(state, { selectMode: 'color-match' });
+        new SelectionTool().onMouseDown(ctx, { x: 1, y: 0 });
+        expect(ctx.renderer.getSelectedCells()).toEqual(new Set(['1,0']));
+    });
+});
+
+it('free rotation of a single tile leaves the grid and undo history intact', () => {
+    const state = new CanvasState(1, 1);
+    state.setCell(0, 0, { char: 'x', fg: [120, 80, 60], bg: [0, 0, 0] });
+    const ctx = makeCtx(state, { rotateMode: 'free' });
+    const tool = new RotateTool();
+    tool.onMouseDown(ctx, { x: 1, y: 0 });
+    tool.onMouseUp(ctx, { x: -1, y: 0 });
+    expect(state.serverBounds).toEqual({ col: 0, row: 0, w: 1, h: 1 });
+    expect(ctx.undoStack.canUndo()).toBe(false);
+});
+
+it('undo restores the entire eraser drag across the top edge', () => {
+    const state = new CanvasState(1, 2);
+    state.setCell(0, 0, { char: 'A', fg: [80, 90, 10], bg: [0, 0, 0] });
+    const ctx = makeCtx(state);
+    ctx.undoStack.setCurrentState(state);
+    const tool = new EraserTool();
+    tool.onMouseDown(ctx, { x: 0, y: 0 });
+    tool.onDrag(ctx, { x: 0, y: 0 }, { x: 0, y: -2 });
+    tool.onMouseUp(ctx, { x: 0, y: 0 });
+    expect(state.height).toBe(4);
+    const restored = ctx.undoStack.undo()!;
+    expect(restored.height).toBe(2);
+    expect(restored.getCell(0, 0)?.char).toBe('A');
+});
+
+it('canceling a line leaves later edits in the undo history', () => {
+    const state = new CanvasState(3, 1);
+    const ctx = makeCtx(state);
+    ctx.undoStack.setCurrentState(state);
+    const line = new LineTool();
+    line.onMouseDown(ctx, { x: 0, y: 0 });
+    line.onMouseDown(ctx, { x: 1, y: 0 });
+    new BrushTool().onMouseDown(ctx, { x: 2, y: 0 });
+    line.onKeyDown(ctx, 'Escape');
+    expect(ctx.state.getCell(2, 0)?.char).toBe(ctx.appState.selectedChar);
+    expect(ctx.undoStack.undo()?.getCell(1, 0)?.char).toBeTruthy();
+    line.destroy(ctx);
 });

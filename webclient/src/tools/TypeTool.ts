@@ -1,6 +1,6 @@
-import { paintUpdates, previewPaint } from './paint';
+import { commitPaint, paintUpdates, previewPaint } from './paint';
 import { Tool, ToolContext } from './Tool';
-import { Point } from '../types';
+import { Cell, Point } from '../types';
 import { TypeToolModal } from '../ui/TypeToolModal';
 import { ensureToolCapacity } from '../canvas/ensureCapacity';
 
@@ -20,12 +20,10 @@ export class TypeTool implements Tool {
         this.modal.open().then(text => {
             if (text === null || text.length === 0) return;
 
-            // Read the live canvas at confirm time (see above).
-            const state = ctx.state;
             // Iterate code points so surrogate pairs (emoji) stay intact.
             const glyphs = Array.from(text);
             const style = ctx.appState.typeStyle;
-            const updates: { col: number; row: number; cell: { char: string; fg: [number, number, number]; bg: [number, number, number]; bold?: boolean; italic?: boolean; underline?: boolean } }[] = [];
+            const updates: { col: number; row: number; cell: Cell }[] = [];
 
             // Grow the viewport past the violet line once for the whole
             // string instead of clipping; only 2048-capped glyphs are
@@ -38,7 +36,7 @@ export class TypeTool implements Tool {
             for (let i = 0; i < glyphs.length; i++) {
                 const col = anchorX + i + sh.col;
                 if (cap.dropped.has(`${col},${atRow}`)) continue;
-                const cellData: { char: string; fg: [number, number, number]; bg: [number, number, number]; bold?: boolean; italic?: boolean; underline?: boolean } = {
+                const cellData: Cell = {
                     char: glyphs[i]!,
                     fg: [...ctx.appState.fgColor] as [number, number, number],
                     bg: [...ctx.appState.bgColor] as [number, number, number],
@@ -51,14 +49,7 @@ export class TypeTool implements Tool {
                 updates.push({ col, row: atRow, cell: cellData });
             }
 
-            // One undo entry per confirm: the helper already pushed when the
-            // grid grew, otherwise push when something actually paints.
-            if (!cap.pushed && updates.length > 0) {
-                ctx.undoStack.push(state);
-            }
-            if (updates.length > 0) {
-                state.applyBatch(paintUpdates(ctx, updates));
-            }
+            commitPaint(ctx, paintUpdates(ctx, updates), cap.pushed);
         });
     }
 

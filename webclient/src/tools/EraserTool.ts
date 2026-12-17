@@ -53,9 +53,13 @@ export class EraserTool implements Tool {
         // Grow once for the whole stroke so the line stays continuous, then
         // paint in the post-growth frame (see onMouseDown).
         const fresh = points.filter(p => !this.erasedCells.has(`${p.x},${p.y}`));
-        const cap = ensureToolCapacity(ctx, fresh.map(p => ({ col: p.x, row: p.y })));
+        const cap = ensureToolCapacity(ctx, fresh.map(p => ({ col: p.x, row: p.y })), {
+            undoRecorded: this.undoPushed,
+        });
         if (cap.pushed) this.undoPushed = true;
 
+        // Previous keys refer to the old canvas. Equality checks skip repainted cells.
+        if (cap.shift.col || cap.shift.row) this.erasedCells.clear();
         for (const p of points) {
             const sx = p.x + cap.shift.col;
             const sy = p.y + cap.shift.row;

@@ -232,7 +232,9 @@ export class Toolbar {
 
         this.gradientTargetSel.addEventListener('change', (e) => {
             this.appState.gradientTarget = (e.target as HTMLSelectElement).value as GradientTarget;
-            this.appState.activeToolId = 'gradient';
+            if (this.appState.activeToolId !== 'fill' || this.appState.fillMode !== 'gradient') {
+                this.appState.activeToolId = 'gradient';
+            }
             this.updateToolButtons();
         });
 
@@ -377,9 +379,10 @@ export class Toolbar {
         }
         const name = document.getElementById('tool-name');
         if (name) name.textContent = activeButton?.getAttribute('aria-label') ?? 'Pick room';
+        const showGradient = tool === 'gradient' || (tool === 'fill' && this.appState.fillMode === 'gradient');
         for (const control of Array.from(document.querySelectorAll<HTMLElement>('[data-options]'))) {
-            control.hidden = control.dataset.options !== tool ||
-                (control.id === 'apply-transform' && this.appState.rotateMode === 'free');
+            const applicable = control.dataset.options === 'gradient' ? showGradient : control.dataset.options === tool;
+            control.hidden = !applicable || (control.id === 'apply-transform' && this.appState.rotateMode === 'free');
         }
         const diagonal = document.querySelector<HTMLInputElement>('#line-diagonal-checkbox');
         if (diagonal) {
@@ -387,7 +390,7 @@ export class Toolbar {
             diagonal.checked = !diagonal.disabled && this.appState.lineDiagonal;
         }
         const gradient = document.getElementById('gradient-options');
-        if (gradient) gradient.hidden = tool !== 'gradient' && !(tool === 'fill' && this.appState.fillMode === 'gradient');
+        if (gradient) gradient.hidden = !showGradient;
 
         if (this.appState.activeToolId === 'gradient' || this.appState.activeToolId === 'line') {
             document.body.classList.add('tool-gradient-active');

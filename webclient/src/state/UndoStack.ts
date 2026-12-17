@@ -50,6 +50,10 @@ export class UndoStack {
         return this.undoStack.length > 0;
     }
 
+    public get nextUndoId(): number | undefined {
+        return this.undoStack.at(-1)?.id;
+    }
+
     public get depth(): number {
         return this.undoStack.length;
     }

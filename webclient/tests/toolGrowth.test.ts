@@ -58,6 +58,7 @@ describe('tool viewport growth past the violet line', () => {
     it('brush drag past the right edge grows storage and paints the whole stroke', () => {
         const state = new CanvasState(5, 5);
         const ctx = makeCtx(state);
+        ctx.undoStack.setCurrentState(state);
         const tool = new BrushTool();
         tool.onMouseDown(ctx, { x: 0, y: 0 });
         tool.onDrag(ctx, { x: 0, y: 0 }, { x: 7, y: 0 });
@@ -68,10 +69,13 @@ describe('tool viewport growth past the violet line', () => {
         const b = state.serverBounds;
         expect(b.col + b.w).toBeGreaterThanOrEqual(8);
         expect(state.getActiveLayer().overflowCells?.size ?? 0).toBe(0);
-        // Two entries: the in-bounds dot, then the growth. Undo stays
-        // consistent (first undo drops growth + drag paint, keeps the dot).
-        expect(ctx.undoStack.depth).toBe(2);
         tool.onMouseUp(ctx, { x: 7, y: 0 });
+        const before = ctx.undoStack.undo()!;
+        expect(before.width).toBe(5);
+        expect(before.getCell(0, 0)?.char).toBe('');
+        const after = ctx.undoStack.redo()!;
+        expect(after.serverBounds).toEqual(b);
+        expect(after.getActiveLayer().cells[0]).toEqual(state.getActiveLayer().cells[0]);
     });
 
     it('brush starting out of bounds keeps one undo entry for growth plus paint', () => {

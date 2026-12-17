@@ -1,4 +1,4 @@
-import { paintUpdates, previewPaint } from './paint';
+import { commitPaint, paintUpdates, previewPaint } from './paint';
 import { Tool, ToolContext } from './Tool';
 import { Point, Cell } from '../types';
 import { LIGHT_BOX, ROUNDED_BOX, DOUBLE_BOX, HEAVY_BOX } from '../utils/characters';
@@ -37,7 +37,7 @@ export class LineTool implements Tool {
     private anchor: Point | null = null;
     private currentEnd: Point | null = null;
     private isFirstClick = true;
-    private pushedForStroke = false;
+    private strokeUndoId?: number;
     private committedPoints: Point[] = [];
 
     // One toast node shared by all LineTool instances so creating tools
@@ -78,7 +78,7 @@ export class LineTool implements Tool {
         this.anchor = null;
         this.currentEnd = null;
         this.isFirstClick = true;
-        this.pushedForStroke = false;
+        this.strokeUndoId = undefined;
         this.committedPoints = [];
         if (ctx) ctx.renderer.clearPreview();
     }
@@ -86,7 +86,7 @@ export class LineTool implements Tool {
     onMouseDown(ctx: ToolContext, cell: Point): void {
         if (this.isFirstClick) {
             this.isFirstClick = false;
-            this.pushedForStroke = false;
+            this.strokeUndoId = undefined;
             this.committedPoints = [];
             this.anchor = cell;
             this.currentEnd = cell;
@@ -140,19 +140,21 @@ export class LineTool implements Tool {
     onKeyDown(ctx: ToolContext, key: string): boolean {
         if (key === 'Escape') {
             if (this.isFirstClick) return false;
-            // ESC discards the pending preview without committing it. When
-            // this gesture already painted a segment, one undo reverts the
-            // whole gesture (a single entry covers it via pushedForStroke).
-            const hadCommittedStroke = this.pushedForStroke;
+            // Another editor action may have pushed its own checkpoint.
+            const undoStroke = this.strokeUndoId !== undefined && this.strokeUndoId === ctx.undoStack.nextUndoId;
             this.anchor = null;
             this.currentEnd = null;
             this.isFirstClick = true;
-            this.pushedForStroke = false;
+            this.strokeUndoId = undefined;
             this.committedPoints = [];
             this.hideToast();
             ctx.renderer.clearPreview();
-            if (hadCommittedStroke) {
-                ctx.undoStack.undo();
+            if (undoStroke) {
+                const restored = ctx.undoStack.undo();
+                if (restored) {
+                    if (ctx.restoreState) ctx.restoreState(restored);
+                    else ctx.state = restored;
+                }
             }
             return true;
         }
@@ -180,8 +182,8 @@ export class LineTool implements Tool {
         // junction computation): commits must land in storage, expanding
         // the viewport past the violet line instead of clipping. Junction
         // voting reads post-growth storage, so corners stay correct.
-        const cap = ensureToolCapacity(ctx, allPoints.map(p => ({ col: p.x, row: p.y })));
-        if (cap.pushed) this.pushedForStroke = true;
+        const undoRecorded = this.strokeUndoId !== undefined && this.strokeUndoId === ctx.undoStack.nextUndoId;
+        const cap = ensureToolCapacity(ctx, allPoints.map(p => ({ col: p.x, row: p.y })), { undoRecorded });
         // Re-frame the whole gesture into post-growth storage: left/top
         // inserts shift every stored coord, including earlier segments.
         const sh = cap.shift;
@@ -191,12 +193,8 @@ export class LineTool implements Tool {
         this.committedPoints = shifted;
         const cells = paintUpdates(ctx, this.buildCells(ctx, shifted)
             .filter(u => !cap.dropped.has(`${u.col},${u.row}`)));
-        if (cells.length > 0) {
-            if (!this.pushedForStroke) {
-                ctx.undoStack.push(ctx.state);
-                this.pushedForStroke = true;
-            }
-            ctx.state.applyBatch(cells);
+        if (commitPaint(ctx, cells, cap.pushed) || cap.pushed) {
+            this.strokeUndoId = ctx.undoStack.nextUndoId;
         }
     }
 

@@ -1,30 +1,12 @@
+import { cloneCell } from '../state/CanvasState';
 import { Tool, ToolContext, SelectionSync } from './Tool';
 import { Point, Cell, Color, SelectMode } from '../types';
-import { cellEquals, cellHasContent } from '../utils/colors';
+import { cellEquals, cellHasContent, rgbToHsl } from '../utils/colors';
 import { LIGHT_CHARS, ROUNDED_CHARS, DOUBLE_CHARS, HEAVY_CHARS } from '../utils/characters';
 import { GridRenderer } from '../canvas/GridRenderer';
 import { getLinePoints } from '../utils/geometry';
 import { parseCellKey } from '../utils/cellKeys';
 import { ensureToolCapacity } from '../canvas/ensureCapacity';
-
-function luminance(c: Color): number {
-    return (c[0] * 0.299 + c[1] * 0.587 + c[2] * 0.114) / 255;
-}
-
-function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
-    r /= 255; g /= 255; b /= 255;
-    const max = Math.max(r, g, b), min = Math.min(r, g, b);
-    let h = 0, s = 0;
-    const l = (max + min) / 2;
-    if (max !== min) {
-        const d = max - min;
-        s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-        if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
-        else if (max === g) h = ((b - r) / d + 2) / 6;
-        else h = ((r - g) / d + 4) / 6;
-    }
-    return [h * 360, s, l];
-}
 
 function hueDistance(h1: number, h2: number): number {
     const d = Math.abs(h1 - h2);
@@ -114,13 +96,13 @@ export class SelectionTool implements Tool, SelectionSync {
     }
 
     private getInkColor(cell: Cell): Color {
-        const hasBg = cell.bg[0] !== -1;
-        if (!cell.char || cell.char.trim() === '') {
-            return hasBg ? [...cell.bg] as Color : [0, 0, 0];
-        }
-        const fgLum = luminance(cell.fg);
-        const bgLum = hasBg ? luminance(cell.bg) : -1;
-        return (hasBg && bgLum > fgLum) ? [...cell.bg] as Color : [...cell.fg] as Color;
+        return cell.char.trim() ? cell.fg : cell.bg;
+    }
+
+    private selectionCell(ctx: ToolContext, col: number, row: number): Cell | null {
+        const cell = ctx.state.getCell(col, row);
+        if (!cell || !ctx.appState.drawOverlay) return cell;
+        return cell.overlay ? { ...cell.overlay, bg: [-1, -1, -1] } : null;
     }
 
     private selectionWithModifiers(ctx: ToolContext, cells: Set<string>): Set<string> {
@@ -380,7 +362,7 @@ export class SelectionTool implements Tool, SelectionSync {
      * Floods contiguous, matching characters or colors acting as a "Magic Wand".
      */
     private magicSelectCells(ctx: ToolContext, cell: Point): Set<string> {
-        const composite = ctx.state.getCell(cell.x, cell.y);
+        const composite = this.selectionCell(ctx, cell.x, cell.y);
         if (!composite) return new Set([key(cell.x, cell.y)]);
 
         const ch = composite.char || ' ';
@@ -405,7 +387,7 @@ export class SelectionTool implements Tool, SelectionSync {
         visited.add(key(cell.x, cell.y));
 
         const match = (c: number, r: number): boolean => {
-            const comp = ctx.state.getCell(c, r);
+            const comp = this.selectionCell(ctx, c, r);
             if (!comp) return false;
             
             const compCh = comp.char || ' ';
@@ -447,7 +429,7 @@ export class SelectionTool implements Tool, SelectionSync {
     }
 
     private colorSelectCells(ctx: ToolContext, cell: Point, fuzzy: boolean): Set<string> {
-        const composite = ctx.state.getCell(cell.x, cell.y);
+        const composite = this.selectionCell(ctx, cell.x, cell.y);
         if (!composite) return new Set([key(cell.x, cell.y)]);
 
         const inkColor = this.getInkColor(composite);
@@ -459,11 +441,12 @@ export class SelectionTool implements Tool, SelectionSync {
         const EXACT_THRESHOLD = 3;
 
         const match = (c: number, r: number): boolean => {
-            const comp = ctx.state.getCell(c, r);
+            const comp = this.selectionCell(ctx, c, r);
             if (!comp) return false;
 
             const compInk = this.getInkColor(comp);
 
+            if (inkColor[0] === -1 || compInk[0] === -1) return inkColor[0] === compInk[0];
             if (!fuzzy) {
                 return Math.abs(compInk[0] - inkColor[0]) <= EXACT_THRESHOLD &&
                        Math.abs(compInk[1] - inkColor[1]) <= EXACT_THRESHOLD &&
@@ -566,14 +549,7 @@ export class SelectionTool implements Tool, SelectionSync {
                 cells.push({
                     col,
                     row,
-                    cell: {
-                        ...composite,
-                        fg: [...composite.fg] as Color,
-                        bg: [...composite.bg] as Color,
-                        bold: composite.bold,
-                        italic: composite.italic,
-                        underline: composite.underline
-                    }
+                    cell: cloneCell(composite)
                 });
             }
         }
@@ -609,14 +585,7 @@ export class SelectionTool implements Tool, SelectionSync {
             const col = item.col + sh.col;
             const row = item.row + sh.row;
             if (!cap.dropped.has(key(col, row))) {
-                layer.cells[row][col] = {
-                    ...item.cell,
-                    fg: [...item.cell.fg] as Color,
-                    bg: [...item.cell.bg] as Color,
-                    bold: item.cell.bold,
-                    italic: item.cell.italic,
-                    underline: item.cell.underline
-                };
+                layer.cells[row][col] = cloneCell(item.cell);
                 pasted.add(key(col, row));
             }
         }

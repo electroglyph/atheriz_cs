@@ -138,3 +138,15 @@ describe('W11 TypeTool confirm guards', () => {
     expect(state.getCell(1, 0)?.char ?? '').toBe('');
   });
 });
+
+it('typing the same text twice keeps one undo step', async () => {
+  buildModalDom();
+  const ctx = makeCtx(new CanvasState(4, 1));
+  const tool = new TypeTool();
+  stubModal(tool, 'road');
+  for (let i = 0; i < 2; i++) {
+    tool.onMouseDown(ctx, { x: 0, y: 0 });
+    await Promise.resolve();
+  }
+  expect(ctx.undoStack.undo()?.getCell(0, 0)?.char).toBe('');
+});

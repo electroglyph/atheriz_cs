@@ -1,13 +1,9 @@
-import { paintCell, previewPaintedCells } from './paint';
+import { commitPaint, paintCell, previewPaintedCells } from './paint';
 import { Tool, ToolContext } from './Tool';
 import { Point, Cell, Color } from '../types';
-import { sampleGradient, lerpColor } from '../utils/colors';
 import { parseCellKey } from '../utils/cellKeys';
 import { ensureToolCapacity } from '../canvas/ensureCapacity';
-
-function luminance(c: Color): number {
-    return (c[0] * 0.299 + c[1] * 0.587 + c[2] * 0.114) / 255;
-}
+import { createGradient } from './gradient';
 
 export class FillTool implements Tool {
     private anchor: Point | null = null;
@@ -120,41 +116,35 @@ export class FillTool implements Tool {
         return outside;
     }
 
-    private computeFillCells(ctx: ToolContext, start: Point): Set<string> {
-        const selected = ctx.renderer.getSelectedCells();
-        if (selected.size > 0) return selected;
-        return this.floodFill(ctx, start);
-    }
-
     onMouseDown(ctx: ToolContext, cell: Point): void {
-        this.anchor = cell;
-        this.currentTarget = cell;
         this.gradientGrew = false;
 
         // A seed outside the violet line grows the grid to include it
         // first, then the flood runs inside the (possibly expanded) rect.
         // A selected region outside the line grows it the same way.
         const selected = ctx.renderer.getSelectedCells();
-        const wanted = [{ col: cell.x, row: cell.y }];
+        const wanted = selected.size ? [] : [{ col: cell.x, row: cell.y }];
         for (const k of selected) {
             const parsed = parseCellKey(k);
             if (parsed) wanted.push({ col: parsed.col, row: parsed.row });
         }
         const cap = ensureToolCapacity(ctx, wanted);
+        if (!cap.points.length) return;
         // Flood in the post-growth frame (see BrushTool.onMouseDown).
         const seed = { x: cell.x + cap.shift.col, y: cell.y + cap.shift.row };
 
+        const targets = selected.size
+            ? new Set(cap.points.map(({ col, row }) => `${col},${row}`))
+            : this.floodFill(ctx, seed);
         if (ctx.appState.fillMode === 'gradient') {
-            this.fillCells = this.computeFillCells(ctx, seed);
+            this.anchor = seed;
+            this.currentTarget = seed;
+            this.fillCells = targets;
             this.gradientGrew = cap.pushed;
             this.renderPreview(ctx);
         } else {
-            const targets = this.computeFillCells(ctx, seed);
             const updates = this.applyFill(ctx, targets);
-            if (updates.length > 0) {
-                if (!cap.pushed) ctx.undoStack.push(ctx.state);
-                ctx.state.applyBatch(updates);
-            }
+            commitPaint(ctx, updates, cap.pushed);
             this.anchor = null;
             this.fillCells = new Set();
         }
@@ -173,10 +163,7 @@ export class FillTool implements Tool {
         ctx.renderer.clearPreview();
 
         const updates = this.applyGradientFill(ctx, this.anchor, this.currentTarget);
-        if (updates.length > 0) {
-            if (!this.gradientGrew) ctx.undoStack.push(ctx.state);
-            ctx.state.applyBatch(updates);
-        }
+        commitPaint(ctx, updates, this.gradientGrew);
 
         this.anchor = null;
         this.currentTarget = null;
@@ -239,16 +226,7 @@ export class FillTool implements Tool {
         const layer = ctx.state.getActiveLayer();
         const updates: { col: number, row: number, cell: Cell }[] = [];
 
-        const vx = end.x - start.x;
-        const vy = end.y - start.y;
-        const lenSq = vx * vx + vy * vy;
-
-        const target = ctx.appState.gradientTarget;
-        // `|| default` misses an explicitly empty array (truthy), so check length.
-        const stops: Color[] = ctx.appState.gradientStops.length > 0
-            ? ctx.appState.gradientStops
-            : [[0, 0, 0], [255, 255, 255]];
-
+        const gradient = createGradient(ctx, start, end);
         for (const k of this.fillCells) {
             const parsed = parseCellKey(k);
             if (!parsed) continue;
@@ -258,56 +236,8 @@ export class FillTool implements Tool {
 
             const existing = layer.cells[row][col];
 
-            let t = 0;
-            if (lenSq !== 0) {
-                const wx = col - start.x;
-                const wy = row - start.y;
-                t = (wx * vx + wy * vy) / lenSq;
-                t = Math.max(0, Math.min(1, t));
-            }
-
-            const gColor = sampleGradient(stops, t);
-            if (ctx.appState.drawOverlay) {
-                const char = existing.overlay?.char ?? ctx.appState.selectedChar;
-                updates.push({ col, row, cell: paintCell(ctx, col, row, { ...existing, char, fg: gColor }) });
-                continue;
-            }
-            const newCell: Cell = { ...existing };
-
-            const hasChar = existing.char && existing.char.trim() !== '';
-            const hasBg = existing.bg[0] !== -1;
-            const fgLum = luminance(existing.fg);
-            const bgLum = hasBg ? luminance(existing.bg) : -1;
-            const inkIsBg = hasBg && (!hasChar || bgLum > fgLum);
-            const inkLum = inkIsBg ? bgLum : fgLum;
-
-            if (target === 'both') {
-                newCell.fg = gColor;
-                newCell.bg = gColor;
-            } else if (target === 'foreground') {
-                if (inkIsBg) {
-                    newCell.bg = gColor;
-                } else {
-                    newCell.fg = gColor;
-                }
-            } else if (target === 'background') {
-                if (!inkIsBg) {
-                    newCell.bg = gColor;
-                }
-            }
-
-            if (target === 'luminance' || target === 'inverse-luminance') {
-                const factor = target === 'luminance' ? inkLum * inkLum : (1 - inkLum) * (1 - inkLum);
-                if (inkIsBg) {
-                    newCell.bg = lerpColor(existing.bg, gColor, factor);
-                } else {
-                    newCell.fg = lerpColor(existing.fg, gColor, factor);
-                }
-            }
-
-            updates.push({ col, row, cell: newCell });
+            updates.push({ col, row, cell: gradient(col, row, existing) });
         }
-
         return updates;
     }
 }

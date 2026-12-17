@@ -323,6 +323,11 @@ describe('Map editor tool options', () => {
     mode.value = 'gradient';
     mode.dispatchEvent(new Event('change'));
     expect(gradient.hidden).toBe(false);
+    const target = document.getElementById('gradient-target-select');
+    expect(target.closest('label').hidden).toBe(false);
+    target.value = 'background';
+    target.dispatchEvent(new Event('change'));
+    expect(mode.closest('label').hidden).toBe(false);
   });
 
   it('applies a fixed transform only after the builder chooses Apply', () => {

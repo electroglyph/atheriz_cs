@@ -1,4 +1,5 @@
-import { Cell } from '../types';
+import { cellEquals } from '../utils/colors';
+import { Cell, Point } from '../types';
 import { makeOverlay } from '../utils/cellOverlay';
 import { ToolContext } from './Tool';
 
@@ -30,4 +31,26 @@ export function previewPaintedCells(ctx: ToolContext, updates: PaintUpdate[]): v
 
 export function previewPaint(ctx: ToolContext, updates: PaintUpdate[]): void {
     previewPaintedCells(ctx, paintUpdates(ctx, updates));
+}
+
+export function commitPaint(ctx: ToolContext, updates: PaintUpdate[], undoRecorded: boolean): boolean {
+    if (!updates.some(({ col, row, cell }) => {
+        const current = ctx.state.getCell(col, row);
+        return !current || !cellEquals(current, cell);
+    })) return false;
+    if (!undoRecorded) ctx.undoStack.push(ctx.state);
+    ctx.state.applyBatch(updates);
+    return true;
+}
+
+export function shapeCorners(ctx: ToolContext, from: Point, to: Point): [Point, Point] {
+    let dx = to.x - from.x;
+    let dy = to.y - from.y;
+    if (ctx.modifiers.shiftKey) {
+        const size = Math.max(Math.abs(dx), Math.abs(dy));
+        dx = dx < 0 ? -size : size;
+        dy = dy < 0 ? -size : size;
+    }
+    const start = ctx.modifiers.altKey ? { x: from.x - dx, y: from.y - dy } : from;
+    return [start, { x: from.x + dx, y: from.y + dy }];
 }

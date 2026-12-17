@@ -20,6 +20,7 @@ export interface ToolContext {
         altKey: boolean;
         ctrlKey: boolean;
     };
+    restoreState?: (state: CanvasState) => void;
     onCellsMoved?: (moves: CellMove[]) => void;
     /**
      * Owner of the authoritative selection set, if the host wires one.

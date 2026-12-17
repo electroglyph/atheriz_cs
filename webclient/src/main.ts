@@ -1107,14 +1107,8 @@ async function initApp() {
         charPalette.reRender();
     };
 
-    const toolbarInst = new Toolbar(appState, undoStack, () => {
-        AnsiExporter.download(canvasState, 'art.ans', {
-            map: mapPayload ? { area: mapPayload.area, z: mapPayload.z, grid: mapPayload.grid,
-                rooms: roomEditor.snapshotRooms(), legend: legendEntries, playerSymbol } : null,
-            originX: mapEditOrigin?.originX ?? 0, originY: mapEditOrigin?.originY ?? 0,
-            settings: currentSettings(), drawOverlay: !!appState.drawOverlay,
-        });
-    }, (newState: CanvasState) => {
+    context.restoreState = (newState: CanvasState) => {
+        finishLine();
         if (newState === canvasState) return;
         // Each world edit follows its own canvas checkpoint through undo and redo.
         const undone = exitUndo.length > 0 ? exitUndo[exitUndo.length - 1] : undefined;
@@ -1182,7 +1176,16 @@ async function initApp() {
         updateDeleteRoomsButton();
         // Undo/redo swaps the canvas object: keep the session bound to it.
         mapEditSession?.rebindCanvas(canvasState, { keepBaseline: true });
-    }, async (fontFamily: string) => {
+    };
+
+    const toolbarInst = new Toolbar(appState, undoStack, () => {
+        AnsiExporter.download(canvasState, 'art.ans', {
+            map: mapPayload ? { area: mapPayload.area, z: mapPayload.z, grid: mapPayload.grid,
+                rooms: roomEditor.snapshotRooms(), legend: legendEntries, playerSymbol } : null,
+            originX: mapEditOrigin?.originX ?? 0, originY: mapEditOrigin?.originY ?? 0,
+            settings: currentSettings(), drawOverlay: !!appState.drawOverlay,
+        });
+    }, context.restoreState, async (fontFamily: string) => {
         await handleFontChange(fontFamily);
     }, () => {
         textToolDialog.open();
