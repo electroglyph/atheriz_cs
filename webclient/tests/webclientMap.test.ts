@@ -259,9 +259,9 @@ describe('webclient map renderer', () => {
         expect(output).toContain('Door (2), Exit');
     });
 
-    it('truncates a combined legend description at half the terminal width', () => {
+    it('fits a combined legend description to the available columns', () => {
         const longDesc = 'The quick brown fox jumps over the lazy dog';
-        const output = renderMap({
+        const render = (columns: number) => renderMap({
             map: 'x',
             max_y: 0,
             legend: [
@@ -269,7 +269,9 @@ describe('webclient map renderer', () => {
                 { symbol: 'x', desc: longDesc, coords: [0, 0] },
                 { symbol: 'x', desc: 'Backdoor', coords: [0, 0] },
             ],
-        }, 100, 12);
+        }, columns, 12);
+        expect(render(100)).toContain(`${longDesc} (2), Backdoor`);
+        const output = render(58);
         expect(output).toContain(`${longDesc} (2)...`);
         expect(output).not.toContain('Backdoor');
     });
