@@ -3,6 +3,13 @@
 Webclient (`webclient/`) release notes, split out from the engine `CHANGELOG.md`
 2026-09-25. Versioning follows `webclient/package.json`.
 
+## [1.15.0] - 2026-12-17
+
+### Map editor
+
+- Gradient and Gradient Fill offer linear, radial, diamond, reflected, conic and ring patterns. Each button previews the pattern in your chosen colors.
+- A drag guide marks the start and end points. Start anywhere on the canvas to apply just the part of the pattern that crosses the selection.
+
 ## [1.14.5] - 2026-12-17
 
 ### Map editor

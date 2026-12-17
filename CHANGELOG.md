@@ -4,6 +4,12 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.63.0.0] - 2026-12-17
+
+### Webclient
+
+- Webclient 1.15.0 adds six gradient patterns with color previews and a drag guide. Selections mask the pattern wherever the drag starts.
+
 ## [0.62.0.4] - 2026-12-17
 
 ### Webclient
