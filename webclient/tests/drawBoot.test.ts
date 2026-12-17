@@ -403,6 +403,23 @@ describe('draw boot wiring', () => {
         expect(socket.sent.map(frame => JSON.parse(frame)[0])).not.toContain('map_validate_moves');
     });
 
+    it('flattens the full stack from the layer panel and restores it with one undo', async () => {
+        await bootDrawApp();
+        const flatten = () => document.querySelector<HTMLButtonElement>('.flatten-layers-btn')!;
+        const layers = () => document.querySelectorAll('.layer-item');
+        expect(flatten().disabled).toBe(true);
+        for (let i = 0; i < 2; i++) document.querySelector<HTMLElement>('.add-layer-btn')!.click();
+        expect(flatten().disabled).toBe(false);
+        flatten().click();
+        expect(layers()).toHaveLength(1);
+        expect(flatten().disabled).toBe(true);
+        document.getElementById('btn-undo')!.click();
+        expect(layers()).toHaveLength(3);
+        expect(layers()[0].classList.contains('active')).toBe(true);
+        document.getElementById('btn-redo')!.click();
+        expect(layers()).toHaveLength(1);
+    });
+
     it('undoes layer activation and visibility independently', async () => {
         await bootDrawApp();
         const layers = () => document.querySelectorAll<HTMLElement>('.layer-item');

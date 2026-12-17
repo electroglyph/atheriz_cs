@@ -127,6 +127,21 @@ export class LayerManager {
             this.state.addLayer();
         });
         this.container.appendChild(addBtn);
+
+        const flatten = document.createElement('button');
+        flatten.type = 'button';
+        flatten.className = 'flatten-layers-btn';
+        flatten.textContent = 'Flatten all';
+        flatten.title = 'Combine all layers into one layer';
+        flatten.disabled = this.state.layers.length < 2;
+        flatten.addEventListener('click', () => {
+            if (this.state.layers.length < 2) return;
+            if (this.state.layers.some(layer => !layer.visible) &&
+                !confirm('Flatten all layers, including hidden layers? Hidden artwork may become visible.')) return;
+            this.undoStack.push(this.state);
+            this.state.mergeLayers(0, this.state.layers.length - 1, true);
+        });
+        this.container.appendChild(flatten);
     }
 
     private moveLayer(fromIndex: number, toIndex: number) {
@@ -159,75 +174,8 @@ export class LayerManager {
     }
 
     private mergeDown(index: number) {
-        if (index <= 0) return;
+        if (index <= 0 || index >= this.state.layers.length) return;
         this.undoStack.push(this.state);
-
-        const upper = this.state.layers[index];
-        const lower = this.state.layers[index - 1];
-
-        for (let r = 0; r < this.state.height; r++) {
-            for (let c = 0; c < this.state.width; c++) {
-                const src = upper.cells[r][c];
-                const dst = lower.cells[r][c];
-                if (src.char && src.char.trim() !== '') {
-                    dst.char = src.char;
-                    dst.fg = [...src.fg] as [number, number, number];
-                    dst.bold = src.bold;
-                    dst.italic = src.italic;
-                    dst.underline = src.underline;
-                }
-                if (src.bg[0] !== -1) {
-                    dst.bg = [...src.bg] as [number, number, number];
-                }
-            }
-        }
-
-        if (upper.overflowCells && upper.overflowCells.size > 0) {
-            if (!lower.overflowCells) lower.overflowCells = new Map();
-            for (const [key, src] of upper.overflowCells.entries()) {
-                const existing = lower.overflowCells.get(key);
-                if (src.char && src.char.trim() !== '') {
-                    if (existing) {
-                        existing.char = src.char;
-                        existing.fg = [...src.fg] as [number, number, number];
-                        existing.bold = src.bold;
-                        existing.italic = src.italic;
-                        existing.underline = src.underline;
-                        if (src.bg[0] !== -1) existing.bg = [...src.bg] as [number, number, number];
-                    } else {
-                        lower.overflowCells.set(key, {
-                            char: src.char,
-                            fg: [...src.fg] as [number, number, number],
-                            bg: src.bg[0] === -1 ? ([-1, -1, -1] as [number, number, number]) : ([...src.bg] as [number, number, number]),
-                            bold: src.bold,
-                            italic: src.italic,
-                            underline: src.underline,
-                        });
-                    }
-                } else if (src.bg[0] !== -1) {
-                    if (existing) {
-                        existing.bg = [...src.bg] as [number, number, number];
-                    } else {
-                        lower.overflowCells.set(key, {
-                            char: '',
-                            fg: [...src.fg] as [number, number, number],
-                            bg: [...src.bg] as [number, number, number],
-                            bold: src.bold,
-                            italic: src.italic,
-                            underline: src.underline,
-                        });
-                    }
-                }
-            }
-        }
-
-        this.state.layers.splice(index, 1);
-        if (this.state.activeLayerIndex === index) {
-            this.state.activeLayerIndex = index - 1;
-        } else if (this.state.activeLayerIndex > index) {
-            this.state.activeLayerIndex--;
-        }
-
-        this.state.notify();
+        this.state.mergeLayers(index - 1, index);
     }
 }

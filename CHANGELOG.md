@@ -4,6 +4,12 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.63.0.4] - 2026-12-17
+
+### Webclient
+
+- Webclient 1.15.4 adds Flatten all to the map editor and preserves overlays when merging layers.
+
 ## [0.63.0.3] - 2026-12-17
 
 ### Webclient

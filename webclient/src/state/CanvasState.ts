@@ -13,6 +13,19 @@ export function cloneCell(cell: Cell): Cell {
     };
 }
 
+// Glyph, background and overlay each come from the highest layer supplying them.
+function mergeCell(lower: Cell, upper: Cell): void {
+    if (upper.char.trim()) {
+        lower.char = upper.char;
+        lower.fg = [...upper.fg];
+        lower.bold = upper.bold;
+        lower.italic = upper.italic;
+        lower.underline = upper.underline;
+    }
+    if (upper.bg[0] !== -1) lower.bg = [...upper.bg];
+    if (upper.overlay) lower.overlay = { char: upper.overlay.char, fg: [...upper.overlay.fg] };
+}
+
 export class CanvasState {
     width: number;
     height: number;
@@ -223,6 +236,31 @@ export class CanvasState {
             overflowCells: new Map()
         });
         this.activeLayerIndex = this.layers.length - 1;
+        this.notify();
+    }
+
+    public mergeLayers(first: number, last: number, reveal = false): void {
+        if (first < 0 || first >= last || last >= this.layers.length) return;
+        const lower = this.layers[first];
+        for (let i = first + 1; i <= last; i++) {
+            const upper = this.layers[i];
+            for (let row = 0; row < this.height; row++) {
+                for (let col = 0; col < this.width; col++) {
+                    mergeCell(lower.cells[row][col], upper.cells[row][col]);
+                }
+            }
+            for (const [key, cell] of upper.overflowCells ?? []) {
+                lower.overflowCells ??= new Map();
+                const existing = lower.overflowCells.get(key);
+                if (existing) mergeCell(existing, cell);
+                else lower.overflowCells.set(key, cloneCell(cell));
+            }
+            if (!upper.artworkOnly) delete lower.artworkOnly;
+        }
+        if (reveal) lower.visible = true;
+        this.layers.splice(first + 1, last - first);
+        if (this.activeLayerIndex > last) this.activeLayerIndex -= last - first;
+        else if (this.activeLayerIndex >= first) this.activeLayerIndex = first;
         this.notify();
     }
 

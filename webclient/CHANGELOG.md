@@ -3,6 +3,13 @@
 Webclient (`webclient/`) release notes, split out from the engine `CHANGELOG.md`
 2026-09-25. Versioning follows `webclient/package.json`.
 
+## [1.15.4] - 2026-12-17
+
+### Map editor
+
+- Flatten all combines the layer stack in one undoable step and asks before including hidden layers.
+- Merge Down now preserves overlay glyphs and their colors, including outside the canvas.
+
 ## [1.15.3] - 2026-12-17
 
 ### Map editor

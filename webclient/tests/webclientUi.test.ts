@@ -143,6 +143,71 @@ describe('layer manager preserves overflow cells on merge', () => {
     });
     afterEach(() => document.body.innerHTML = '');
 
+    it('flattens glyph styles, background colors and overlays in display order', () => {
+        const state = new CanvasState(3, 2);
+        state.setServerBounds({ col: 0, row: 0, w: 1, h: 1 });
+        state.setCell(0, 0, { char: 'A', fg: [1, 2, 3], bg: [10, 20, 30], bold: true });
+        state.addLayer();
+        state.setCell(0, 0, { char: 'B', fg: [70, 80, 90], bg: [-1, -1, -1], underline: true, italic: true,
+            overlay: { char: 'x', fg: [10, 10, 10] } });
+        state.setCell(2, 1, { char: 'S', fg: [5, 6, 7], bg: [-1, -1, -1] });
+        state.addPasteLayer();
+        state.setCell(0, 0, { char: '', fg: [0, 0, 0], bg: [-1, -1, -1], overlay: { char: '+', fg: [1, 50, 99] } });
+        const before = state.clone();
+        const undo = new UndoStack();
+        undo.setCurrentState(state);
+        new LayerManager('layer-test', state, undo);
+        document.querySelector('.flatten-layers-btn').click();
+        expect(state.layers).toHaveLength(1);
+        expect(state.getActiveLayer().artworkOnly).toBeFalsy();
+        expect(state.serverBounds).toEqual(before.serverBounds);
+        for (let row = 0; row < state.height; row++) {
+            for (let col = 0; col < state.width; col++) {
+                expect(state.getCompositeCell(col, row)).toEqual(before.getCompositeCell(col, row));
+            }
+        }
+        expect(undo.undo().layers).toEqual(before.layers);
+        expect(undo.redo().layers).toEqual(state.layers);
+    });
+
+    it.each(['.flatten-layers-btn', 'button[title="Merge Down"]'])('preserves overlay-only tiles in storage and overflow via %s', selector => {
+        const state = new CanvasState(2, 2, false);
+        const overlay = { char: '*', fg: [220, 110, 30] };
+        for (const col of [-1, 0]) state.setCell(col, 0, { char: 'X', fg: [3, 4, 5], bg: [-1, -1, -1] });
+        state.addLayer();
+        for (const col of [-1, 0]) state.setCell(col, 0, { char: '', fg: [0, 0, 0], bg: [-1, -1, -1], overlay });
+        new LayerManager('layer-test', state, new UndoStack());
+        document.querySelector(selector).click();
+        for (const col of [-1, 0]) {
+            expect(state.getCell(col, 0)).toMatchObject({ char: 'X', bg: [-1, -1, -1], overlay });
+        }
+    });
+
+    it('leaves hidden layers intact on cancel and restores their visibility on undo', () => {
+        const state = new CanvasState(2, 2);
+        state.layers[0].visible = false;
+        state.addLayer();
+        state.setCell(1, 0, { char: 'H', fg: [1, 2, 3], bg: [-1, -1, -1] });
+        state.layers[1].visible = false;
+        const before = state.clone();
+        const undo = new UndoStack();
+        undo.setCurrentState(state);
+        new LayerManager('layer-test', state, undo);
+        const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+        try {
+            document.querySelector('.flatten-layers-btn').click();
+            expect(state.layers).toEqual(before.layers);
+            expect(undo.canUndo()).toBe(false);
+            document.querySelector('.flatten-layers-btn').click();
+            expect(state.getCompositeCell(1, 0).char).toBe('H');
+            const restored = undo.undo();
+            expect(restored.layers).toEqual(before.layers);
+            expect(restored.activeLayerIndex).toBe(before.activeLayerIndex);
+        } finally {
+            confirm.mockRestore();
+        }
+    });
+
     it('merges overflow cells from upper to lower', () => {
         const state = new CanvasState(2, 2);
         state.addLayer();

@@ -1103,6 +1103,17 @@ body.tool-eyedropper-active #main-canvas {
   margin-top: 4px;
 }
 
+.flatten-layers-btn {
+  justify-content: center;
+  padding: 5px 6px;
+}
+
+.flatten-layers-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+  background: #333;
+}
+
 .add-layer-btn:hover {
   background-color: #444;
   border-color: #888;
