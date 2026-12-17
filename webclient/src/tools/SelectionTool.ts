@@ -21,13 +21,7 @@ const LIGHT_ROUNDED_CHARS = new Set([...LIGHT_CHARS, ...ROUNDED_CHARS]);
 
 export class SelectionTool implements Tool, SelectionSync {
     private selectedCells: Set<string> = new Set();
-    private clipboard: {
-        cells: { col: number; row: number; cell: Cell }[];
-        minCol: number;
-        minRow: number;
-        maxCol: number;
-        maxRow: number;
-    } | null = null;
+    private clipboard: { col: number; row: number; cell: Cell }[] = [];
     private anchor: Point | null = null;
     private lassoPath: Point[] = [];
     private lastRenderer: GridRenderer | null = null;
@@ -522,81 +516,38 @@ export class SelectionTool implements Tool, SelectionSync {
         return true;
     }
 
-    private copySelected(_ctx: ToolContext): boolean {
-        if (this.selectedCells.size === 0) return false;
-
-        let minCol = Infinity, minRow = Infinity;
-        let maxCol = -Infinity, maxRow = -Infinity;
-        for (const k of this.selectedCells) {
-            const parsed = parseCellKey(k);
-            if (!parsed) continue;
-            const col = parsed.col;
-            const row = parsed.row;
-            if (col < minCol) minCol = col;
-            if (col > maxCol) maxCol = col;
-            if (row < minRow) minRow = row;
-            if (row > maxRow) maxRow = row;
+    private copySelected(ctx: ToolContext): boolean {
+        const cells = [];
+        for (const cellKey of this.selectedCells) {
+            const point = parseCellKey(cellKey);
+            if (!point) continue;
+            const cell = ctx.state.getCell(point.col, point.row);
+            if (cell) cells.push({ ...point, cell: cloneCell(cell) });
         }
-
-        const cells: { col: number; row: number; cell: Cell }[] = [];
-        for (const k of this.selectedCells) {
-            const parsed = parseCellKey(k);
-            if (!parsed) continue;
-            const col = parsed.col;
-            const row = parsed.row;
-            const composite = _ctx.state.getCell(col, row);
-            if (composite) {
-                cells.push({
-                    col,
-                    row,
-                    cell: cloneCell(composite)
-                });
-            }
-        }
-
-        this.clipboard = { cells, minCol, minRow, maxCol, maxRow };
+        if (!cells.length) return false;
+        this.clipboard = cells;
         return true;
     }
 
     private pasteClipboard(ctx: ToolContext): boolean {
-        if (!this.clipboard) return false;
-        this.lastRenderer = ctx.renderer;
-        // Grow the viewport past the violet line instead of clipping the
-        // paste; only 2048-capped cells are still dropped. The helper
-        // pushes undo when the grid grows, so skip the usual push then.
-        const cap = ensureToolCapacity(ctx, this.clipboard.cells.map((item) => ({ col: item.col, row: item.row })));
+        if (!this.clipboard.length) return false;
+        const cap = ensureToolCapacity(ctx, this.clipboard);
+        if (!cap.points.length) return false;
         if (!cap.pushed) ctx.undoStack.push(ctx.state);
 
-        // Reuse the top layer when it is already a paste target instead of
-        // stacking a new 'Pasted' layer per paste.
-        const layers = ctx.state.layers;
-        const top = layers[layers.length - 1];
-        if (!top || top.name !== 'Pasted') {
-            ctx.state.addLayer('Pasted');
-        } else {
-            ctx.state.activeLayerIndex = layers.length - 1;
-        }
-        const layer = ctx.state.getActiveLayer();
-
+        ctx.renderer.clearPreview();
+        ctx.state.addLayer('Pasted');
         const pasted = new Set<string>();
-        // Paint in the post-growth frame (see BrushTool.onMouseDown).
-        const sh = cap.shift;
-        for (const item of this.clipboard.cells) {
-            const col = item.col + sh.col;
-            const row = item.row + sh.row;
-            if (!cap.dropped.has(key(col, row))) {
-                layer.cells[row][col] = cloneCell(item.cell);
-                pasted.add(key(col, row));
-            }
+        for (const item of this.clipboard) {
+            const col = item.col + cap.shift.col;
+            const row = item.row + cap.shift.row;
+            const cellKey = key(col, row);
+            if (cap.dropped.has(cellKey)) continue;
+            ctx.state.setCell(col, row, item.cell, false);
+            pasted.add(cellKey);
         }
-
-        // Keep absolute coords, but select the pasted content afterwards so
-        // a follow-up move/delete acts on it instead of stale cells.
-        if (pasted.size > 0) {
-            this.setSelection(pasted);
-        } else {
-            this.clearSelection(ctx);
-        }
+        this.lastRenderer = ctx.renderer;
+        this.setSelection(pasted);
         ctx.state.notify();
         return true;
     }

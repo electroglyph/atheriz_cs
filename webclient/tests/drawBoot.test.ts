@@ -359,6 +359,23 @@ describe('draw boot wiring', () => {
         expect(roomSelected()).toBe(false);
     });
 
+    it('adds a new active layer for each keyboard paste after switching to Move', async () => {
+        await bootDrawApp();
+        drawGesture('brush', 0, 0);
+        drawGesture('select', 0, 0, 1, 0);
+        document.getElementById('tool-move')!.click();
+        const shortcut = (key: string) => window.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: true }));
+        const layers = () => document.querySelectorAll('.layer-item');
+        const originalCount = layers().length;
+        shortcut('c');
+        shortcut('v');
+        shortcut('v');
+        expect(layers()).toHaveLength(originalCount + 2);
+        expect(layers()[0].classList.contains('active')).toBe(true);
+        document.getElementById('btn-undo')!.click();
+        expect(layers()).toHaveLength(originalCount + 1);
+    });
+
     it('undoes layer activation and visibility independently', async () => {
         await bootDrawApp();
         const layers = () => document.querySelectorAll<HTMLElement>('.layer-item');

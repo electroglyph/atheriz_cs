@@ -316,7 +316,7 @@ describe('T5 selection gesture and clipboard fixes', () => {
     tool.destroy();
   });
 
-  it('paste reuses the Pasted layer and selects the pasted content', () => {
+  it('each paste selects a fresh layer and preserves edits on earlier copies', () => {
     const state = new CanvasState(5, 5);
     state.setCell(0, 0, { char: 'P', fg: [255, 255, 255], bg: [0, 0, 0] });
     const ctx = makeCtx(state, { selectMode: 'single' });
@@ -325,11 +325,13 @@ describe('T5 selection gesture and clipboard fixes', () => {
     expect(tool.onKeyDown(ctx, 'ctrl+c')).toBe(true);
     expect(tool.onKeyDown(ctx, 'ctrl+v')).toBe(true);
     expect(state.layers.length).toBe(2);
-    expect(state.layers[1].name).toBe('Pasted');
+    const first = state.getActiveLayer();
+    state.setCell(0, 0, { ...first.cells[0][0], char: 'Q' });
     expect(tool.onKeyDown(ctx, 'ctrl+v')).toBe(true);
-    // No layer spam: the second paste reuses the top Pasted layer.
-    expect(state.layers.length).toBe(2);
-    // Pasted content stays selected instead of cleared.
+    expect(state.layers).toHaveLength(3);
+    expect(state.getActiveLayer()).toBe(state.layers[2]);
+    expect(state.getCell(0, 0)?.char).toBe('P');
+    expect(first.cells[0][0].char).toBe('Q');
     expect(tool.hasSelection).toBe(true);
     expect(ctx.renderer.getSelectedCells().has('0,0')).toBe(true);
     tool.destroy();

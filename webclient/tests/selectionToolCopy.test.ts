@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import { SelectionTool } from '../src/tools/SelectionTool';
 import { CanvasState } from '../src/state/CanvasState';
 import { UndoStack } from '../src/state/UndoStack';
 import { ToolContext } from '../src/tools/Tool';
-import { AppState } from '../src/types';
+import { CanvasController } from '../src/canvas/CanvasController';
+import { ToolManager } from '../src/tools/ToolManager';
+import { MoveTool } from '../src/tools/MoveTool';
+import { GradientTool } from '../src/tools/GradientTool';
+import { AppState, Cell } from '../src/types';
 import { GridRenderer } from '../src/canvas/GridRenderer';
 
 function makeAppState(): AppState {
@@ -74,5 +78,101 @@ describe('SelectionTool copy reads the active layer only', () => {
 
     // The pasted content must be the active layer's 'X', not the upper 'Z'.
     expect(ctx.state.getCompositeCell(1, 1)!.char).toBe('X');
+  });
+});
+
+describe('tile clipboard shortcuts', () => {
+  const selection = new Set(['0,0', '2,0']);
+  const tile: Cell = {
+    char: '╬', fg: [14, 23, 50], bg: [200, 184, 133], bold: true, underline: true, italic: true,
+    overlay: { char: '+', fg: [190, 12, 27] },
+  };
+  let controller: CanvasController;
+  let select: SelectionTool;
+
+  function setup() {
+    const state = new CanvasState(3, 1);
+    state.setCell(0, 0, tile);
+    state.setCell(1, 0, tile);
+    state.setCell(2, 0, { char: ' ', fg: [1, 2, 3], bg: [-1, -1, -1] });
+    const ctx = makeCtx(state);
+    select = new SelectionTool();
+    ctx.undoStack = new UndoStack(select);
+    ctx.undoStack.setCurrentState(state);
+    const tools = new ToolManager(ctx);
+    tools.addTool('select', select);
+    tools.addTool('move', new MoveTool());
+    tools.addTool('gradient', new GradientTool());
+    controller = new CanvasController(document.createElement('canvas'),
+      { width: 10, height: 10, font: '10px monospace', advance: 10 }, tools);
+    tools.onMouseDown({ x: 0, y: 0 });
+    tools.updateModifiers(false, false, true);
+    tools.onMouseDown({ x: 2, y: 0 });
+    return ctx;
+  }
+
+  function shortcut(key: string, target: EventTarget = window) {
+    const event = new KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true, cancelable: true });
+    target.dispatchEvent(event);
+    return event.defaultPrevented;
+  }
+
+  afterEach(() => {
+    controller.destroy();
+    select.destroy();
+    document.body.replaceChildren();
+  });
+
+  it('copies a sparse selection in Move and pastes its original attributes in Gradient', () => {
+    const ctx = setup();
+    ctx.appState.activeToolId = 'move';
+    expect(shortcut('c')).toBe(true);
+    const source = ctx.state.getCell(0, 0)!;
+    source.char = 'x';
+    source.fg[1] = 0;
+    source.bg[2] = 0;
+    source.overlay!.fg[0] = 0;
+    select.clearSelection(ctx);
+    ctx.appState.activeToolId = 'gradient';
+    expect(shortcut('v')).toBe(true);
+    expect(ctx.state.getCell(0, 0)).toEqual(tile);
+    expect(ctx.state.getCell(1, 0)?.char).toBe('');
+    expect(ctx.state.getCell(2, 0)).toEqual(ctx.state.layers[0].cells[0][2]);
+    expect(ctx.renderer.getSelectedCells()).toEqual(selection);
+  });
+
+  it('undo and redo remove and restore just the latest pasted layer', () => {
+    const ctx = setup();
+    shortcut('c');
+    shortcut('v');
+    const first = ctx.state.getActiveLayer().id;
+    shortcut('v');
+    const second = ctx.state.getActiveLayer().id;
+    expect(ctx.undoStack.undo()?.getActiveLayer().id).toBe(first);
+    const restored = ctx.undoStack.redo()!;
+    expect(restored.getActiveLayer().id).toBe(second);
+    expect(restored.getCell(0, 0)).toEqual(tile);
+    expect(ctx.undoStack.depth).toBe(2);
+  });
+
+  it('keeps native clipboard shortcuts available when editing text or without tile data', () => {
+    const ctx = setup();
+    const input = document.createElement('textarea');
+    document.body.append(input);
+    expect(shortcut('c', input)).toBe(false);
+    expect(shortcut('v')).toBe(false);
+    select.clearSelection(ctx);
+    expect(shortcut('c')).toBe(false);
+    expect(ctx.state.layers).toHaveLength(1);
+  });
+
+  it('handles clipboard shortcuts while a tool mode dropdown has focus', () => {
+    const ctx = setup();
+    const mode = document.createElement('select');
+    document.body.append(mode);
+    mode.focus();
+    expect(shortcut('c', mode)).toBe(true);
+    expect(shortcut('v', mode)).toBe(true);
+    expect(ctx.state.layers).toHaveLength(2);
   });
 });

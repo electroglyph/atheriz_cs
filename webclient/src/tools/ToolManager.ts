@@ -71,7 +71,8 @@ export class ToolManager {
     }
 
     public onKeyDown(key: string): boolean {
-        const tool = this.getActiveTool();
+        // The selection and its clipboard survive tool changes.
+        const tool = key === 'ctrl+c' || key === 'ctrl+v' ? this.tools.select : this.getActiveTool();
         if (tool?.onKeyDown) {
             return tool.onKeyDown(this.context, key);
         }

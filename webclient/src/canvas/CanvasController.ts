@@ -159,9 +159,9 @@ export class CanvasController {
     }
 
     private onKeyDown(e: KeyboardEvent) {
-        if (e.target instanceof HTMLInputElement || 
-            e.target instanceof HTMLSelectElement || 
-            e.target instanceof HTMLTextAreaElement) return;
+        if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement ||
+            (e.target instanceof HTMLElement && e.target.isContentEditable)) return;
+        if (e.target instanceof HTMLSelectElement && !(e.ctrlKey && /^[cv]$/i.test(e.key))) return;
 
         let keyToPass: string | null = null;
         

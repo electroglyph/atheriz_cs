@@ -3,6 +3,12 @@
 Webclient (`webclient/`) release notes, split out from the engine `CHANGELOG.md`
 2026-09-25. Versioning follows `webclient/package.json`.
 
+## [1.15.3] - 2026-12-17
+
+### Map editor
+
+- Ctrl+C copies selected tiles from the active layer across tool changes, including colors, text styles and overlays. Each Ctrl+V creates a new active layer and selects the pasted tiles.
+
 ## [1.15.2] - 2026-12-17
 
 ### Map editor
