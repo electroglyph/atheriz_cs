@@ -20,9 +20,11 @@ Install Git and use `npm ci` to set up the webclient. Installation and the webcl
 
 To test a local overlay commit before pushing, set `XTERM_OVERLAY_SOURCE` to the absolute path of your xterm.js checkout for the install, build and test commands. The sync script reads the committed `overlay` branch. Unset the variable to resume tracking GitHub.
 
-## Chafa
+## Image and font art renderers
 
 The image and text tools use the prebuilt npm archive in `vendor/`. It was packed from the `chafa-wasm` update branch with Chafa 1.18.3. To update it, build WebAssembly and the TypeScript declarations in `chafa-wasm`, run `npm pack`, and install the new archive from `vendor/` to refresh the dependency and lockfile.
+
+AniTerm CPU is available for both tools. The module worker, SIMD and scalar WebAssembly builds, MIT license and GlyphNet v3.2 model live in `public/assets/aniterm-v32-1/`. To update them, copy the worker and both variants of `aniterm.js` and `aniterm_bg.wasm` from the aniterm-cpu web build. Copy `aniterm_v32.safetensors` as `aniterm_v32.bin` for static file serving. The browser loads these assets only when converting with AniTerm.
 
 ## Changelog
 

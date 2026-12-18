@@ -225,3 +225,22 @@ describe('GridRenderer drawable view', () => {
         expect(renderer.ensureViewForViewport(0, 0, 10, 10)).toBe(false);
     });
 });
+
+it.each([1, 2])('single-tile previews leave the 50×50 map bitmap untouched at %dx scale', scale => {
+    const map = makeProbedCanvas();
+    const cursor = makeProbedCanvas();
+    const renderer = new GridRenderer(map.canvas, new CanvasState(50, 50), METRICS, scale);
+    renderer.setViewOrigin(STATE_ORIGIN_MARGIN, STATE_ORIGIN_MARGIN);
+    renderer.setCursorCanvas(cursor.canvas);
+    const fills = map.record.fills.length;
+    const cell = { char: 'X', fg: [255, 255, 255], bg: [0, 0, 0] };
+    for (let col = -1; col < 50; col++) {
+        renderer.setPreview([{ col, row: 5, cell, brushCursor: col % 2 === 0 }]);
+        expect(cursor.canvas.hidden).toBe(false);
+        expect(cursor.record.text.at(-1).args[1]).toBe((STATE_ORIGIN_MARGIN + col + 0.5) * METRICS.width);
+        expect(cursor.canvas.width).toBeLessThanOrEqual(3 * METRICS.width * scale);
+    }
+    renderer.clearPreview();
+    expect(cursor.canvas.hidden).toBe(true);
+    expect(map.record.fills).toHaveLength(fills);
+});

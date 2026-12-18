@@ -3,6 +3,14 @@
 Webclient (`webclient/`) release notes, split out from the engine `CHANGELOG.md`
 2026-09-25. Versioning follows `webclient/package.json`.
 
+## [1.16.0] - 2026-12-18
+
+### Map editor
+
+- Moving a single-tile preview now redraws a small cursor canvas, avoiding updates to the full map bitmap.
+- Image import and font art can now use AniTerm CPU with the full glyph set or blocks only.
+- Confirming font art immediately after typing now waits for the preview to finish drawing.
+
 ## [1.15.5] - 2026-12-17
 
 ### Map editor

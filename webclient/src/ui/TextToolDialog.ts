@@ -1,3 +1,4 @@
+import { addArtRenderer } from './artRenderer';
 import { CanvasState } from '../state/CanvasState';
 import { UndoStack } from '../state/UndoStack';
 import { AppState, ViewportGrowth } from '../types';
@@ -81,6 +82,7 @@ export class TextToolDialog {
 
         this.userConfig = { ...DEFAULT_CHAFA_OPTIONS, symbols: 'block' };
         this.buildOptionsUI();
+        addArtRenderer(this.chafaOptionsContainer, this.userConfig);
         this.bindEvents();
     }
 
@@ -103,13 +105,19 @@ export class TextToolDialog {
             this.btnConfirm.disabled = true;
             this.btnConfirm.innerText = 'Converting...';
             const drawOverlay = this.appState.drawOverlay;
+            const config = { ...this.userConfig };
 
-            
             try {
+                if (this.previewTimer !== null) {
+                    clearTimeout(this.previewTimer);
+                    this.previewTimer = null;
+                    this.pendingPreview = this.updatePreview();
+                }
+                if (this.pendingPreview) await this.pendingPreview;
                 const result = await renderTextToAnsiLayer(
                     text,
                     { cols: targetCols, rows: targetRows },
-                    this.userConfig,
+                    config,
                     this.previewCanvas,
                     this.getCellMetrics(),
                 );
@@ -135,7 +143,7 @@ export class TextToolDialog {
                 this.close();
             } catch (e) {
                 console.error("Text conversion failed:", e);
-                alert("Conversion failed. Check console.");
+                alert(config.aniTerm && e instanceof Error ? e.message : "Conversion failed. Check console.");
             } finally {
                 this.btnConfirm.disabled = false;
                 this.btnConfirm.innerText = 'Convert to ANSI Layer';
@@ -157,13 +165,14 @@ export class TextToolDialog {
         this.alignSelect.addEventListener('change', () => this.schedulePreview());
     }
 
+    private pendingPreview?: Promise<void>;
     private previewTimer: ReturnType<typeof setTimeout> | null = null;
 
     private schedulePreview() {
         if (this.previewTimer !== null) clearTimeout(this.previewTimer);
         this.previewTimer = setTimeout(() => {
             this.previewTimer = null;
-            this.updatePreview();
+            this.pendingPreview = this.updatePreview();
         }, 80);
     }
 

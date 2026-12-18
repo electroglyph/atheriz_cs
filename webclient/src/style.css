@@ -460,6 +460,7 @@ button:focus-visible, summary:focus-visible { outline: 2px solid #a8d6e6; outlin
  * `local` keeps the pattern glued to the scrolled content so it stays
  * aligned with the canvas grid. */
 #canvas-container {
+  position: relative;
   flex: 1;
   background-color: #000;
   background-image:
@@ -1019,6 +1020,15 @@ canvas {
 .layer-item .icon-btn.delete-btn:disabled {
   color: #555;
   cursor: default;
+}
+
+#cursor-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  box-shadow: none;
+  will-change: transform;
 }
 
 #main-canvas {

@@ -190,3 +190,24 @@ describe('text confirm applies to the live canvas, never a replaced one', () => 
     expect(walls.layers).toHaveLength(1);
   });
 });
+
+it.each(['full', 'blocks', 'chafa'])('immediate font art confirmation renders the latest preview with %s', async tier => {
+  const dom = buildDialogDom();
+  const state = new CanvasState(60, 20);
+  new TextToolDialog(makeAppState(), () => state, () => {}, () => CELL, new UndoStack());
+  const options = dom['text-chafa-options-container'];
+  const renderer = options.previousElementSibling!.querySelector('select')!;
+  renderer.value = tier;
+  renderer.dispatchEvent(new Event('change'));
+  expect(options.style.display === 'none').toBe(tier !== 'chafa');
+  const input = dom['text-tool-input'] as HTMLTextAreaElement;
+  input.value = 'New';
+  input.dispatchEvent(new Event('input'));
+  const preview = dom['text-tool-preview'] as HTMLCanvasElement;
+  const draw = vi.spyOn(preview.getContext('2d')!, 'fillText');
+  renderMock.mockResolvedValue(null);
+  dom['btn-text-confirm'].click();
+  await vi.waitFor(() => expect(renderMock).toHaveBeenCalledOnce());
+  expect(draw).toHaveBeenCalledBefore(renderMock);
+  expect(renderMock.mock.calls[0][2].aniTerm).toBe(tier === 'chafa' ? undefined : tier);
+});

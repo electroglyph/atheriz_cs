@@ -1,3 +1,4 @@
+import { renderAniTerm } from './aniTerm';
 import Chafa from 'chafa-wasm';
 import { ChafaConfig } from './chafaDefaults';
 
@@ -19,6 +20,7 @@ export async function convertImageToAnsi(
     pixelsWidth?: number,
     pixelsHeight?: number
 ): Promise<string> {
+    if (options.aniTerm) return renderAniTerm(buffer, width, height || options.height, options.aniTerm);
     // Note: Chafa-wasm's default export resolves to the emscripten module wrapper.
     // It MUST be called with no options. chafa-wasm@0.3.3 ignores a passed
     // locateFile's return value — its factory resolves the wasm URL as

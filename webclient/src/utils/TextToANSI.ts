@@ -64,7 +64,7 @@ export interface TextRenderResult {
  * 2. Crops the source canvas to eliminate arbitrary whitespace.
  * 3. Renders the crop at the requested character size (scaling down only,
  *    preserving aspect, when it would exceed the target).
- * 4. Passes standard PNG data to Chafa for WASM-based color quantization.
+ * 4. Passes standard PNG data to the selected renderer for WASM-based color quantization.
  * 5. Returns the converted cells WITHOUT touching any CanvasState, so the
  *    caller can apply them to the live canvas even if it was replaced while
  *    the async conversion was in flight.

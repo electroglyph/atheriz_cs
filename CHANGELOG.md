@@ -4,6 +4,14 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.64.0.0] - 2026-12-18
+
+### Webclient
+
+- The map editor draws single-tile cursor previews separately to reduce pointer lag.
+- Webclient 1.16.0 bundles AniTerm CPU alongside Chafa for image imports and font art.
+- Font art now finishes drawing pending text edits before conversion.
+
 ## [0.63.0.5] - 2026-12-17
 
 ### Webclient

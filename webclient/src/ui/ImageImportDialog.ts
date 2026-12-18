@@ -1,3 +1,4 @@
+import { addArtRenderer } from './artRenderer';
 import { ChafaConfig, DEFAULT_CHAFA_OPTIONS } from '../utils/chafaDefaults';
 import { closeOtherModals } from './modalHelper';
 import { parseCanvasDim, CANVAS_DIM_MAX } from './NewCanvasDialog';
@@ -41,6 +42,7 @@ export class ImageImportDialog {
         this.errorEl = document.getElementById('import-error');
 
         this.buildOptionsUI();
+        addArtRenderer(this.optionsContainer, this.userConfig);
         this.bindEvents();
     }
 
@@ -254,7 +256,7 @@ export class ImageImportDialog {
                 return;
             }
 
-            this.onConfirmCallback(this.currentBuffer, w, h, this.userConfig);
+            this.onConfirmCallback(this.currentBuffer, w, h, { ...this.userConfig });
             this.modal.classList.add('hidden');
             this.currentBuffer = null;
         });

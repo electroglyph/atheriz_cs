@@ -1,4 +1,5 @@
 export interface ChafaConfig {
+  aniTerm?: "full" | "blocks";
   format: string | number;
   height: number;
   colors: string | number;

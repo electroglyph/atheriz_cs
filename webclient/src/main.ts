@@ -154,6 +154,11 @@ async function initApp() {
     }
     let metrics = measureCellMetrics(appState.fontFamily, currentFontSize);
     const renderer = new GridRenderer(canvasEl, canvasState, metrics);
+    const cursorCanvas = document.createElement("canvas");
+    cursorCanvas.id = "cursor-canvas";
+    cursorCanvas.setAttribute("aria-hidden", "true");
+    renderer.setCursorCanvas(cursorCanvas);
+    canvasEl.after(cursorCanvas);
 
     // Keep the scroller's fallback grid aligned with the canvas cells.
     // The tile is hard-edged SVG baked at the live cell size (never a
@@ -1366,6 +1371,7 @@ async function initApp() {
             clearRoomEditHistory();
         } catch (e) {
             console.error("Failed to load image:", e);
+            if (config.aniTerm) alert(e instanceof Error ? e.message : String(e));
         }
     });
 
