@@ -1,5 +1,6 @@
 import { Terminal } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
+import type { Cell } from '../types';
 import { CanvasState } from '../state/CanvasState';
 import { buildCompositeAnsiPreview } from '../export/AnsiPreview';
 import { measureCellMetrics, CellMetrics } from '../utils/fontMetrics';
@@ -29,6 +30,41 @@ export function pickPreviewFontSize(
         if (firstFit === -1) firstFit = fs;
     }
     return firstFit === -1 ? PREVIEW_MIN_FONT_SIZE : firstFit;
+}
+
+// Geometric shapes and legacy symbols can occur between mosaic blocks
+// in the same image. Keep their backgrounds on the same pixel grid.
+function isTile(text: string): boolean {
+    const code = text.codePointAt(0);
+    return code !== undefined && (isMosaic(text) || (code >= 0x25a0 && code <= 0x25ff)
+        || (code >= 0x1fb00 && code <= 0x1fbff) || (code >= 0x1cc00 && code <= 0x1cebf));
+}
+
+// Use one set of device-pixel edges for foreground and background. A terminal span
+// can round a fractional column differently from a canvas rectangle.
+export function drawPreviewTile(ctx: CanvasRenderingContext2D, cell: Cell, col: number, row: number,
+    cols: number, rows: number, font: string): void {
+    const x = Math.round(col * ctx.canvas.width / cols);
+    const y = Math.round(row * ctx.canvas.height / rows);
+    const w = Math.round((col + 1) * ctx.canvas.width / cols) - x;
+    const h = Math.round((row + 1) * ctx.canvas.height / rows) - y;
+    ctx.fillStyle = cell.bg[0] < 0 ? '#000' : `rgb(${cell.bg.join(',')})`;
+    ctx.fillRect(x, y, w, h);
+    for (const layer of [cell, cell.overlay]) {
+        if (!layer?.char) continue;
+        ctx.fillStyle = `rgb(${layer.fg.join(',')})`;
+        if (isMosaic(layer.char)) {
+            drawMosaic(ctx, layer.char, x, y, w, h);
+        } else {
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(x, y, w, h);
+            ctx.clip();
+            ctx.font = `${cell.italic ? 'italic ' : ''}${cell.bold ? 'bold ' : ''}${font}`;
+            ctx.fillText(layer.char, x + w / 2, y + h / 2, w);
+            ctx.restore();
+        }
+    }
 }
 
 export class PreviewWindow {
@@ -292,29 +328,19 @@ export class PreviewWindow {
             return;
         }
         const scale = window.devicePixelRatio || 1;
-        const w = rect.width / grid.w;
-        const h = rect.height / grid.h;
+        const font = `${fontSize * scale}px ${fontFamily}`;
         const ansi = buildCompositeAnsiPreview(state, false, (cell, col, row) => {
-            if (!isMosaic(cell.char) && !isMosaic(cell.overlay?.char ?? '')) return false;
+            if (!isTile(cell.char) && !isTile(cell.overlay?.char ?? '')) return false;
             if (!tiles.parentNode) {
                 tiles.width = Math.round(rect.width * scale);
                 tiles.height = Math.round(rect.height * scale);
                 tiles.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2';
                 tiles.setAttribute('aria-hidden', 'true');
                 screen.appendChild(tiles);
-                ctx.scale(scale, scale);
                 ctx.textAlign = 'center';
                 ctx.textBaseline = 'middle';
             }
-            const x = col * w;
-            const y = row * h;
-            ctx.font = `${cell.italic ? 'italic ' : ''}${cell.bold ? 'bold ' : ''}${fontSize}px ${fontFamily}`;
-            for (const layer of [cell, cell.overlay]) {
-                if (!layer?.char) continue;
-                ctx.fillStyle = `rgb(${layer.fg.join(',')})`;
-                if (isMosaic(layer.char)) drawMosaic(ctx, layer.char, x, y, w, h, scale);
-                else ctx.fillText(layer.char, x + w / 2, y + h / 2, w);
-            }
+            drawPreviewTile(ctx, cell, col, row, grid.w, grid.h, font);
             return true;
         });
         term.write(ansi);

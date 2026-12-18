@@ -53,7 +53,7 @@ export function buildCompositeAnsiPreview(state: CanvasState, portableOverlay = 
 
             const fallback = portableOverlay && !cell.char.trim() ? cell.overlay : undefined;
             const char = painted ? ' ' : fallback?.char ?? (cell.char.trim() ? cell.char : ' ');
-            const bg = cell.bg[0] === -1 ? [0, 0, 0] as Color : cell.bg;
+            const bg = painted || cell.bg[0] === -1 ? [0, 0, 0] as Color : cell.bg;
             const fg = fallback?.fg ?? cell.fg;
 
             const bgChanged = !currentBg ||

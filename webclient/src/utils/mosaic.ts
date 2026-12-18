@@ -46,6 +46,17 @@ for (let i = 0; i < 16; i++) {
     blocks.set(0x1ce90 + i, [[x, y, x + 2, y + 2]]);
 }
 
+blocks.set(0x1fbce, [[0, 0, 16 / 3, 8]]);
+blocks.set(0x1fbcf, [[0, 0, 8 / 3, 8]]);
+for (const [i, size] of [4, 6, 6, 4].entries()) {
+    const left = i < 2 ? 8 - size : 0;
+    const top = left;
+    blocks.set(0x1cea0 + i, [[left, 6, left + size, 8]]);
+    blocks.set(0x1cea4 + i, [[0, top, 2, top + size]]);
+    blocks.set(0x1cea8 + i, [[8 - left - size, 0, 8 - left, 2]]);
+    blocks.set(0x1ceac + i, [[6, 8 - top - size, 8, 8 - top]]);
+}
+
 // Endpoints on a 2×3 grid. The next eleven diagonals mirror these
 // horizontally, and the upper blocks fill the opposite side of each line.
 const diagonals = [

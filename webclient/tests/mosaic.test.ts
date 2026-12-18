@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
+import { drawPreviewTile } from '../src/ui/PreviewWindow';
 import { drawMosaic, isMosaic } from '../src/utils/mosaic';
 import { CanvasState } from '../src/state/CanvasState';
 import { buildCompositeAnsiPreview } from '../src/export/AnsiPreview';
@@ -66,4 +67,24 @@ describe('mosaic tile coverage', () => {
         expect(original).toContain('🬂');
         expect(buildCompositeAnsiPreview(state)).toBe(original);
     });
+});
+
+it('keeps alternating foreground and background sextants seamless on a fractional grid', () => {
+    const ctx = surface(127, 87);
+    const white: [number, number, number] = [255, 255, 255];
+    const black: [number, number, number] = [0, 0, 0];
+    for (let row = 0; row < 3; row++) {
+        for (let col = 0; col < 10; col++) {
+            const cell = col % 2
+                ? { char: '🬂', fg: white, bg: black }
+                : { char: '🬹', fg: black, bg: white };
+            drawPreviewTile(ctx, cell, col, row, 10, 3, '18px monospace');
+        }
+    }
+    const pixels = ctx.getImageData(0, 0, 127, 87).data;
+    expect(coverage(ctx).every(a => a === 255)).toBe(true);
+    for (let y = 0; y < 87; y++) {
+        const line = pixels.slice(y * 127 * 4, (y + 1) * 127 * 4);
+        expect(line.filter((_, i) => i % 4 === 0).every(v => v === (y % 29 < 10 ? 255 : 0))).toBe(true);
+    }
 });

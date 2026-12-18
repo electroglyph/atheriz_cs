@@ -3,6 +3,12 @@
 Webclient (`webclient/`) release notes, split out from the engine `CHANGELOG.md`
 2026-09-25. Versioning follows `webclient/package.json`.
 
+## [1.16.2] - 2026-12-18
+
+### Map editor
+
+- Terminal previews now align mosaic backgrounds and foregrounds at fractional display scales.
+
 ## [1.16.1] - 2026-12-18
 
 ### Map editor
