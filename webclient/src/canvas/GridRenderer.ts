@@ -1,3 +1,4 @@
+import { drawMosaic, isMosaic } from '../utils/mosaic';
 import { CanvasState } from '../state/CanvasState';
 import { CellMetrics } from '../utils/fontMetrics';
 import { parseCellKey } from '../utils/cellKeys';
@@ -493,6 +494,8 @@ export class GridRenderer {
         ctx.fillRect(left * width, top * height, (right - left) * width, (bottom - top) * height);
 
         const bgColors = new Map<string, Path2D>();
+        const scale = this.currentPixelRatio();
+        const mosaics: { text: string; x: number; y: number; color: string }[] = [];
         const chars = new Map<string, {text: string, x: number, y: number}[]>();
         const overlays: { text: string; x: number; y: number; color: Color; opacity: number }[] = [];
         const underlines: {x: number, y: number, w: number, color: string}[] = [];
@@ -510,24 +513,23 @@ export class GridRenderer {
             path.rect(col * width, row * height, width, height);
         };
 
-        const fontKey = (r: number, g: number, b: number, opacity: number, bold: boolean, italic: boolean) => {
-            const colorKey = opacity === 1.0 ? `rgb(${r},${g},${b})` : `rgba(${r},${g},${b},${opacity})`;
-            return `${colorKey}|${bold?'b':''}${italic?'i':''}`;
-        };
-
         const addChar = (col: number, row: number, char: string, r: number, g: number, b: number, opacity: number = 1.0, bold?: boolean, italic?: boolean, underline?: boolean) => {
             if (!char || char === ' ') return;
-            const key = fontKey(r, g, b, opacity, !!bold, !!italic);
-            let list = chars.get(key);
-            if (!list) {
-                list = [];
-                chars.set(key, list);
+            const color = opacity === 1 ? `rgb(${r},${g},${b})` : `rgba(${r},${g},${b},${opacity})`;
+            if (isMosaic(char)) {
+                mosaics.push({ text: char, x: col * width, y: row * height, color });
+            } else {
+                const key = `${color}|${bold ? 'b' : ''}${italic ? 'i' : ''}`;
+                let list = chars.get(key);
+                if (!list) {
+                    list = [];
+                    chars.set(key, list);
+                }
+                list.push({ text: char, x: col * width + width / 2, y: row * height + height / 2 });
             }
-            list.push({ text: char, x: col * width + width / 2, y: row * height + height / 2 });
 
             if (underline) {
-                const colorKey = opacity === 1.0 ? `rgb(${r},${g},${b})` : `rgba(${r},${g},${b},${opacity})`;
-                underlines.push({ x: col * width, y: row * height + height - 2, w: width, color: colorKey });
+                underlines.push({ x: col * width, y: row * height + height - 2, w: width, color });
             }
         };
 
@@ -571,6 +573,13 @@ export class GridRenderer {
         for (const [color, path] of bgColors.entries()) {
             ctx.fillStyle = color;
             ctx.fill(path);
+        }
+
+        // Foreground and background can trade places between adjacent
+        // mosaic tiles. Keep both beneath the same unbroken editor grid.
+        for (const tile of mosaics) {
+            ctx.fillStyle = tile.color;
+            drawMosaic(ctx, tile.text, tile.x, tile.y, width, height, scale);
         }
 
         // Enhance grid lines over everything but text.
@@ -699,7 +708,8 @@ export class GridRenderer {
             ctx.rect(x - width / 2, y - height / 2, width, height);
             ctx.clip();
             ctx.fillStyle = `rgba(${color.join(',')},${opacity})`;
-            ctx.fillText(text, x, y, width);
+            if (isMosaic(text)) drawMosaic(ctx, text, x - width / 2, y - height / 2, width, height, scale);
+            else ctx.fillText(text, x, y, width);
             ctx.restore();
         }
 

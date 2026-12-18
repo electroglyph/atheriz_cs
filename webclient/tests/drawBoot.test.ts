@@ -628,6 +628,18 @@ describe('draw boot wiring', () => {
         expect(restored.serverBounds).toEqual(state.serverBounds);
     });
 
+    it('keeps the visible grid coordinates when zoom changes cell dimensions', async () => {
+        await bootDrawApp();
+        const scroller = document.getElementById('canvas-container')!;
+        const x = scroller.scrollLeft / parseFloat(scroller.style.getPropertyValue('--cell-w'));
+        const y = scroller.scrollTop / parseFloat(scroller.style.getPropertyValue('--cell-h'));
+        const before = scroller.scrollLeft;
+        document.getElementById('btn-zoom-in')!.click();
+        await vi.waitFor(() => expect(scroller.scrollLeft).not.toBe(before));
+        expect(scroller.scrollLeft / parseFloat(scroller.style.getPropertyValue('--cell-w'))).toBeCloseTo(x);
+        expect(scroller.scrollTop / parseFloat(scroller.style.getPropertyValue('--cell-h'))).toBeCloseTo(y);
+    });
+
     it('grows the view past storage and scrolls the grid into view', async () => {
         await bootDrawApp();
         const canvas = document.getElementById('main-canvas') as HTMLCanvasElement;

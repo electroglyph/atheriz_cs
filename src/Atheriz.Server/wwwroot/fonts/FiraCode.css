@@ -4,3 +4,11 @@
 	font-weight: normal;
 	font-style: normal;
 }
+
+/* The editor and saved maps use this family name. */
+@font-face {
+    font-family: 'Fira Code';
+    src: url('Fira_Custom.ttf') format('truetype');
+    font-weight: normal;
+    font-style: normal;
+}

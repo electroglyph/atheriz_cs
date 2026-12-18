@@ -3,6 +3,8 @@ import '@xterm/xterm/css/xterm.css';
 import { CanvasState } from '../state/CanvasState';
 import { buildCompositeAnsiPreview } from '../export/AnsiPreview';
 import { measureCellMetrics, CellMetrics } from '../utils/fontMetrics';
+import { isKreativeSquare } from '../utils/kreativeSquare';
+import { drawMosaic, isMosaic } from '../utils/mosaic';
 import { closeOtherModals } from './modalHelper';
 
 const PREVIEW_MAX_FONT_SIZE = 20;
@@ -261,7 +263,8 @@ export class PreviewWindow {
             cols: grid.w,
             rows: grid.h,
             fontSize,
-            fontFamily: fontFamily,
+            fontFamily,
+            squareCells: isKreativeSquare(fontFamily),
             theme: {
                 background: '#000000',
                 foreground: '#cccccc',
@@ -273,16 +276,48 @@ export class PreviewWindow {
             disableStdin: true,
         });
 
+        this.modal.style.display = 'flex';
         term.open(this.termContainer);
-
-        // Write the composited canvas
-        const ansi = buildCompositeAnsiPreview(state);
-        term.write(ansi);
-
         this.terminal = term;
 
-        // Show the modal
-        this.modal.style.display = 'flex';
+        // The terminal measures text by its advance. Mosaic glyphs from a
+        // fallback font can have a different advance, so paint those tiles
+        // at the terminal's actual cell boundaries.
+        const screen = term.screenElement;
+        const rect = screen?.getBoundingClientRect();
+        const tiles = document.createElement('canvas');
+        const ctx = tiles.getContext('2d');
+        if (!screen || !rect?.width || !rect.height || !ctx) {
+            term.write(buildCompositeAnsiPreview(state));
+            return;
+        }
+        const scale = window.devicePixelRatio || 1;
+        const w = rect.width / grid.w;
+        const h = rect.height / grid.h;
+        const ansi = buildCompositeAnsiPreview(state, false, (cell, col, row) => {
+            if (!isMosaic(cell.char) && !isMosaic(cell.overlay?.char ?? '')) return false;
+            if (!tiles.parentNode) {
+                tiles.width = Math.round(rect.width * scale);
+                tiles.height = Math.round(rect.height * scale);
+                tiles.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2';
+                tiles.setAttribute('aria-hidden', 'true');
+                screen.appendChild(tiles);
+                ctx.scale(scale, scale);
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+            }
+            const x = col * w;
+            const y = row * h;
+            ctx.font = `${cell.italic ? 'italic ' : ''}${cell.bold ? 'bold ' : ''}${fontSize}px ${fontFamily}`;
+            for (const layer of [cell, cell.overlay]) {
+                if (!layer?.char) continue;
+                ctx.fillStyle = `rgb(${layer.fg.join(',')})`;
+                if (isMosaic(layer.char)) drawMosaic(ctx, layer.char, x, y, w, h, scale);
+                else ctx.fillText(layer.char, x + w / 2, y + h / 2, w);
+            }
+            return true;
+        });
+        term.write(ansi);
     }
 
     public close() {

@@ -1,5 +1,5 @@
 import { CanvasState } from '../state/CanvasState';
-import { Color } from '../types';
+import { Cell, Color } from '../types';
 import { positionedOverlay } from '../utils/cellOverlay';
 
 /**
@@ -11,7 +11,8 @@ import { positionedOverlay } from '../utils/cellOverlay';
  * overflowCells are dropped, like the exporter); output ends with a bare
  * reset and NO trailing newline, matching AnsiExporter.
  */
-export function buildCompositeAnsiPreview(state: CanvasState, portableOverlay = false): string {
+export function buildCompositeAnsiPreview(state: CanvasState, portableOverlay = false,
+    drawTile?: (cell: Cell, col: number, row: number) => boolean): string {
     const layers = state.layers;
     if (!layers || layers.length === 0) {
         return '\x1b[0m';
@@ -47,10 +48,11 @@ export function buildCompositeAnsiPreview(state: CanvasState, portableOverlay = 
         for (let c = 0; c < width; c++) {
             const cell = state.getCompositeCell(c + b.col, r + b.row);
             if (!cell) { out += ' '; continue; }
-            if (cell.overlay) overlays.push(positionedOverlay(c, r, cell.overlay));
+            const painted = drawTile?.(cell, c, r);
+            if (!painted && cell.overlay) overlays.push(positionedOverlay(c, r, cell.overlay));
 
             const fallback = portableOverlay && !cell.char.trim() ? cell.overlay : undefined;
-            const char = fallback?.char ?? (cell.char.trim() ? cell.char : ' ');
+            const char = painted ? ' ' : fallback?.char ?? (cell.char.trim() ? cell.char : ' ');
             const bg = cell.bg[0] === -1 ? [0, 0, 0] as Color : cell.bg;
             const fg = fallback?.fg ?? cell.fg;
 

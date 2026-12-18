@@ -237,7 +237,7 @@ for (const [char, _, __, cw90] of blockDiagonalsPairs) {
 }
 
 // Complex Sextant Mapping (U+1FB00 - U+1FB3B) block
-function getSextantBits(char: string): number {
+export function getSextantBits(char: string): number {
     if (char === ' ') return 0;
     if (char === '▌') return 21; // 010101
     if (char === '▐') return 42; // 101010

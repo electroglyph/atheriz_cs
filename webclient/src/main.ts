@@ -361,11 +361,7 @@ async function initApp() {
     controller.setStateOffset(STATE_ORIGIN_MARGIN, STATE_ORIGIN_MARGIN);
     if (document.fonts && !document.fonts.check(`${currentFontSize}px ${toCssFontFamily(appState.fontFamily)}`)) {
         void document.fonts.ready.then(() => {
-            const refreshed = measureCellMetrics(appState.fontFamily, currentFontSize);
-            controller.updateMetrics(refreshed);
-            renderer.updateMetrics(refreshed);
-            syncScrollerGrid(refreshed);
-            fitCanvasToViewport();
+            resizeFontGrid(appState.fontFamily);
         });
     }
 
@@ -1094,6 +1090,24 @@ async function initApp() {
         }
     });
 
+    function resizeFontGrid(family: string) {
+        // Preserve the visible map coordinates when the pixel size of
+        // the 128-cell margin changes with the display font or zoom.
+        const col = (canvasScroller?.scrollLeft ?? 0) / metrics.width;
+        const row = (canvasScroller?.scrollTop ?? 0) / metrics.height;
+        metrics = measureCellMetrics(family, currentFontSize);
+        controller.updateMetrics(metrics);
+        renderer.updateMetrics(metrics);
+        syncScrollerGrid(metrics);
+        if (canvasScroller) {
+            const x = col * metrics.width;
+            const y = row * metrics.height;
+            renderer.ensureViewForViewport(x, y, canvasScroller.clientWidth, canvasScroller.clientHeight);
+            canvasScroller.scrollLeft = x;
+            canvasScroller.scrollTop = y;
+        }
+    }
+
     // Shared font-change path: the toolbar select and settings-restore
     // both funnel through here so metrics, CSS var, and palette repaint.
     const handleFontChange = async (fontFamily: string) => {
@@ -1102,11 +1116,7 @@ async function initApp() {
             try { await document.fonts.load(`${currentFontSize}px ${fam}`, ' '); } catch {}
             try { await document.fonts.load(`${currentFontSize}px ${fam}`, 'M'); } catch {}
         }
-        metrics = measureCellMetrics(fontFamily, currentFontSize);
-        controller.updateMetrics(metrics);
-        renderer.updateMetrics(metrics);
-        syncScrollerGrid(metrics);
-        fitCanvasToViewport();
+        resizeFontGrid(fontFamily);
 
         document.documentElement.style.setProperty('--main-font', toCssFontFamily(fontFamily));
         charPalette.reRender();
@@ -1569,11 +1579,7 @@ async function initApp() {
             try { await document.fonts.load(`${currentFontSize}px ${fam}`, ''); } catch {}
             try { await document.fonts.load(`${currentFontSize}px ${fam}`, 'M'); } catch {}
         }
-        metrics = measureCellMetrics(appState.fontFamily, currentFontSize);
-        controller.updateMetrics(metrics);
-        renderer.updateMetrics(metrics);
-        syncScrollerGrid(metrics);
-        fitCanvasToViewport();
+        resizeFontGrid(appState.fontFamily);
         charPalette.reRender();
     };
 

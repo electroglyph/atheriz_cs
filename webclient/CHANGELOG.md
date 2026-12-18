@@ -3,6 +3,15 @@
 Webclient (`webclient/`) release notes, split out from the engine `CHANGELOG.md`
 2026-09-25. Versioning follows `webclient/package.json`.
 
+## [1.16.1] - 2026-12-18
+
+### Map editor
+
+- Mosaic glyphs and fractional blocks now fill their cells in the editor and terminal preview, including with Fira Code.
+- The Fira Code option now loads the bundled font even when it is missing from the system.
+- Terminal previews preserve background colors beneath the glyphs.
+- Changing the display font or zoom keeps the same map coordinates in view.
+
 ## [1.16.0] - 2026-12-18
 
 ### Map editor

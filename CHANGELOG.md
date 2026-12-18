@@ -4,6 +4,13 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.64.0.1] - 2026-12-18
+
+### Webclient
+
+- Webclient 1.16.1 fixes gaps in Chafa and AniTerm mosaic art in the editor and terminal preview.
+- Changing font or zoom keeps the map in view.
+
 ## [0.64.0.0] - 2026-12-18
 
 ### Webclient

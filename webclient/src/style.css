@@ -1022,6 +1022,12 @@ canvas {
   cursor: default;
 }
 
+/* Terminal glyphs sit above the cell background colors. */
+#preview-window canvas {
+  background: transparent;
+  box-shadow: none;
+}
+
 #cursor-canvas {
   position: absolute;
   top: 0;
