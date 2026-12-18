@@ -40,6 +40,13 @@ function isTile(text: string): boolean {
         || (code >= 0x1fb00 && code <= 0x1fbff) || (code >= 0x1cc00 && code <= 0x1cebf));
 }
 
+export function isPreviewTile(cell: Cell): boolean {
+    // Converters also encode solid tiles as spaces with a background.
+    // Sending those spaces to the terminal leaves seams next to mosaics.
+    return isTile(cell.char) || isTile(cell.overlay?.char ?? '')
+        || (!cell.char.trim() && !cell.overlay && !cell.underline && cell.bg.some(channel => channel > 0));
+}
+
 // Use one set of device-pixel edges for foreground and background. A terminal span
 // can round a fractional column differently from a canvas rectangle.
 export function drawPreviewTile(ctx: CanvasRenderingContext2D, cell: Cell, col: number, row: number,
@@ -330,7 +337,7 @@ export class PreviewWindow {
         const scale = window.devicePixelRatio || 1;
         const font = `${fontSize * scale}px ${fontFamily}`;
         const ansi = buildCompositeAnsiPreview(state, false, (cell, col, row) => {
-            if (!isTile(cell.char) && !isTile(cell.overlay?.char ?? '')) return false;
+            if (!isPreviewTile(cell)) return false;
             if (!tiles.parentNode) {
                 tiles.width = Math.round(rect.width * scale);
                 tiles.height = Math.round(rect.height * scale);

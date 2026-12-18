@@ -4,6 +4,12 @@ All notable changes to this project are documented here. Versioning is
 `Major.Minor.Build.Revision` (see `Directory.Build.props`).
 Webclient release notes live in `webclient/CHANGELOG.md`.
 
+## [0.64.0.3] - 2026-12-18
+
+### Webclient
+
+- Webclient 1.16.3 fixes preview seams where solid backgrounds touch mosaic glyphs.
+
 ## [0.64.0.2] - 2026-12-18
 
 ### Webclient

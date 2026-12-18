@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { drawPreviewTile } from '../src/ui/PreviewWindow';
+import { drawPreviewTile, isPreviewTile } from '../src/ui/PreviewWindow';
 import { drawMosaic, isMosaic } from '../src/utils/mosaic';
 import { CanvasState } from '../src/state/CanvasState';
 import { buildCompositeAnsiPreview } from '../src/export/AnsiPreview';
@@ -87,4 +87,23 @@ it('keeps alternating foreground and background sextants seamless on a fractiona
         const line = pixels.slice(y * 127 * 4, (y + 1) * 127 * 4);
         expect(line.filter((_, i) => i % 4 === 0).every(v => v === (y % 29 < 10 ? 255 : 0))).toBe(true);
     }
+});
+
+it('joins solid background spaces to adjacent mosaic tiles on the same pixel grid', () => {
+    const state = new CanvasState(79, 3);
+    const ctx = surface(1006, 88);
+    for (let row = 0; row < state.height; row++) {
+        for (let col = 0; col < state.width; col++) {
+            state.setCell(col, row, {
+                char: (row + col) % 2 ? '' : '🬂',
+                fg: [203, 203, 203], bg: [203, 203, 203],
+            });
+        }
+    }
+    buildCompositeAnsiPreview(state, false, (cell, col, row) => {
+        if (!isPreviewTile(cell)) return false;
+        drawPreviewTile(ctx, cell, col, row, state.width, state.height, '18px monospace');
+        return true;
+    });
+    expect(coverage(ctx).every(alpha => alpha === 255)).toBe(true);
 });

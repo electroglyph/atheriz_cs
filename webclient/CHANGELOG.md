@@ -3,6 +3,12 @@
 Webclient (`webclient/`) release notes, split out from the engine `CHANGELOG.md`
 2026-09-25. Versioning follows `webclient/package.json`.
 
+## [1.16.3] - 2026-12-18
+
+### Map editor
+
+- Solid background tiles now meet neighboring mosaic glyphs without dark seams in the terminal preview.
+
 ## [1.16.2] - 2026-12-18
 
 ### Map editor
